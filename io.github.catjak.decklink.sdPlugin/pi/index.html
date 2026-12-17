@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Deck Link</title>
+    <link rel="stylesheet" href="pi.css" />
+    <script src="pi.js"></script>
+  </head>
+  <body>
+    <div id="status" class="status" hidden></div>
+
+    <div class="item-row">
+      <div class="row-label">Runs</div>
+      <div id="picked" class="picked">Nothing yet: pick it below.</div>
+    </div>
+
+    <div class="item-row">
+      <div class="row-label">Find</div>
+      <div class="row-value tools">
+        <input id="search" type="search" placeholder="Name, key, action…" autocomplete="off" spellcheck="false" />
+        <button id="refresh" type="button" title="Ask HubDeck for its lists again">Refresh</button>
+      </div>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button id="tab-bindings" type="button" role="tab" aria-selected="true">Already set in HubDeck</button>
+      <button id="tab-actions" type="button" role="tab" aria-selected="false">Any HubDeck action</button>
+    </div>
+
+    <div id="list" class="list" role="listbox" aria-label="What the key runs">
+      <div class="empty">Asking HubDeck…</div>
+    </div>
+    <div id="hidden-note" class="note"></div>
+
+    <div id="form" class="form" hidden></div>
+
+    <details id="advanced">
+      <summary>HubDeck's data folder</summary>
+      <div class="item-row">
+        <div class="row-label">Folder</div>
+        <div class="row-value tools">
+          <input id="folder" type="text" placeholder="Found by itself" autocomplete="off" spellcheck="false" />
+          <button id="folder-save" type="button">Save</button>
+        </div>
+      </div>
+      <div id="folder-note" class="note"></div>
+    </details>
+  </body>
+</html>

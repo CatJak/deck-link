@@ -1,0 +1,17 @@
+{
+  "name": "deck-link",
+  "version": "0.1.0",
+  "description": "Connects deck programs: a Stream Deck key in OpenDeck runs a HubDeck action",
+  "scripts": {
+    "test": "node test/unit.mjs && node test/e2e.mjs",
+    "check:hubdeck": "node test/hubdeck-check.mjs"
+  },
+  "license": "GPL-3.0-only",
+  "devDependencies": {
+    "ws": "^8.23.2"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,53 @@
+{
+ "active": "ed1ac312-df48-4c6d-a6c0-50be0c27f643",
+ "appsJoined": [],
+ "autoApp": null,
+ "autoMade": [],
+ "autoProfiles": true,
+ "autoSwitch": true,
+ "callSwitch": true,
+ "comparing": null,
+ "fallback": "ed1ac312-df48-4c6d-a6c0-50be0c27f643",
+ "foreground": "",
+ "home": "ed1ac312-df48-4c6d-a6c0-50be0c27f643",
+ "inCall": false,
+ "interruptedTry": null,
+ "onboarded": false,
+ "page": "tools",
+ "pinned": false,
+ "playing": false,
+ "profiles": [
+  {
+   "apps": [],
+   "draft": false,
+   "hubs": [],
+   "id": "0da4bcc9-58c8-4d04-95e5-dcd30ca3e841",
+   "inBar": true,
+   "name": "Deck Link check: Stream",
+   "ready": false,
+   "switchIn": true
+  },
+  {
+   "apps": [],
+   "draft": false,
+   "hubs": [],
+   "id": "ed1ac312-df48-4c6d-a6c0-50be0c27f643",
+   "inBar": true,
+   "name": "Everyday desk",
+   "ready": false,
+   "switchIn": true
+  }
+ ],
+ "ringing": [],
+ "shown": {
+  "0": {
+   "page": "tools",
+   "profile": "ed1ac312-df48-4c6d-a6c0-50be0c27f643"
+  },
+  "1": {
+   "page": "tools",
+   "profile": "ed1ac312-df48-4c6d-a6c0-50be0c27f643"
+  }
+ },
+ "trying": null
+}

@@ -1,0 +1,346 @@
+{
+ "apps": [],
+ "controls": {
+  "dial": {
+   "action": "core.volume",
+   "look": {
+    "bg": "#1f1d26",
+    "icon": "volume-2",
+    "label": "Volume"
+   },
+   "params": {
+    "step": 2,
+    "target": "system"
+   }
+  },
+  "faders.0": {
+   "action": "core.volume",
+   "look": {
+    "bg": "#1f1d26",
+    "icon": "volume-2",
+    "label": "System"
+   },
+   "params": {
+    "app": "",
+    "target": "system"
+   }
+  },
+  "faders.1": {
+   "action": "core.volume",
+   "look": {
+    "bg": "#1f1d26",
+    "icon": "volume-2",
+    "label": "Chrome"
+   },
+   "params": {
+    "app": "chrome.exe",
+    "target": "app"
+   }
+  },
+  "faders.2": {
+   "action": "core.volume",
+   "look": {
+    "bg": "#1f1d26",
+    "icon": "volume-2",
+    "label": "Discord"
+   },
+   "params": {
+    "app": "Discord.exe",
+    "target": "app"
+   }
+  },
+  "faders.3": {
+   "action": "core.volume",
+   "look": {
+    "bg": "#1f1d26",
+    "icon": "volume-2",
+    "label": "Spotify"
+   },
+   "params": {
+    "app": "Spotify.exe",
+    "target": "app"
+   }
+  },
+  "faders.4": {
+   "action": "core.volume",
+   "look": {
+    "bg": "#1f1d26",
+    "icon": "volume-2",
+    "label": "Firefox"
+   },
+   "params": {
+    "app": "firefox.exe",
+    "target": "app"
+   }
+  },
+  "h2/keys.0": {
+   "action": "core.page",
+   "look": {
+    "label": "Hub 2 tools"
+   },
+   "params": {
+    "page": "tools"
+   }
+  },
+  "h2/tools/keys.1": {
+   "action": "core.page",
+   "look": {
+    "label": "Hub 2 back"
+   },
+   "params": {
+    "page": ""
+   }
+  },
+  "keys.0": {
+   "action": "core.media",
+   "look": {
+    "bg": "#1d2b3a",
+    "icon": "skip-back",
+    "label": "Prev"
+   },
+   "params": {
+    "command": "previous"
+   }
+  },
+  "keys.1": {
+   "action": "core.media",
+   "look": {
+    "bg": "#1d2b3a",
+    "icon": "play",
+    "label": "Play"
+   },
+   "params": {
+    "command": "playPause"
+   }
+  },
+  "keys.10": {
+   "action": "core.hotkey",
+   "look": {
+    "bg": "#2b2733",
+    "icon": "zap",
+    "label": "F13"
+   },
+   "params": {
+    "keys": "F13"
+   }
+  },
+  "keys.11": {
+   "action": "dev.hubdeck.example-counter/count",
+   "look": {
+    "label": "Counter"
+   },
+   "params": {
+    "start": 5
+   }
+  },
+  "keys.12": {
+   "action": "core.hotkey",
+   "look": {
+    "bg": "#2b2733",
+    "icon": "zap",
+    "label": "F15"
+   },
+   "params": {
+    "keys": "F15"
+   }
+  },
+  "keys.12:double": {
+   "action": "core.media",
+   "look": {
+    "label": "Next (double)"
+   },
+   "params": {
+    "command": "next"
+   }
+  },
+  "keys.13": {
+   "action": "core.page",
+   "look": {
+    "icon": "layers",
+    "label": "Tools page"
+   },
+   "params": {
+    "page": "tools"
+   }
+  },
+  "keys.14": {
+   "action": "core.profile",
+   "look": {
+    "label": "To Stream"
+   },
+   "params": {
+    "profile": "0da4bcc9-58c8-4d04-95e5-dcd30ca3e841"
+   }
+  },
+  "keys.2": {
+   "action": "core.media",
+   "look": {
+    "bg": "#1d2b3a",
+    "icon": "skip-forward",
+    "label": "Next"
+   },
+   "params": {
+    "command": "next"
+   }
+  },
+  "keys.3": {
+   "action": "core.hotkey",
+   "look": {
+    "bg": "#1d2b3a",
+    "icon": "volume-x",
+    "label": "Mute"
+   },
+   "params": {
+    "keys": "VolumeMute"
+   }
+  },
+  "keys.4": {
+   "action": "core.hotkey",
+   "look": {
+    "bg": "#1d2b3a",
+    "icon": "camera",
+    "label": "Screenshot"
+   },
+   "params": {
+    "keys": "PrintScreen"
+   }
+  },
+  "keys.5": {
+   "action": "core.hotkey",
+   "look": {
+    "bg": "#262333",
+    "icon": "copy",
+    "label": "Copy"
+   },
+   "params": {
+    "keys": "Ctrl+C"
+   }
+  },
+  "keys.6": {
+   "action": "core.hotkey",
+   "look": {
+    "bg": "#262333",
+    "icon": "clipboard-paste",
+    "label": "Paste"
+   },
+   "params": {
+    "keys": "Ctrl+V"
+   }
+  },
+  "keys.7": {
+   "action": "core.hotkey",
+   "look": {
+    "bg": "#262333",
+    "icon": "undo-2",
+    "label": "Undo"
+   },
+   "params": {
+    "keys": "Ctrl+Z"
+   }
+  },
+  "keys.8": {
+   "action": "core.hotkey",
+   "look": {
+    "bg": "#262333",
+    "icon": "search",
+    "label": "Find"
+   },
+   "params": {
+    "keys": "Ctrl+F"
+   }
+  },
+  "keys.9": {
+   "action": "core.launch",
+   "look": {
+    "bg": "#1f3326",
+    "icon": "globe",
+    "label": "Web"
+   },
+   "params": {
+    "target": "https://www.google.com"
+   }
+  },
+  "knobs.0": {
+   "action": "core.volume",
+   "look": {
+    "bg": "#1f1d26",
+    "icon": "music",
+    "label": "Spotify"
+   },
+   "params": {
+    "app": "spotify.exe",
+    "step": 3,
+    "target": "app"
+   }
+  },
+  "knobs.1": {
+   "action": "core.media",
+   "look": {
+    "bg": "#1f1d26",
+    "icon": "play",
+    "label": "Tracks"
+   },
+   "params": {
+    "command": "playPause"
+   }
+  },
+  "knobs.2": {
+   "action": "",
+   "look": {
+    "led": "#ff0000"
+   },
+   "params": null
+  },
+  "rollers.0": {
+   "action": "core.scroll",
+   "look": {
+    "bg": "#1f1d26",
+    "icon": "arrow-up-down",
+    "label": "Scroll"
+   },
+   "params": {
+    "amount": 3,
+    "axis": "vertical"
+   }
+  },
+  "rollers.1": {
+   "action": "core.scroll",
+   "look": {
+    "bg": "#1f1d26",
+    "icon": "arrow-left-right",
+    "label": "Scroll ↔"
+   },
+   "params": {
+    "amount": 3,
+    "axis": "horizontal"
+   }
+  },
+  "tools/keys.0": {
+   "action": "core.page",
+   "look": {
+    "label": "Back"
+   },
+   "params": {
+    "page": ""
+   }
+  },
+  "tools/keys.0:hold": {
+   "action": "core.page",
+   "look": {
+    "label": "Back (hold)"
+   },
+   "params": {
+    "page": ""
+   }
+  }
+ },
+ "id": "ed1ac312-df48-4c6d-a6c0-50be0c27f643",
+ "name": "Everyday desk",
+ "pages": [
+  {
+   "id": "tools",
+   "name": "Tools"
+  }
+ ],
+ "version": 1
+}

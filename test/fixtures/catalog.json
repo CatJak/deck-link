@@ -1,0 +1,2726 @@
+{
+ "actions": [
+  {
+   "description": "Opens a program, a document, a folder or a URL.",
+   "group": "System",
+   "icon": "app-window",
+   "id": "core.launch",
+   "inputs": [
+    "press"
+   ],
+   "name": "Open",
+   "params": [
+    {
+     "default": "",
+     "help": "A path like C:\\Tools\\app.exe, a folder, or a URL like https://example.com",
+     "key": "target",
+     "label": "What to open",
+     "type": "target"
+    }
+   ]
+  },
+  {
+   "description": "Starts a game installed on this PC through its launcher (Steam, Epic, GOG). Picking one puts its cover on the key.",
+   "group": "System",
+   "icon": "gamepad-2",
+   "id": "core.game",
+   "inputs": [
+    "press"
+   ],
+   "name": "Open game",
+   "params": [
+    {
+     "default": "",
+     "help": "Pick from the games found on this PC, or paste a launcher link like steam://rungameid/730.",
+     "key": "game",
+     "label": "Game",
+     "type": "game"
+    }
+   ]
+  },
+  {
+   "description": "Sends a key combination. On a knob, roller or the dial: one combination per direction.",
+   "group": "System",
+   "icon": "keyboard",
+   "id": "core.hotkey",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "Hotkey",
+   "params": [
+    {
+     "default": "",
+     "help": "Press: on keys and when a knob or the dial is pushed.",
+     "key": "keys",
+     "label": "Keys",
+     "type": "hotkey"
+    },
+    {
+     "default": "",
+     "key": "clockwise",
+     "label": "Turn clockwise / up",
+     "type": "hotkey"
+    },
+    {
+     "default": "",
+     "key": "counterClockwise",
+     "label": "Turn counter-clockwise / down",
+     "type": "hotkey"
+    },
+    {
+     "default": "normal",
+     "help": "For games: hardware scan codes, held a moment, so games that read the keyboard directly see the press. A game running as administrator needs HubDeck run as administrator too.",
+     "key": "mode",
+     "label": "Send as",
+     "options": [
+      [
+       "normal",
+       "Normal keys"
+      ],
+      [
+       "game",
+       "For games"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": 30,
+     "key": "hold",
+     "label": "Hold (ms)",
+     "max": 500,
+     "min": 1,
+     "step": 5,
+     "type": "number",
+     "when": [
+      "mode",
+      [
+       "game"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "description": "Play/pause, next and previous track for whatever is playing.",
+   "group": "Media",
+   "icon": "play",
+   "id": "core.media",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "Multimedia",
+   "params": [
+    {
+     "default": "playPause",
+     "key": "command",
+     "label": "Command",
+     "options": [
+      [
+       "playPause",
+       "Play / pause"
+      ],
+      [
+       "next",
+       "Next track"
+      ],
+      [
+       "previous",
+       "Previous track"
+      ],
+      [
+       "stop",
+       "Stop"
+      ]
+     ],
+     "type": "select"
+    }
+   ]
+  },
+  {
+   "description": "System volume or one app's volume. Faders set it, knobs and the dial turn it, a press mutes.",
+   "group": "Audio",
+   "icon": "volume-2",
+   "id": "core.volume",
+   "inputs": [
+    "press",
+    "turn",
+    "slide"
+   ],
+   "name": "Volume",
+   "params": [
+    {
+     "default": "system",
+     "key": "target",
+     "label": "Volume of",
+     "options": [
+      [
+       "system",
+       "The whole system"
+      ],
+      [
+       "app",
+       "One app"
+      ],
+      [
+       "front",
+       "The app in front"
+      ],
+      [
+       "others",
+       "Every other app (not on another control)"
+      ],
+      [
+       "mic",
+       "The microphone (input level)"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "",
+     "help": "The app whose sound this sets; it needs to be playing. macOS: 14.2 or later, asks once for System Audio Recording.",
+     "key": "app",
+     "label": "App",
+     "type": "app",
+     "when": [
+      "target",
+      [
+       "app"
+      ]
+     ]
+    },
+    {
+     "default": 2,
+     "key": "step",
+     "label": "Step per detent (%)",
+     "max": 20,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": "show",
+     "help": "The volume window Windows shows for the volume keys of a keyboard.",
+     "key": "popup",
+     "label": "Windows volume popup",
+     "options": [
+      [
+       "show",
+       "Show"
+      ],
+      [
+       "hide",
+       "Do not show"
+      ]
+     ],
+     "type": "select",
+     "when": [
+      "target",
+      [
+       "system"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "description": "Jumps forward or back in a video or song with the shortcut of the player you pick. Knobs, rollers and the dial: turn to seek.",
+   "group": "Media",
+   "icon": "skip-forward",
+   "id": "core.seek",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "Seek in a player",
+   "params": [
+    {
+     "default": "vlc",
+     "key": "player",
+     "label": "Player",
+     "options": [
+      [
+       "vlc",
+       "VLC (10 s)"
+      ],
+      [
+       "vlcShort",
+       "VLC (3 s)"
+      ],
+      [
+       "mediaPlayer",
+       "Windows Media Player (new)"
+      ],
+      [
+       "wmpLegacy",
+       "Windows Media Player Legacy"
+      ],
+      [
+       "mpc",
+       "MPC-HC / MPC-BE"
+      ],
+      [
+       "potplayer",
+       "PotPlayer"
+      ],
+      [
+       "kmplayer",
+       "KMPlayer"
+      ],
+      [
+       "gom",
+       "GOM Player"
+      ],
+      [
+       "youtube",
+       "YouTube in a browser (10 s)"
+      ],
+      [
+       "spotify",
+       "Spotify"
+      ],
+      [
+       "netflix",
+       "Netflix in a browser"
+      ],
+      [
+       "arrows",
+       "Arrow keys (most players)"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "forward",
+     "key": "press",
+     "label": "A press goes",
+     "options": [
+      [
+       "forward",
+       "Forward"
+      ],
+      [
+       "back",
+       "Back"
+      ]
+     ],
+     "type": "select"
+    }
+   ]
+  },
+  {
+   "description": "Plays a sound file (WAV, MP3, FLAC, OGG): a small soundboard. A press on a playing sound stops it, starts it over, or adds another copy; or the key stops every sound.",
+   "group": "Audio",
+   "icon": "music",
+   "id": "core.sound",
+   "inputs": [
+    "press"
+   ],
+   "name": "Play audio",
+   "params": [
+    {
+     "default": "playStop",
+     "key": "mode",
+     "label": "A press",
+     "options": [
+      [
+       "playStop",
+       "Plays / stops"
+      ],
+      [
+       "restart",
+       "Starts over"
+      ],
+      [
+       "overlap",
+       "Plays one more"
+      ],
+      [
+       "stopAll",
+       "Stops all sounds"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "",
+     "key": "file",
+     "label": "Sound file",
+     "type": "target",
+     "when": [
+      "mode",
+      [
+       "playStop",
+       "restart",
+       "overlap"
+      ]
+     ]
+    },
+    {
+     "default": 80,
+     "key": "volume",
+     "label": "Volume (%)",
+     "max": 200,
+     "min": 0,
+     "step": 5,
+     "type": "number",
+     "when": [
+      "mode",
+      [
+       "playStop",
+       "restart",
+       "overlap"
+      ]
+     ]
+    },
+    {
+     "default": "",
+     "help": "Leave empty for the default speakers; pick a device to play there, e.g. a virtual cable into a call or a stream.",
+     "key": "device",
+     "label": "Play on",
+     "type": "audioDevice",
+     "when": [
+      "mode",
+      [
+       "playStop",
+       "restart",
+       "overlap"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "description": "Mutes and unmutes the default microphone for every app. The key shows whether it is muted.",
+   "group": "Audio",
+   "icon": "mic",
+   "id": "core.mic",
+   "inputs": [
+    "press"
+   ],
+   "name": "Microphone mute",
+   "params": [
+    {
+     "default": "toggle",
+     "help": "Push to talk: muted, on while you hold the key. Push to mute: on, muted while you hold it. While held, the key ignores its hold and double press.",
+     "key": "mode",
+     "label": "Press",
+     "options": [
+      [
+       "toggle",
+       "Toggles mute"
+      ],
+      [
+       "pushToTalk",
+       "Push to talk (hold to speak)"
+      ],
+      [
+       "pushToMute",
+       "Push to mute (hold to mute)"
+      ]
+     ],
+     "type": "select"
+    }
+   ]
+  },
+  {
+   "description": "Shows the cover, title and artist of what is playing (Windows: any player; macOS: Spotify and Apple Music). A press plays or pauses (or skips: put one on the hold or double press); turning changes the volume, skips tracks or moves in the song.",
+   "group": "Media",
+   "icon": "music",
+   "id": "core.nowPlaying",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "Now playing",
+   "params": [
+    {
+     "default": "volume",
+     "key": "turn",
+     "label": "Turning",
+     "options": [
+      [
+       "volume",
+       "Changes the volume"
+      ],
+      [
+       "tracks",
+       "Skips tracks"
+      ],
+      [
+       "seek",
+       "Moves in the song"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "playPause",
+     "key": "press",
+     "label": "A press",
+     "options": [
+      [
+       "playPause",
+       "Plays / pauses"
+      ],
+      [
+       "next",
+       "Next track"
+      ],
+      [
+       "previous",
+       "Previous track"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "",
+     "help": "Windows: the music app this is for, e.g. Spotify. Its song shows even when a video played last, and a press opens it and plays when it is closed. Empty: whatever plays (a music app first).",
+     "key": "player",
+     "label": "Music app",
+     "type": "app"
+    }
+   ]
+  },
+  {
+   "description": "Shows CPU load or temperature, memory, or GPU load, temperature or memory on a key or the dial, updated every second. A press opens Task Manager (Activity Monitor on a Mac, the desktop's system monitor on Linux) or shows the next value; turning flips through the values.",
+   "group": "System",
+   "icon": "monitor",
+   "id": "core.monitor",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "System monitor",
+   "params": [
+    {
+     "default": "open",
+     "key": "press",
+     "label": "A press",
+     "options": [
+      [
+       "open",
+       "Opens Task Manager / Activity Monitor / system monitor"
+      ],
+      [
+       "next",
+       "Shows the next value"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "cpu",
+     "help": "CPU temperature, and AMD or Intel GPUs, come from LibreHardwareMonitor on Windows: run it with Options > Remote Web Server > Run turned on (and Run on Windows startup) and they show; without it the key shows a dash. NVIDIA GPUs work without it. On Linux they come from the kernel's sensors: CPU temperature, AMD GPU load, temperature and memory, and Intel GPU temperature where the driver gives one.",
+     "key": "metric",
+     "label": "Show",
+     "options": [
+      [
+       "cpu",
+       "CPU load"
+      ],
+      [
+       "cpuTemp",
+       "CPU temperature"
+      ],
+      [
+       "ram",
+       "Memory used"
+      ],
+      [
+       "gpu",
+       "GPU load"
+      ],
+      [
+       "gpuTemp",
+       "GPU temperature"
+      ],
+      [
+       "vram",
+       "GPU memory used"
+      ]
+     ],
+     "type": "select"
+    }
+   ]
+  },
+  {
+   "description": "The monitor's own brightness over DDC/CI: knobs and the dial turn it, faders set it. Most desktop monitors support it; laptop screens do not.",
+   "group": "System",
+   "icon": "sun",
+   "id": "core.brightness",
+   "inputs": [
+    "turn",
+    "slide"
+   ],
+   "name": "Monitor brightness",
+   "params": [
+    {
+     "default": "all",
+     "key": "monitor",
+     "label": "Monitor",
+     "options": [
+      [
+       "all",
+       "All monitors"
+      ],
+      [
+       "1",
+       "Monitor 1"
+      ],
+      [
+       "2",
+       "Monitor 2"
+      ],
+      [
+       "3",
+       "Monitor 3"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": 5,
+     "key": "step",
+     "label": "Step per detent (%)",
+     "max": 20,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    }
+   ]
+  },
+  {
+   "description": "Switches OBS to a scene. The key lights up while that scene is live.",
+   "group": "OBS",
+   "icon": "monitor",
+   "id": "obs.scene",
+   "inputs": [
+    "press"
+   ],
+   "name": "Scene",
+   "params": [
+    {
+     "default": "",
+     "help": "Exactly as named in OBS.",
+     "key": "scene",
+     "label": "Scene",
+     "type": "named",
+     "what": "obs.scene"
+    }
+   ]
+  },
+  {
+   "description": "Starts or stops recording. The key turns red while recording.",
+   "group": "OBS",
+   "icon": "circle-dot",
+   "id": "obs.record",
+   "inputs": [
+    "press"
+   ],
+   "name": "Record",
+   "params": []
+  },
+  {
+   "description": "Starts or stops streaming. The key turns red while live.",
+   "group": "OBS",
+   "icon": "radio",
+   "id": "obs.stream",
+   "inputs": [
+    "press"
+   ],
+   "name": "Stream",
+   "params": []
+  },
+  {
+   "description": "Saves the replay buffer (start the replay buffer in OBS first).",
+   "group": "OBS",
+   "icon": "rocket",
+   "id": "obs.replay",
+   "inputs": [
+    "press"
+   ],
+   "name": "Save replay",
+   "params": []
+  },
+  {
+   "description": "Mutes or unmutes an audio source, e.g. the microphone. The key shows when it is muted.",
+   "group": "OBS",
+   "icon": "mic",
+   "id": "obs.mute",
+   "inputs": [
+    "press"
+   ],
+   "name": "Mute source",
+   "params": [
+    {
+     "default": "Mic/Aux",
+     "help": "The audio source as named in the OBS mixer, e.g. Mic/Aux.",
+     "key": "input",
+     "label": "Audio source",
+     "type": "named",
+     "what": "obs.input"
+    },
+    {
+     "default": "toggle",
+     "help": "Push to talk: muted, on while you hold the key. Push to mute: on, muted while you hold it. While held, the key ignores its hold and double press.",
+     "key": "mode",
+     "label": "Press",
+     "options": [
+      [
+       "toggle",
+       "Toggles mute"
+      ],
+      [
+       "pushToTalk",
+       "Push to talk (hold to speak)"
+      ],
+      [
+       "pushToMute",
+       "Push to mute (hold to mute)"
+      ]
+     ],
+     "type": "select"
+    }
+   ]
+  },
+  {
+   "description": "The OBS mixer volume of a source: faders set it, knobs and the dial turn it.",
+   "group": "OBS",
+   "icon": "volume-2",
+   "id": "obs.volume",
+   "inputs": [
+    "turn",
+    "slide"
+   ],
+   "name": "Source volume",
+   "params": [
+    {
+     "default": "Desktop Audio",
+     "help": "The audio source as named in the OBS mixer.",
+     "key": "input",
+     "label": "Audio source",
+     "type": "named",
+     "what": "obs.input"
+    },
+    {
+     "default": 1,
+     "key": "step",
+     "label": "Step per detent (dB)",
+     "max": 6,
+     "min": 0.5,
+     "step": 0.5,
+     "type": "number"
+    }
+   ]
+  },
+  {
+   "description": "Shows or hides a source in a scene, e.g. a camera or an overlay.",
+   "group": "OBS",
+   "icon": "video",
+   "id": "obs.source",
+   "inputs": [
+    "press"
+   ],
+   "name": "Show / hide source",
+   "params": [
+    {
+     "default": "",
+     "key": "source",
+     "label": "Source",
+     "type": "named",
+     "what": "obs.input"
+    },
+    {
+     "default": "",
+     "help": "Leave empty for the scene that is live.",
+     "key": "scene",
+     "label": "In scene",
+     "type": "named",
+     "what": "obs.scene"
+    }
+   ]
+  },
+  {
+   "description": "Pauses or resumes a running recording. The key turns red while paused.",
+   "group": "OBS",
+   "icon": "pause",
+   "id": "obs.recordPause",
+   "inputs": [
+    "press"
+   ],
+   "name": "Pause recording",
+   "params": []
+  },
+  {
+   "description": "Starts or stops the OBS virtual camera. The key turns red while it runs.",
+   "group": "OBS",
+   "icon": "video",
+   "id": "obs.virtualCam",
+   "inputs": [
+    "press"
+   ],
+   "name": "Virtual camera",
+   "params": []
+  },
+  {
+   "description": "Starts or stops the replay buffer (needed before Save replay). The key turns red while it runs.",
+   "group": "OBS",
+   "icon": "rocket",
+   "id": "obs.replayBuffer",
+   "inputs": [
+    "press"
+   ],
+   "name": "Replay buffer on / off",
+   "params": []
+  },
+  {
+   "description": "Turns studio mode (preview and program side by side) on or off. The key lights up while it is on.",
+   "group": "OBS",
+   "icon": "monitor",
+   "id": "obs.studioMode",
+   "inputs": [
+    "press"
+   ],
+   "name": "Studio mode",
+   "params": []
+  },
+  {
+   "description": "In studio mode: sends the preview scene to program.",
+   "group": "OBS",
+   "icon": "skip-forward",
+   "id": "obs.transition",
+   "inputs": [
+    "press"
+   ],
+   "name": "Transition",
+   "params": [
+    {
+     "default": "",
+     "help": "Leave empty for the transition chosen in OBS, or name one, e.g. Fade.",
+     "key": "transition",
+     "label": "Transition",
+     "type": "named",
+     "what": "obs.transition"
+    }
+   ]
+  },
+  {
+   "description": "Switches OBS to another scene collection. The key lights up while it is the current one.",
+   "group": "OBS",
+   "icon": "layers",
+   "id": "obs.sceneCollection",
+   "inputs": [
+    "press"
+   ],
+   "name": "Scene collection",
+   "params": [
+    {
+     "default": "",
+     "help": "Exactly as named in OBS (Scene Collection menu).",
+     "key": "collection",
+     "label": "Scene collection",
+     "type": "named",
+     "what": "obs.collection"
+    }
+   ]
+  },
+  {
+   "description": "Switches OBS to another of its profiles (output and stream settings). The key lights up while it is the current one.",
+   "group": "OBS",
+   "icon": "settings",
+   "id": "obs.profile",
+   "inputs": [
+    "press"
+   ],
+   "name": "OBS profile",
+   "params": [
+    {
+     "default": "",
+     "help": "Exactly as named in OBS (Profile menu).",
+     "key": "profile",
+     "label": "OBS profile",
+     "type": "named",
+     "what": "obs.profile"
+    }
+   ]
+  },
+  {
+   "description": "Turns a filter of a source or scene on or off. The key lights up while the filter is on.",
+   "group": "OBS",
+   "icon": "sparkles",
+   "id": "obs.filter",
+   "inputs": [
+    "press"
+   ],
+   "name": "Filter on / off",
+   "params": [
+    {
+     "default": "",
+     "help": "The source or scene that has the filter.",
+     "key": "source",
+     "label": "Source",
+     "type": "named",
+     "what": "obs.input"
+    },
+    {
+     "default": "",
+     "key": "filter",
+     "label": "Filter",
+     "type": "named",
+     "what": "obs.filter"
+    }
+   ]
+  },
+  {
+   "description": "Saves a PNG of a source or of the live scene.",
+   "group": "OBS",
+   "icon": "camera",
+   "id": "obs.screenshot",
+   "inputs": [
+    "press"
+   ],
+   "name": "Screenshot",
+   "params": [
+    {
+     "default": "",
+     "help": "Leave empty for the scene that is live.",
+     "key": "source",
+     "label": "Source",
+     "type": "named",
+     "what": "obs.input"
+    },
+    {
+     "default": "",
+     "help": "Leave empty for the OBS recording folder.",
+     "key": "folder",
+     "label": "Folder",
+     "multiline": false,
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "description": "Switches Streamlabs Desktop to a scene. The key lights up while that scene is live.",
+   "group": "Streamlabs",
+   "icon": "monitor",
+   "id": "streamlabs.scene",
+   "inputs": [
+    "press"
+   ],
+   "name": "Scene",
+   "params": [
+    {
+     "default": "",
+     "help": "Exactly as named in Streamlabs.",
+     "key": "scene",
+     "label": "Scene",
+     "type": "named",
+     "what": "streamlabs.scene"
+    }
+   ]
+  },
+  {
+   "description": "Starts or stops recording. The key turns red while recording.",
+   "group": "Streamlabs",
+   "icon": "circle-dot",
+   "id": "streamlabs.record",
+   "inputs": [
+    "press"
+   ],
+   "name": "Record",
+   "params": []
+  },
+  {
+   "description": "Goes live or ends the stream. The key turns red while live.",
+   "group": "Streamlabs",
+   "icon": "radio",
+   "id": "streamlabs.stream",
+   "inputs": [
+    "press"
+   ],
+   "name": "Stream",
+   "params": []
+  },
+  {
+   "description": "Saves the replay buffer (it has to be running).",
+   "group": "Streamlabs",
+   "icon": "rocket",
+   "id": "streamlabs.replay",
+   "inputs": [
+    "press"
+   ],
+   "name": "Save replay",
+   "params": []
+  },
+  {
+   "description": "Starts or stops the replay buffer. The key turns red while it runs.",
+   "group": "Streamlabs",
+   "icon": "rocket",
+   "id": "streamlabs.replayBuffer",
+   "inputs": [
+    "press"
+   ],
+   "name": "Replay buffer on / off",
+   "params": []
+  },
+  {
+   "description": "Turns studio mode on or off. The key lights up while it is on.",
+   "group": "Streamlabs",
+   "icon": "monitor",
+   "id": "streamlabs.studioMode",
+   "inputs": [
+    "press"
+   ],
+   "name": "Studio mode",
+   "params": []
+  },
+  {
+   "description": "In studio mode: sends the preview scene to the stream.",
+   "group": "Streamlabs",
+   "icon": "skip-forward",
+   "id": "streamlabs.transition",
+   "inputs": [
+    "press"
+   ],
+   "name": "Transition",
+   "params": []
+  },
+  {
+   "description": "Shows or hides a source in a scene, e.g. a camera or an overlay.",
+   "group": "Streamlabs",
+   "icon": "video",
+   "id": "streamlabs.source",
+   "inputs": [
+    "press"
+   ],
+   "name": "Show / hide source",
+   "params": [
+    {
+     "default": "",
+     "key": "source",
+     "label": "Source",
+     "type": "named",
+     "what": "streamlabs.source"
+    },
+    {
+     "default": "",
+     "help": "Leave empty for the scene that is live.",
+     "key": "scene",
+     "label": "In scene",
+     "type": "named",
+     "what": "streamlabs.scene"
+    }
+   ]
+  },
+  {
+   "description": "Mutes or unmutes an audio source of the Streamlabs mixer. The key shows when it is muted.",
+   "group": "Streamlabs",
+   "icon": "mic",
+   "id": "streamlabs.mute",
+   "inputs": [
+    "press"
+   ],
+   "name": "Mute source",
+   "params": [
+    {
+     "default": "Mic/Aux",
+     "help": "As named in the Streamlabs mixer, e.g. Mic/Aux.",
+     "key": "input",
+     "label": "Audio source",
+     "type": "named",
+     "what": "streamlabs.audio"
+    }
+   ]
+  },
+  {
+   "description": "The Streamlabs mixer volume of a source: faders set it, knobs and the dial turn it.",
+   "group": "Streamlabs",
+   "icon": "volume-2",
+   "id": "streamlabs.volume",
+   "inputs": [
+    "turn",
+    "slide"
+   ],
+   "name": "Source volume",
+   "params": [
+    {
+     "default": "Desktop Audio",
+     "help": "As named in the Streamlabs mixer.",
+     "key": "input",
+     "label": "Audio source",
+     "type": "named",
+     "what": "streamlabs.audio"
+    },
+    {
+     "default": 2,
+     "key": "step",
+     "label": "Step per detent (%)",
+     "max": 20,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    }
+   ]
+  },
+  {
+   "description": "Sends a message to your Twitch chat.",
+   "group": "Twitch",
+   "icon": "message-square",
+   "id": "twitch.chat",
+   "inputs": [
+    "press"
+   ],
+   "name": "Chat message",
+   "params": [
+    {
+     "default": "",
+     "help": "Commands that start with / do not work here.",
+     "key": "message",
+     "label": "Message",
+     "multiline": false,
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "description": "Removes all messages from your chat.",
+   "group": "Twitch",
+   "icon": "x",
+   "id": "twitch.clearChat",
+   "inputs": [
+    "press"
+   ],
+   "name": "Clear chat",
+   "params": []
+  },
+  {
+   "description": "Turns a chat mode on or off: followers only, subscribers only, emotes only or slow mode. The key lights up while it is on (known after the first press).",
+   "group": "Twitch",
+   "icon": "message-square",
+   "id": "twitch.chatMode",
+   "inputs": [
+    "press"
+   ],
+   "name": "Chat mode",
+   "params": [
+    {
+     "default": "followers",
+     "key": "mode",
+     "label": "Mode",
+     "options": [
+      [
+       "followers",
+       "Followers only"
+      ],
+      [
+       "subscribers",
+       "Subscribers only"
+      ],
+      [
+       "emote",
+       "Emotes only"
+      ],
+      [
+       "slow",
+       "Slow mode"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": 10,
+     "help": "Followers only: how long someone must follow, in minutes (0 = any follower). Slow mode: seconds between messages (3-120).",
+     "key": "duration",
+     "label": "Duration",
+     "max": 129600,
+     "min": 0,
+     "step": 1,
+     "type": "number",
+     "when": [
+      "mode",
+      [
+       "followers",
+       "slow"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "description": "Turns Shield Mode on or off. The key lights up while it is on (known after the first press).",
+   "group": "Twitch",
+   "icon": "lock",
+   "id": "twitch.shield",
+   "inputs": [
+    "press"
+   ],
+   "name": "Shield Mode",
+   "params": []
+  },
+  {
+   "description": "Starts a commercial break (Twitch Partners and Affiliates, while live).",
+   "group": "Twitch",
+   "icon": "bell",
+   "id": "twitch.ad",
+   "inputs": [
+    "press"
+   ],
+   "name": "Run an ad",
+   "params": [
+    {
+     "default": "30",
+     "key": "length",
+     "label": "Length",
+     "options": [
+      [
+       "30",
+       "30 s"
+      ],
+      [
+       "60",
+       "1 min"
+      ],
+      [
+       "90",
+       "1 min 30 s"
+      ],
+      [
+       "120",
+       "2 min"
+      ],
+      [
+       "150",
+       "2 min 30 s"
+      ],
+      [
+       "180",
+       "3 min"
+      ]
+     ],
+     "type": "select"
+    }
+   ]
+  },
+  {
+   "description": "Sets the stream title, the game (category) or both.",
+   "group": "Twitch",
+   "icon": "type",
+   "id": "twitch.title",
+   "inputs": [
+    "press"
+   ],
+   "name": "Stream title and game",
+   "params": [
+    {
+     "default": "",
+     "help": "Leave empty to keep the current title.",
+     "key": "title",
+     "label": "Title",
+     "multiline": false,
+     "type": "text"
+    },
+    {
+     "default": "",
+     "help": "As named on Twitch, e.g. Just Chatting. Leave empty to keep it.",
+     "key": "game",
+     "label": "Game",
+     "type": "named",
+     "what": "twitch.category"
+    }
+   ]
+  },
+  {
+   "description": "Marks this moment of the live stream, to find it later in the video.",
+   "group": "Twitch",
+   "icon": "star",
+   "id": "twitch.marker",
+   "inputs": [
+    "press"
+   ],
+   "name": "Stream marker",
+   "params": [
+    {
+     "default": "",
+     "key": "description",
+     "label": "Description",
+     "multiline": false,
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "description": "Clips the last moments of your live stream.",
+   "group": "Twitch",
+   "icon": "camera",
+   "id": "twitch.clip",
+   "inputs": [
+    "press"
+   ],
+   "name": "Create clip",
+   "params": []
+  },
+  {
+   "description": "Opens the clip made last with HubDeck, or your channel's clips page.",
+   "group": "Twitch",
+   "icon": "globe",
+   "id": "twitch.openClip",
+   "inputs": [
+    "press"
+   ],
+   "name": "Open last clip",
+   "params": []
+  },
+  {
+   "description": "Adds the playing track to your Liked Songs, or takes it out. The key turns green while the track is liked.",
+   "group": "Spotify",
+   "icon": "heart",
+   "id": "spotify.like",
+   "inputs": [
+    "press"
+   ],
+   "name": "Like / unlike",
+   "params": []
+  },
+  {
+   "description": "Takes the playing track out of the playlist it plays from (your own playlists), then skips to the next one (Premium).",
+   "group": "Spotify",
+   "icon": "x",
+   "id": "spotify.remove",
+   "inputs": [
+    "press"
+   ],
+   "name": "Remove from this playlist",
+   "params": []
+  },
+  {
+   "description": "Adds the playing track to a playlist of yours.",
+   "group": "Spotify",
+   "icon": "list-checks",
+   "id": "spotify.add",
+   "inputs": [
+    "press"
+   ],
+   "name": "Add to playlist",
+   "params": [
+    {
+     "default": "",
+     "help": "The playlist's link (Share > Copy link) or id.",
+     "key": "playlist",
+     "label": "Playlist",
+     "type": "named",
+     "what": "spotify.playlist"
+    }
+   ]
+  },
+  {
+   "description": "Faders send their position, knobs and the dial turn the value, keys send the value below on press. For any DAW or synth.",
+   "group": "MIDI",
+   "icon": "music",
+   "id": "midi.cc",
+   "inputs": [
+    "slide",
+    "turn",
+    "press"
+   ],
+   "name": "MIDI control change",
+   "params": [
+    {
+     "default": "",
+     "key": "port",
+     "label": "MIDI output",
+     "type": "midiPort"
+    },
+    {
+     "default": 1,
+     "key": "channel",
+     "label": "Channel",
+     "max": 16,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": 1,
+     "key": "cc",
+     "label": "Controller (CC)",
+     "max": 127,
+     "min": 0,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": 2,
+     "key": "step",
+     "label": "Step per detent",
+     "max": 16,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": 127,
+     "help": "Keys only: the value a press sends.",
+     "key": "value",
+     "label": "Value on press",
+     "max": 127,
+     "min": 0,
+     "step": 1,
+     "type": "number"
+    }
+   ]
+  },
+  {
+   "description": "Plays a note while the key is held down.",
+   "group": "MIDI",
+   "icon": "music",
+   "id": "midi.note",
+   "inputs": [
+    "press"
+   ],
+   "name": "MIDI note",
+   "params": [
+    {
+     "default": "",
+     "key": "port",
+     "label": "MIDI output",
+     "type": "midiPort"
+    },
+    {
+     "default": 1,
+     "key": "channel",
+     "label": "Channel",
+     "max": 16,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": 60,
+     "help": "60 = middle C.",
+     "key": "note",
+     "label": "Note",
+     "max": 127,
+     "min": 0,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": 100,
+     "key": "velocity",
+     "label": "Velocity",
+     "max": 127,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    }
+   ]
+  },
+  {
+   "description": "Runs a program, a PowerShell or batch script, or a shell command, with arguments, without a console window if you like.",
+   "group": "System",
+   "icon": "terminal",
+   "id": "core.run",
+   "inputs": [
+    "press"
+   ],
+   "name": "Run command",
+   "params": [
+    {
+     "default": "",
+     "help": "A program, or a .ps1 / .bat / .cmd / .sh script.",
+     "key": "command",
+     "label": "Program or script",
+     "type": "target"
+    },
+    {
+     "default": "",
+     "help": "Separated by spaces; put \"quotes\" around one with spaces.",
+     "key": "args",
+     "label": "Arguments",
+     "multiline": false,
+     "type": "text"
+    },
+    {
+     "default": "",
+     "key": "folder",
+     "label": "Start in folder",
+     "multiline": false,
+     "type": "text"
+    },
+    {
+     "default": "hidden",
+     "key": "window",
+     "label": "Window",
+     "options": [
+      [
+       "hidden",
+       "Hidden"
+      ],
+      [
+       "normal",
+       "Shown"
+      ]
+     ],
+     "type": "select"
+    }
+   ]
+  },
+  {
+   "description": "Shows the state of one of your connected apps (an agent waiting, a build running): its color and icon change with it. On the dial, app.* counts what waits for you.",
+   "group": "System",
+   "icon": "circle-dot",
+   "id": "core.state",
+   "inputs": [
+    "press"
+   ],
+   "name": "App state",
+   "params": [
+    {
+     "default": "",
+     "help": "app.item, like launcher.1; launcher.* counts the items (Settings > Connections > Your apps)",
+     "key": "name",
+     "label": "State",
+     "multiline": false,
+     "type": "text"
+    },
+    {
+     "default": "",
+     "help": "Called on a press ({id} = the item), like http://127.0.0.1:4317/agents/{id}/focus",
+     "key": "url",
+     "label": "Address to call",
+     "multiline": false,
+     "type": "text"
+    },
+    {
+     "default": "POST",
+     "key": "method",
+     "label": "Method",
+     "options": [
+      [
+       "POST",
+       "POST"
+      ],
+      [
+       "GET",
+       "GET"
+      ],
+      [
+       "PUT",
+       "PUT"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "",
+     "help": "Or a link the app registered, opened on a press",
+     "key": "link",
+     "label": "Link to open",
+     "multiline": false,
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "description": "Calls a web address or an app's local API (GET, or POST with a body). The key says whether it worked.",
+   "group": "System",
+   "icon": "send",
+   "id": "core.http",
+   "inputs": [
+    "press"
+   ],
+   "name": "HTTP request",
+   "params": [
+    {
+     "default": "POST",
+     "key": "method",
+     "label": "Method",
+     "options": [
+      [
+       "GET",
+       "GET"
+      ],
+      [
+       "POST",
+       "POST"
+      ],
+      [
+       "PUT",
+       "PUT"
+      ],
+      [
+       "PATCH",
+       "PATCH"
+      ],
+      [
+       "DELETE",
+       "DELETE"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "",
+     "help": "Like http://127.0.0.1:7777/agents/1/focus",
+     "key": "url",
+     "label": "Address",
+     "multiline": false,
+     "type": "text"
+    },
+    {
+     "default": "",
+     "help": "JSON or text; sent as JSON when it starts with { or [",
+     "key": "body",
+     "label": "Body",
+     "multiline": true,
+     "type": "text",
+     "when": [
+      "method",
+      [
+       "POST",
+       "PUT",
+       "PATCH"
+      ]
+     ]
+    },
+    {
+     "default": "",
+     "help": "One per line, like Authorization: Bearer abc",
+     "key": "headers",
+     "label": "Headers",
+     "multiline": true,
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "description": "Makes a speaker, headset or microphone the default for every app. Turning goes through them in turn. The key lights up while its device is the default.",
+   "group": "Audio",
+   "icon": "headphones",
+   "id": "core.audioDevice",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "Audio device",
+   "params": [
+    {
+     "default": "output",
+     "key": "kind",
+     "label": "Kind",
+     "options": [
+      [
+       "output",
+       "Speakers / headphones"
+      ],
+      [
+       "input",
+       "Microphone"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "",
+     "help": "Leave empty to go to the next device on each press.",
+     "key": "device",
+     "label": "Device",
+     "type": "audioDevice"
+    },
+    {
+     "default": "",
+     "help": "A second device: each press switches between the two.",
+     "key": "with",
+     "label": "Switch with",
+     "type": "audioDevice"
+    }
+   ]
+  },
+  {
+   "description": "One key for a whole setup: Work, Game, Meeting, Recording... It switches the profile, makes your speakers or headset and your microphone the default, and lights the base edge in the mode's color, all at once. The key lights up while its profile shows.",
+   "group": "HubDeck",
+   "icon": "sun",
+   "id": "core.dayMode",
+   "inputs": [
+    "press"
+   ],
+   "name": "Day mode",
+   "params": [
+    {
+     "default": "",
+     "help": "Empty: the profile stays.",
+     "key": "profile",
+     "label": "Profile",
+     "type": "profile"
+    },
+    {
+     "default": "",
+     "help": "Empty: the speakers stay as they are.",
+     "key": "output",
+     "label": "Speakers / headphones",
+     "type": "audioDevice"
+    },
+    {
+     "default": "",
+     "help": "Empty: the microphone stays as it is.",
+     "key": "input",
+     "label": "Microphone",
+     "type": "audioDevice"
+    },
+    {
+     "default": "",
+     "help": "#rrggbb; empty: the edge keeps the profile's light.",
+     "key": "color",
+     "label": "Edge color",
+     "multiline": false,
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "description": "Runs the first steps on one press and the second on the next, e.g. start and stop. The key shows which one comes next.",
+   "group": "HubDeck",
+   "icon": "refresh-cw",
+   "id": "core.toggle",
+   "inputs": [
+    "press"
+   ],
+   "name": "Multi action switch",
+   "params": [
+    {
+     "default": [],
+     "key": "first",
+     "label": "First press",
+     "type": "steps"
+    },
+    {
+     "default": [],
+     "key": "second",
+     "label": "Second press",
+     "type": "steps"
+    }
+   ]
+  },
+  {
+   "description": "Scrolls the window under the mouse pointer.",
+   "group": "System",
+   "icon": "arrow-up-down",
+   "id": "core.scroll",
+   "inputs": [
+    "turn"
+   ],
+   "name": "Scroll",
+   "params": [
+    {
+     "default": "vertical",
+     "key": "axis",
+     "label": "Direction",
+     "options": [
+      [
+       "vertical",
+       "Up / down"
+      ],
+      [
+       "horizontal",
+       "Left / right"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": 3,
+     "key": "amount",
+     "label": "Lines per detent",
+     "max": 10,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    }
+   ]
+  },
+  {
+   "description": "Types a snippet of text, e.g. an email address or a signature.",
+   "group": "System",
+   "icon": "type",
+   "id": "core.text",
+   "inputs": [
+    "press"
+   ],
+   "name": "Text",
+   "params": [
+    {
+     "default": "",
+     "help": "{date} and {time} become today's date and the time when the key is pressed.",
+     "key": "text",
+     "label": "Text",
+     "multiline": true,
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "description": "Runs several actions one after another, with a pause before each if you want one.",
+   "group": "HubDeck",
+   "icon": "list-ordered",
+   "id": "core.multi",
+   "inputs": [
+    "press"
+   ],
+   "name": "Multi action",
+   "params": [
+    {
+     "default": [],
+     "help": "Each step waits its delay, then runs. Steps cannot contain another multi-action.",
+     "key": "steps",
+     "label": "Steps",
+     "type": "steps"
+    }
+   ]
+  },
+  {
+   "description": "Several jobs on one dial or knob: turning does the current one, a press switches to the next and shows its name.",
+   "group": "HubDeck",
+   "icon": "layers",
+   "id": "core.modes",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "Modes",
+   "params": [
+    {
+     "default": [],
+     "help": "Each mode turns something: volume, scroll, a hotkey per direction, media.",
+     "key": "modes",
+     "label": "Modes",
+     "type": "modes"
+    }
+   ]
+  },
+  {
+   "description": "Shows what the dial can look like: turn it to go through the looks (volume, clock, now playing, computer load, timer...), live where it can be, each with its name at the top.",
+   "group": "HubDeck",
+   "icon": "circle-dot",
+   "id": "core.dialGallery",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "Dial gallery",
+   "params": []
+  },
+  {
+   "description": "Shows another page of keys, like a folder. Put a key back to the main page on that page.",
+   "group": "HubDeck",
+   "icon": "folder",
+   "id": "core.page",
+   "inputs": [
+    "press"
+   ],
+   "name": "Go to page",
+   "params": [
+    {
+     "default": "",
+     "key": "page",
+     "label": "Page",
+     "type": "page"
+    }
+   ]
+  },
+  {
+   "description": "Shows the next page of keys; after the last one, the main page again.",
+   "group": "HubDeck",
+   "icon": "skip-forward",
+   "id": "core.nextPage",
+   "inputs": [
+    "press"
+   ],
+   "name": "Next page",
+   "params": []
+  },
+  {
+   "description": "Shows the page of keys before this one; before the main page, the last one.",
+   "group": "HubDeck",
+   "icon": "arrow-left",
+   "id": "core.previousPage",
+   "inputs": [
+    "press"
+   ],
+   "name": "Previous page",
+   "params": []
+  },
+  {
+   "description": "Changes the active profile: a chosen one, or the next / previous (profiles in name order). Turning a knob or the dial steps through them.",
+   "group": "HubDeck",
+   "icon": "layers",
+   "id": "core.profile",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "Switch profile",
+   "params": [
+    {
+     "default": "named",
+     "key": "which",
+     "label": "Go to",
+     "options": [
+      [
+       "named",
+       "A chosen profile"
+      ],
+      [
+       "next",
+       "The next profile"
+      ],
+      [
+       "previous",
+       "The previous profile"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "",
+     "key": "profile",
+     "label": "Profile",
+     "type": "profile",
+     "when": [
+      "which",
+      [
+       "named"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "description": "Shows the time, the date or both on a key or the dial. Turning flips through time and date, seconds, the date and the week; a press can run a stopwatch.",
+   "group": "HubDeck",
+   "icon": "clock",
+   "id": "core.clock",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "Clock",
+   "params": [
+    {
+     "default": "time",
+     "key": "show",
+     "label": "Show",
+     "options": [
+      [
+       "time",
+       "Time"
+      ],
+      [
+       "timeDate",
+       "Time and date"
+      ],
+      [
+       "seconds",
+       "Time with seconds"
+      ],
+      [
+       "date",
+       "Date"
+      ],
+      [
+       "week",
+       "Week of the year"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "24",
+     "key": "hours",
+     "label": "Hours",
+     "options": [
+      [
+       "24",
+       "24-hour"
+      ],
+      [
+       "12",
+       "12-hour"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "none",
+     "key": "press",
+     "label": "A press",
+     "options": [
+      [
+       "none",
+       "Nothing"
+      ],
+      [
+       "stopwatch",
+       "Starts / stops a stopwatch"
+      ],
+      [
+       "stopwatchReset",
+       "Resets the stopwatch"
+      ],
+      [
+       "hours",
+       "Switches 12 / 24 hours"
+      ]
+     ],
+     "type": "select"
+    }
+   ]
+  },
+  {
+   "description": "A countdown on a key or the dial. A press starts, pauses and resumes it; once it ran out, a press sets it back. On a knob or the dial, turning sets the minutes while it is stopped.",
+   "group": "HubDeck",
+   "icon": "timer",
+   "id": "core.timer",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "Timer",
+   "params": [
+    {
+     "default": 5,
+     "key": "minutes",
+     "label": "Minutes",
+     "max": 5999,
+     "min": 0,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": 0,
+     "key": "seconds",
+     "label": "Seconds",
+     "max": 59,
+     "min": 0,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": "startPause",
+     "help": "Put a Timer that resets on the hold or double press of the same key to have both.",
+     "key": "press",
+     "label": "A press",
+     "options": [
+      [
+       "startPause",
+       "Starts / pauses"
+      ],
+      [
+       "reset",
+       "Resets"
+      ],
+      [
+       "addMinute",
+       "Adds a minute"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "on",
+     "key": "sound",
+     "label": "Sound at the end",
+     "options": [
+      [
+       "on",
+       "On"
+      ],
+      [
+       "off",
+       "Off"
+      ]
+     ],
+     "type": "select"
+    }
+   ]
+  },
+  {
+   "description": "Mochi lives on the dial: turn to play, press to pet, double-press to feed, hold to put it to bed or wake it. It gets hungry and sad when left alone for hours, sleepy late at night and sleeps while the computer is locked; its mood shows in the dial's color. It never dies.",
+   "group": "HubDeck",
+   "icon": "heart",
+   "id": "core.pet",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "Dial pet",
+   "params": [
+    {
+     "default": "Mochi",
+     "key": "name",
+     "label": "Name",
+     "multiline": false,
+     "type": "text"
+    },
+    {
+     "default": "pet",
+     "help": "On a key: \"Puts it on the dial\" brings Mochi to this profile's dial, and a second press gives the dial back what it had.",
+     "key": "press",
+     "label": "A press",
+     "options": [
+      [
+       "pet",
+       "Pets it"
+      ],
+      [
+       "feed",
+       "Feeds it"
+      ],
+      [
+       "sleep",
+       "Bed / wake up"
+      ],
+      [
+       "dial",
+       "Puts it on the dial / takes it off"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "",
+     "help": "Your own picture for Mochi's body; its eyes, mouth and moods are drawn over it and every reaction stays. It keeps its own shape: use a PNG with a see-through background for a cut-out. Empty: Mochi's own.",
+     "key": "body",
+     "label": "Its body",
+     "type": "picture"
+    },
+    {
+     "default": {
+      "size": 100,
+      "x": 0,
+      "y": 0
+     },
+     "help": "Drag the picture in a preview to move it; the previews show Mochi happy, petted, hungry and asleep.",
+     "key": "bodyFit",
+     "label": "Fit",
+     "type": "petFit"
+    }
+   ]
+  },
+  {
+   "description": "Shows a screensaver on the keys for a few seconds; any touch ends it. With Next, every press shows the next one. The one that starts by itself is set under the deck, in Screensaver.",
+   "group": "HubDeck",
+   "icon": "image",
+   "id": "core.saver",
+   "inputs": [
+    "press"
+   ],
+   "name": "Screensaver",
+   "params": [
+    {
+     "default": "",
+     "key": "effect",
+     "label": "Which",
+     "options": [
+      [
+       "",
+       "Next"
+      ],
+      [
+       "aurora",
+       "Aurora"
+      ],
+      [
+       "aquarium",
+       "Aquarium"
+      ],
+      [
+       "lava",
+       "Lava lamp"
+      ],
+      [
+       "fire",
+       "Fireplace"
+      ],
+      [
+       "fireflies",
+       "Summer night"
+      ],
+      [
+       "neon",
+       "Neon rain"
+      ],
+      [
+       "haunted",
+       "Haunted night"
+      ]
+     ],
+     "type": "select"
+    }
+   ]
+  },
+  {
+   "description": "Focus, a short break, again; after a few rounds a long break. The dial shows the time in a ring (red for focus, green for a break) and the rounds as dots. A press starts and pauses; turning sets the focus length while it is stopped; a phase that ends rings and waits for a press.",
+   "group": "HubDeck",
+   "icon": "timer",
+   "id": "core.pomodoro",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "Pomodoro",
+   "params": [
+    {
+     "default": 25,
+     "key": "focus",
+     "label": "Focus (minutes)",
+     "max": 180,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": 5,
+     "key": "short",
+     "label": "Break (minutes)",
+     "max": 60,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": 15,
+     "key": "long",
+     "label": "Long break (minutes)",
+     "max": 120,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": 4,
+     "key": "rounds",
+     "label": "Rounds before the long break",
+     "max": 12,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": "startPause",
+     "key": "press",
+     "label": "A press",
+     "options": [
+      [
+       "startPause",
+       "Starts / pauses"
+      ],
+      [
+       "skip",
+       "Goes to the next phase"
+      ],
+      [
+       "reset",
+       "Starts over"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "on",
+     "key": "sound",
+     "label": "Sound at the end",
+     "options": [
+      [
+       "on",
+       "On"
+      ],
+      [
+       "off",
+       "Off"
+      ]
+     ],
+     "type": "select"
+    }
+   ]
+  },
+  {
+   "description": "Sets an LED effect on the knobs, the faders, the base edge or all of them until the profile changes; \"The profile's own\" sets them back. Works in multi-actions and toggles too, e.g. the base breathing red while OBS records.",
+   "group": "HubDeck",
+   "icon": "lightbulb",
+   "id": "core.lighting",
+   "inputs": [
+    "press"
+   ],
+   "name": "Lighting effect",
+   "params": [
+    {
+     "default": "all",
+     "key": "target",
+     "label": "On",
+     "options": [
+      [
+       "all",
+       "Everything"
+      ],
+      [
+       "knobs",
+       "Knobs"
+      ],
+      [
+       "faders",
+       "Faders"
+      ],
+      [
+       "base",
+       "Base edge"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "breathing",
+     "key": "effect",
+     "label": "Effect",
+     "options": [
+      [
+       "profile",
+       "The profile's own"
+      ],
+      [
+       "static",
+       "Static"
+      ],
+      [
+       "breathing",
+       "Breathing"
+      ],
+      [
+       "strobe",
+       "Strobe"
+      ],
+      [
+       "blink",
+       "Fast blink"
+      ],
+      [
+       "cycling",
+       "Color cycle"
+      ],
+      [
+       "random",
+       "Random colors"
+      ],
+      [
+       "wave",
+       "Wave"
+      ],
+      [
+       "water",
+       "Shimmer"
+      ],
+      [
+       "rainbow",
+       "Rainbow"
+      ],
+      [
+       "music",
+       "To the music"
+      ],
+      [
+       "off",
+       "Off"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "#ff2020",
+     "key": "color",
+     "label": "Color",
+     "multiline": false,
+     "type": "text",
+     "when": [
+      "effect",
+      [
+       "static",
+       "breathing",
+       "strobe",
+       "blink",
+       "water"
+      ]
+     ]
+    },
+    {
+     "default": 50,
+     "key": "speed",
+     "label": "Speed (%)",
+     "max": 100,
+     "min": 0,
+     "step": 5,
+     "type": "number",
+     "when": [
+      "effect",
+      [
+       "breathing",
+       "strobe",
+       "blink",
+       "cycling",
+       "random",
+       "wave",
+       "water",
+       "rainbow"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "description": "Brightness of the key panel and the dial screen: faders set it, knobs and the dial turn it, a key makes it brighter or darker.",
+   "group": "HubDeck",
+   "icon": "sun",
+   "id": "core.deckBrightness",
+   "inputs": [
+    "press",
+    "turn",
+    "slide"
+   ],
+   "name": "Deck brightness",
+   "params": [
+    {
+     "default": "brighter",
+     "key": "press",
+     "label": "A press makes it",
+     "options": [
+      [
+       "brighter",
+       "Brighter"
+      ],
+      [
+       "darker",
+       "Darker"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": 10,
+     "key": "step",
+     "label": "Step (%)",
+     "max": 50,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    }
+   ]
+  },
+  {
+   "description": "Presses a button of a virtual joystick (vJoy) while the key is held, for sims and games: bind it in the game's control settings. On a knob, roller or the dial each step taps a button. Windows only; needs vJoy.",
+   "group": "Joystick",
+   "icon": "gamepad-2",
+   "id": "vjoy.button",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "Joystick button",
+   "params": [
+    {
+     "default": 1,
+     "help": "vJoy device 1-16 as set up in Configure vJoy. Install vJoy first: https://github.com/BrunnerInnovation/vJoy/releases",
+     "key": "device",
+     "label": "vJoy device",
+     "max": 16,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": 1,
+     "help": "Held down as long as the key or the push of a knob or the dial.",
+     "key": "button",
+     "label": "Button",
+     "max": 128,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": 0,
+     "help": "Knobs, rollers and the dial: tapped once per step; 0 = none.",
+     "key": "clockwise",
+     "label": "Turn clockwise / up taps",
+     "max": 128,
+     "min": 0,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": 0,
+     "key": "counterClockwise",
+     "label": "Turn counter-clockwise / down taps",
+     "max": 128,
+     "min": 0,
+     "step": 1,
+     "type": "number"
+    }
+   ]
+  },
+  {
+   "description": "Moves an axis of a virtual joystick (vJoy): a fader sets it (throttle, mixture, flaps), knobs, rollers and the dial move it step by step (trim), a press centers it. Bind it in the sim. Windows only; needs vJoy.",
+   "group": "Joystick",
+   "icon": "gamepad-2",
+   "id": "vjoy.axis",
+   "inputs": [
+    "slide",
+    "turn",
+    "press"
+   ],
+   "name": "Joystick axis",
+   "params": [
+    {
+     "default": 1,
+     "help": "vJoy device 1-16 as set up in Configure vJoy. Install vJoy first: https://github.com/BrunnerInnovation/vJoy/releases",
+     "key": "device",
+     "label": "vJoy device",
+     "max": 16,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": "x",
+     "key": "axis",
+     "label": "Axis",
+     "options": [
+      [
+       "x",
+       "X"
+      ],
+      [
+       "y",
+       "Y"
+      ],
+      [
+       "z",
+       "Z"
+      ],
+      [
+       "rx",
+       "RX"
+      ],
+      [
+       "ry",
+       "RY"
+      ],
+      [
+       "rz",
+       "RZ"
+      ],
+      [
+       "slider",
+       "Slider"
+      ],
+      [
+       "dial",
+       "Dial"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": 2,
+     "help": "Knobs, rollers and the dial: how far one step moves it.",
+     "key": "step",
+     "label": "Step per detent (%)",
+     "max": 25,
+     "min": 0.5,
+     "step": 0.5,
+     "type": "number"
+    },
+    {
+     "default": "center",
+     "key": "press",
+     "label": "A press",
+     "options": [
+      [
+       "center",
+       "Centers it"
+      ],
+      [
+       "zero",
+       "Sets it to the minimum"
+      ],
+      [
+       "max",
+       "Sets it to the maximum"
+      ],
+      [
+       "nothing",
+       "Does nothing"
+      ]
+     ],
+     "type": "select"
+    }
+   ]
+  },
+  {
+   "description": "Points a hat switch (POV) of a virtual joystick (vJoy) while the key is held, e.g. to look around. Windows only; needs vJoy.",
+   "group": "Joystick",
+   "icon": "gamepad-2",
+   "id": "vjoy.hat",
+   "inputs": [
+    "press"
+   ],
+   "name": "Joystick hat",
+   "params": [
+    {
+     "default": 1,
+     "help": "vJoy device 1-16 as set up in Configure vJoy. Install vJoy first: https://github.com/BrunnerInnovation/vJoy/releases",
+     "key": "device",
+     "label": "vJoy device",
+     "max": 16,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": 1,
+     "key": "hat",
+     "label": "Hat",
+     "max": 4,
+     "min": 1,
+     "step": 1,
+     "type": "number"
+    },
+    {
+     "default": "up",
+     "help": "Diagonals need a continuous hat (Configure vJoy > POV hat switch: Continuous).",
+     "key": "direction",
+     "label": "Direction",
+     "options": [
+      [
+       "up",
+       "Up"
+      ],
+      [
+       "upRight",
+       "Up-right"
+      ],
+      [
+       "right",
+       "Right"
+      ],
+      [
+       "downRight",
+       "Down-right"
+      ],
+      [
+       "down",
+       "Down"
+      ],
+      [
+       "downLeft",
+       "Down-left"
+      ],
+      [
+       "left",
+       "Left"
+      ],
+      [
+       "upLeft",
+       "Up-left"
+      ]
+     ],
+     "type": "select"
+    }
+   ]
+  },
+  {
+   "description": "Shows how many times the key was pressed; on a knob or the dial, turning counts up and down.",
+   "group": "Example: counter",
+   "icon": "zap",
+   "id": "dev.hubdeck.example-counter/count",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "Count presses",
+   "params": [
+    {
+     "default": 0,
+     "key": "start",
+     "label": "Start at",
+     "max": 9999,
+     "min": 0,
+     "step": 1,
+     "type": "number"
+    }
+   ]
+  }
+ ],
+ "gameIcons": [
+  "game:abdominal-armor",
+  "game:ak47",
+  "game:alarm-clock",
+  "game:alien-skull",
+  "game:american-shield",
+  "game:ancient-sword",
+  "game:animal-skull",
+  "game:anti-aircraft-gun",
+  "game:anticlockwise-rotation",
+  "game:anvil",
+  "game:armor-cuisses",
+  "game:armor-downgrade"
+ ],
+ "icons": [
+  "app-window",
+  "arrow-left",
+  "arrow-left-right",
+  "arrow-right-to-line",
+  "arrow-up-down",
+  "bell",
+  "bookmark",
+  "bot",
+  "brush",
+  "calculator",
+  "calendar",
+  "camera"
+ ],
+ "keyStyles": [
+  "flat",
+  "gradient",
+  "glass",
+  "outline"
+ ],
+ "ledEffects": [
+  "static",
+  "breathing",
+  "strobe",
+  "blink",
+  "cycling",
+  "random",
+  "wave",
+  "water",
+  "rainbow",
+  "music"
+ ],
+ "specialKeys": [
+  "F13",
+  "F14",
+  "F15",
+  "F16",
+  "F17",
+  "F18",
+  "F19",
+  "F20",
+  "F21",
+  "F22",
+  "F23",
+  "F24"
+ ]
+}
