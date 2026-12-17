@@ -9,7 +9,8 @@ settings page to pick it. The next thing to do is the test below, on the real de
 HubDeck's `run` is on `feature/run-action` of `github.com/CatJak/hubdeck` at 4b624b9: the main
 project's 0.2.8 (`github.com/Przemotar/hubdeck`, merged in), `run`, and `run` opening the system
 monitor off the deck. It is the branch meant for the pull request to the main project, and the
-one to build and test now. The fork's `main` is the main project's `main` (28acdaf).
+one to build and test now. No pull request is opened until everything is done (the owner,
+2026-12-17). The fork's `main` is the main project's `main` (28acdaf).
 `personal/multi-hub-linux` is still on 0.2.5 and will be given up once multi-hub is in the main
 project; `run` on a second hub (`h2/keys.0`) is only there until then.
 
