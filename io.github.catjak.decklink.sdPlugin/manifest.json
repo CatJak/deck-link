@@ -1,0 +1,54 @@
+{
+  "Name": "Deck Link",
+  "Author": "CatJak",
+  "Version": "0.1.0",
+  "Description": "Runs HubDeck's actions from this deck: a key does what a HubDeck control or action does.",
+  "URL": "https://github.com/CatJak/deck-link",
+  "Icon": "icons/plugin",
+  "Category": "Deck Link",
+  "CategoryIcon": "icons/category",
+  "CodePath": "plugin.mjs",
+  "PropertyInspectorPath": "pi/index.html",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "6.5"
+  },
+  "Nodejs": {
+    "Version": "22"
+  },
+  "OS": [
+    {
+      "Platform": "linux"
+    },
+    {
+      "Platform": "mac",
+      "MinimumVersion": "12"
+    },
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Actions": [
+    {
+      "UUID": "io.github.catjak.decklink.hubdeck",
+      "Name": "HubDeck action",
+      "Icon": "icons/action",
+      "Tooltip": "Does what a HubDeck control or action does",
+      "Controllers": ["Keypad", "Encoder"],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "icons/key"
+        }
+      ],
+      "Encoder": {
+        "layout": "$X1",
+        "TriggerDescription": {
+          "Push": "Runs it",
+          "Rotate": "Turns it"
+        }
+      }
+    }
+  ]
+}

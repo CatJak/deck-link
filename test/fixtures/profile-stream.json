@@ -1,0 +1,35 @@
+{
+ "apps": [],
+ "controls": {
+  "keys.2": {
+   "action": "core.page",
+   "look": {
+    "label": "Desk tools"
+   },
+   "params": {
+    "page": "tools"
+   }
+  },
+  "keys.4": {
+   "action": "core.profile",
+   "look": {
+    "label": "To desk"
+   },
+   "params": {
+    "profile": "ed1ac312-df48-4c6d-a6c0-50be0c27f643"
+   }
+  },
+  "keys.5": {
+   "action": "core.timer",
+   "look": {
+    "label": "Timer"
+   },
+   "params": {
+    "minutes": 5
+   }
+  }
+ },
+ "id": "0da4bcc9-58c8-4d04-95e5-dcd30ca3e841",
+ "name": "Deck Link check: Stream",
+ "version": 1
+}
