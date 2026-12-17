@@ -2,7 +2,45 @@
 
 State on 2026-12-17: milestone 1 is done and not yet tried on a real Stream Deck. A Stream Deck
 key in OpenDeck runs a HubDeck control or action, shows HubDeck's picture of it, and has a
-settings page to pick it. The next thing to do is `docs/TESTING.md` on the real deck.
+settings page to pick it. The next thing to do is the test below, on the real deck.
+
+## HubDeck's side, and what to test next
+
+HubDeck's `run` is on `feature/run-action` of `github.com/CatJak/hubdeck` at 4b624b9: the main
+project's 0.2.8 (`github.com/Przemotar/hubdeck`, merged in), `run`, and `run` opening the system
+monitor off the deck. It is the branch meant for the pull request to the main project, and the
+one to build and test now. The fork's `main` is the main project's `main` (28acdaf).
+`personal/multi-hub-linux` is still on 0.2.5 and will be given up once multi-hub is in the main
+project; `run` on a second hub (`h2/keys.0`) is only there until then.
+
+On the real deck, with a build of `feature/run-action`:
+
+1. HubDeck's own steps for `run`: `docs/RUN-TESTING.md` on `personal/multi-hub-linux`, steps 1 to
+   4 and 6 to 8. Step 5 (the second hub) and step 9 (the log) are not for this branch. New in
+   step 8: `{"action": "core.monitor"}` should open the system's monitor, and
+   `{"action": "core.monitor", "params": {"press": "next"}}` should answer `400` with
+   "core.monitor shows its values on its own control".
+2. Then `docs/TESTING.md` here.
+
+Checked on 2026-12-17 without a deck, on `feature/run-action` at 4b624b9 (the same files as the
+commit tested):
+
+- `cargo fmt --check`, `cargo clippy --keep-going -p hubdeck --all-targets -- -D warnings`,
+  `cargo test -p mh-protocol -p mh-device -p hubdeck` (392 + 14 + 15 passed), the window's
+  typecheck and its 36 tests: all pass.
+- A test copy (0.2.8, `HUBDECK_AUTOMATION`, one hub of virtual modules, under Xvfb) answered
+  `POST /api/run` as `RUN-TESTING.md` says for steps 1 to 4, 7 and 8, and for the system monitor.
+  A test copy does not carry actions out: it logs them.
+- `npm test` here: 9 unit tests and 27 end-to-end checks pass (stand-ins only).
+- `npm run check:hubdeck` against that test copy stops before its first check: it sets up a key
+  of hub 2, which a HubDeck with one hub refuses. With those two set-up calls skipped in a
+  scratch copy, 26 checks passed and 3 failed, all three about hub 2. The lists, pictures (72 x
+  72, 240 x 240 for the dial), presses, the refused timer and the `POST /api/run {}` answer are
+  as before on 0.2.8.
+
+Two things 0.2.7 changed that `run` now documents (HubDeck `docs/PLUGINS.md`, "Running an
+action"): what a Stream Deck plugin sets for a run on no control (a title, a picture, a dial's
+feedback) is not drawn, and a two-state action there stays in its first state.
 
 ## What was verified, and how
 
@@ -72,10 +110,23 @@ Python plugin that talks to the same HubDeck API, or to Deck Link's Node code.
 
 ## Open points
 
-- **How a HubDeck control reaches Deck Link (milestone 2).** HubDeck starts its own plugins; it is
-  not known whether a process started by OpenDeck can join HubDeck as a plugin, or whether a
-  separate small HubDeck plugin should forward presses to Deck Link. Read HubDeck's
-  `docs/PLUGINS.md` and `engine/plugins.rs` first.
+- **`npm run check:hubdeck` needs a HubDeck with two hubs.** It should set up and check hub 2
+  only when HubDeck has one (a HubDeck without multi-hub has no `hubs` or `shown` in
+  `GET /api/profiles`), and find the plugin's group by the example counter's id, not as the first
+  plugin group. Two of its hub-2 checks pass without a hub 2 (`undefined == null`; a fallback
+  picture is accepted): they should fail or be skipped.
+- **A System monitor set to show its next value** is refused off the deck like a timer; the list
+  does not mark it "only on HubDeck's deck" yet.
+
+- **How a HubDeck control reaches Deck Link (milestone 2).** Read in HubDeck's source at 0.2.8,
+  not tried: a process started by OpenDeck cannot join HubDeck as a plugin, because a plugin's
+  token is made at each start and given only to the program HubDeck starts (`HUBDECK_TOKEN`,
+  `engine/plugins.rs`). It can listen as an API client (`"plugin": "api"` with `api-token`, the
+  port in `api-port`): it then hears every control as `input` with its page but not its profile,
+  and a picture it sets stays on that control id in every profile until HubDeck restarts. A small
+  HubDeck plugin of Deck Link's own (an action to put on a control, with `willAppear`, `keyDown`,
+  `dialRotate` and `setImage` for that control only) that passes presses on to the process
+  OpenDeck started looks like the better way. To be planned.
 - **Pictures don't follow HubDeck live.** They are drawn when a key appears, its settings change
   or **Refresh** is pressed. Following HubDeck's state would need HubDeck to tell of changes, or
   polling.
