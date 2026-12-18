@@ -1,7 +1,7 @@
 {
   "Name": "Deck Link",
   "Author": "CatJak",
-  "Version": "0.1.0",
+  "Version": "0.2.0",
   "Description": "Runs HubDeck's actions from this deck: a key does what a HubDeck control or action does. With Deck Link's HubDeck plugin, it also adds HubDeck to OpenDeck as a deck, whose keys HubDeck's controls press.",
   "URL": "https://github.com/CatJak/deck-link",
   "Icon": "icons/plugin",
