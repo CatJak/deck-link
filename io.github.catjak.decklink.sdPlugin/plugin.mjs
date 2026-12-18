@@ -1,4 +1,5 @@
-// Deck Link for OpenDeck: a Stream Deck key runs a HubDeck action.
+// Deck Link for OpenDeck: a Stream Deck key runs a HubDeck action, and HubDeck's controls run
+// OpenDeck's actions through a deck this plugin adds to OpenDeck.
 // OpenDeck starts this file with Node (see lib/opendeck.mjs); everything it needs is in this folder.
 
 import { readFileSync } from "node:fs";
@@ -21,6 +22,7 @@ if (typeof WebSocket !== "function" || typeof fetch !== "function") {
 const { OpenDeck, parseArgs } = await import("./lib/opendeck.mjs");
 const { HubDeck, FOLDER_ENV } = await import("./lib/hubdeck.mjs");
 const { HubDeckKeys } = await import("./lib/action.mjs");
+const { LinkedDeck, DEVICE } = await import("./lib/deck.mjs");
 
 let version = "?";
 try {
@@ -40,15 +42,21 @@ log(`Deck Link ${version} starting (Node ${process.version}, OpenDeck on port ${
 
 const opendeck = new OpenDeck(args);
 const hubdeck = new HubDeck({ log });
+const debugFile = join(here, "debug.txt");
+const debug = process.env.DECKLINK_DEBUG === "1";
 new HubDeckKeys({
   opendeck,
   hubdeck,
   log,
-  debugFile: join(here, "debug.txt"),
-  debug: process.env.DECKLINK_DEBUG === "1",
+  debugFile,
+  debug,
   // how often keys waiting for HubDeck ask whether it answers yet (tests make it short)
   watchMs: Number(process.env.DECKLINK_WATCH_MS) || 15000,
+  // the deck below: a HubDeck action on it must not press it again
+  deck: DEVICE.id,
 });
+// how often to look for HubDeck's Deck Link plugin while not linked to it (tests make it short)
+const deck = new LinkedDeck({ opendeck, hubdeck, log, debugFile, debug, retryMs: Number(process.env.DECKLINK_LINK_MS) || 3000 });
 
 opendeck.on("close", () => {
   log("OpenDeck closed the connection; stopping.");
@@ -62,3 +70,4 @@ try {
   process.exit(1);
 }
 opendeck.getGlobalSettings();
+deck.start();

@@ -9,7 +9,8 @@
 //   `RegisterEvent`; src-tauri/src/plugins/mod.rs, `accept_connection`);
 // - what a plugin may send and its fields (src-tauri/src/events/inbound/mod.rs, `InboundEventType`):
 //   a message about an action needs the `context` of one of this plugin's instances, global
-//   settings the plugin's own uuid as `context`, or OpenDeck drops it without a word.
+//   settings the plugin's own uuid as `context`, a message about a deck a device id that starts
+//   with the plugin's `DeviceNamespace`, or OpenDeck drops it without a word.
 
 import { EventEmitter } from "node:events";
 
@@ -122,6 +123,35 @@ export class OpenDeck extends EventEmitter {
   /** A line in OpenDeck's own log, after the plugin's name. */
   logMessage(message) {
     this.send({ event: "logMessage", payload: { message } });
+  }
+
+  // ---- a deck of the plugin's own (OpenDeck: src-tauri/src/events/inbound/devices.rs). Its id
+  // starts with the manifest's two-letter `DeviceNamespace`, or OpenDeck drops these. ----
+
+  /** `{id, name, rows, columns, encoders, type}`; OpenDeck then sends each key's picture as `setImage`. */
+  registerDevice(device) {
+    this.send({ event: "registerDevice", payload: device });
+  }
+
+  keyDown(device, position) {
+    this.send({ event: "keyDown", payload: { device, position } });
+  }
+
+  keyUp(device, position) {
+    this.send({ event: "keyUp", payload: { device, position } });
+  }
+
+  /** A dial turned by `ticks` (> 0 clockwise). */
+  encoderChange(device, position, ticks) {
+    this.send({ event: "encoderChange", payload: { device, position, ticks } });
+  }
+
+  encoderDown(device, position) {
+    this.send({ event: "encoderDown", payload: { device, position } });
+  }
+
+  encoderUp(device, position) {
+    this.send({ event: "encoderUp", payload: { device, position } });
   }
 
   close() {
