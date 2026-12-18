@@ -5,7 +5,10 @@ An [OpenDeck](https://github.com/nekename/OpenDeck) plugin that lets a Stream De
 settings what it runs, and a press does what that HubDeck control or action does. The key shows
 HubDeck's own picture of it.
 
-What works now (version 0.1.0):
+With Deck Link's second plugin, for HubDeck, it also works the other way: HubDeck's own controls
+press the keys of a deck that Deck Link adds to OpenDeck, so they can run any OpenDeck action.
+
+What works now (version 0.2.0):
 
 - A key runs either a control already set in one of HubDeck's profiles (a key, a page key, a
   hold or double press, a key of hub 2) or any action from HubDeck's list, with its settings.
@@ -15,11 +18,14 @@ What works now (version 0.1.0):
 - The key shows HubDeck's picture of what it runs.
 - When HubDeck isn't running, a press shows OpenDeck's alert on the key and the key shows the
   plugin's icon with a title. When HubDeck starts again, the pictures come back by themselves.
+- HubDeck's controls on OpenDeck's keys: Deck Link adds a deck called **HubDeck (Deck Link)** to
+  OpenDeck, with 24 keys and 4 dials. Put any OpenDeck action on its keys. In HubDeck, a control
+  set to **OpenDeck key** presses one of them (a hold holds it) and shows the picture OpenDeck
+  draws for it; **OpenDeck dial** turns and pushes one of its dials. See
+  [HubDeck's controls on OpenDeck's keys](#hubdecks-controls-on-opendecks-keys).
 
 Planned, not built yet:
 
-- HubDeck's own controls running OpenDeck's actions, through a deck that Deck Link would add to
-  OpenDeck.
 - The same for [StreamController](https://github.com/StreamController/StreamController).
 
 ## Contents
@@ -30,6 +36,7 @@ Planned, not built yet:
 - [Using it](#using-it)
 - [Limits](#limits)
 - [If something doesn't work](#if-something-doesnt-work)
+- [HubDeck's controls on OpenDeck's keys](#hubdecks-controls-on-opendecks-keys)
 - [Development](#development)
 - [License](#license)
 
@@ -111,10 +118,12 @@ Under Flatpak the sandbox may not see the folder the link points to. Copy there 
 - **Node 22 or later**, installed on the computer, where OpenDeck finds it as `node`
   (`sudo dnf install nodejs` on Fedora). OpenDeck itself takes Node 20, but Deck Link needs 22;
   with an older Node it stops and its log says so. No npm packages are needed to run it.
-- **A HubDeck that has `run`**: a build of the `personal/multi-hub-linux` or `feature/run-action`
-  branch of [github.com/CatJak/hubdeck](https://github.com/CatJak/hubdeck) (HubDeck 0.2.5). Other
-  HubDeck builds take the request and do nothing; Deck Link sees that and its settings page says
-  so.
+- **A HubDeck that has `run`**: a build of the `feature/run-action` branch (HubDeck 0.2.8) or the
+  `personal/multi-hub-linux` branch (HubDeck 0.2.5) of
+  [github.com/CatJak/hubdeck](https://github.com/CatJak/hubdeck). Other HubDeck builds take the
+  request and do nothing; Deck Link sees that and its settings page says so. HubDeck's controls on
+  OpenDeck's keys need no `run`, only HubDeck's plugins: they were tried with `feature/run-action`
+  (0.2.8); the main project's 0.2.8 has the same plugin code.
 - **HubDeck running on the same computer, as the same user.** Deck Link talks to it only on
   `127.0.0.1`, with the token HubDeck keeps in its data folder.
 
@@ -139,9 +148,21 @@ What was tried, on one Linux computer (Ubuntu 24.04, Node 22.23.5), with no scre
   the keys got HubDeck's pictures about 12 seconds after HubDeck came up, without a press.
 - Installing: a copy, a link (with and without developer mode, as described above) and the zip
   (through OpenDeck's own install command, not by clicking through its file dialog).
+- HubDeck's controls on OpenDeck's keys (0.2.0): the same OpenDeck 2.14.3 and a HubDeck 0.2.8
+  test copy from `feature/run-action` (commit 4b624b9, one hub of virtual modules), running at
+  the same time. HubDeck started Deck Link's HubDeck plugin; OpenDeck showed the deck **HubDeck
+  (Deck Link)** with its 3 rows of 8 keys and 4 dials. HubDeck's keys, pressed through the test
+  copy's test input, ran OpenDeck's **Run Command** (it wrote a file at the push and at the
+  release; held 1.5 s, the OpenDeck key stayed down as long) and **Toggle Action**, and HubDeck's
+  dial turned and pushed a dial's **Run Command**. OpenDeck's pictures (the title Run Command set,
+  the toggle's two states, OpenDeck's alert) came to HubDeck's keys without a press. HubDeck quit
+  and started again, OpenDeck quit and started again (once with its window hidden), and the deck
+  fell asleep in OpenDeck: each time it came back by itself.
 
 Not tried: a real Stream Deck or Stream Deck +, a Multi Action, OpenDeck from Flathub, other
-distributions, macOS and Windows (the plugin is written for them, but has never run there).
+distributions, macOS and Windows (the plugin is written for them, but has never run there), a
+real HubDeck deck showing OpenDeck's pictures (the test copy's pictures were read back through its
+API).
 
 The plugin's own tests (`npm test`) run it against stand-ins for OpenDeck and HubDeck. They show
 that the plugin does what it is meant to do, not that it works on your system.
@@ -235,10 +256,140 @@ picture and title come before Deck Link's.
 The token in HubDeck's folder is read by the plugin only. It is never written to the log, to the
 key's settings or to the settings page.
 
+## HubDeck's controls on OpenDeck's keys
+
+This half works the other way round: a HubDeck control runs an OpenDeck action. Deck Link's
+OpenDeck plugin adds a deck to OpenDeck, **HubDeck (Deck Link)**, with 3 rows of 8 keys and a row
+of 4 dials. Anything OpenDeck offers can go on its keys: OpenDeck's own actions, other plugins'
+actions, a Multi Action. In HubDeck, a control set to **OpenDeck key** presses one of those keys
+and shows the picture OpenDeck draws for it; **OpenDeck dial** turns and pushes one of the dials.
+
+It needs a second plugin, for HubDeck: the folder `io.github.catjak.decklink.hubdeckPlugin`. The
+two plugins find each other by themselves, whichever starts first, and again after either
+restarts.
+
+### Install the HubDeck plugin
+
+Copy the folder into HubDeck's plugins folder, inside HubDeck's data folder, and restart HubDeck:
+
+| System | HubDeck's plugins folder |
+| --- | --- |
+| Linux | `~/.local/share/dev.hubdeck.app/plugins/` (with `XDG_DATA_HOME` set: `$XDG_DATA_HOME/dev.hubdeck.app/plugins/`) |
+| macOS | `~/Library/Application Support/dev.hubdeck.app/plugins/` |
+| Windows | `%APPDATA%\dev.hubdeck.app\plugins\` |
+
+HubDeck's `docs/PLUGINS.md` names the macOS and Windows folders. The Linux one is where HubDeck
+keeps its data on Linux (its `api-token` is there too); a HubDeck test copy uses
+`<its folder>/plugins/`.
+
+On Linux:
+
+```bash
+mkdir -p ~/.local/share/dev.hubdeck.app/plugins
+```
+
+```bash
+cp -r ~/deck-link/io.github.catjak.decklink.hubdeckPlugin ~/.local/share/dev.hubdeck.app/plugins/
+```
+
+Then quit and start HubDeck. HubDeck starts the plugin with `node`, so Node 22 or later must be
+where HubDeck finds it (on the `PATH`). In HubDeck, the actions **OpenDeck key** and **OpenDeck
+dial** appear in a group called **Deck Link**.
+
+OpenDeck's Deck Link plugin must be 0.2.0 or later: copy it again as under [Install](#install)
+and restart OpenDeck. It looks for the HubDeck plugin in the plugins folder of the HubDeck data
+folder it uses (found by itself, or the one set at the bottom of a **HubDeck action**'s settings
+page). Once it finds it, the deck **HubDeck (Deck Link)** is in OpenDeck's list of decks, at the
+top left of its window. Until then OpenDeck gets no extra deck, and Deck Link's log says once
+where it looked.
+
+To update, pull, copy both folders again and restart both apps.
+
+### Using it
+
+1. In OpenDeck, choose the deck **HubDeck (Deck Link)** at the top left, and put an action on one
+   of its keys as on any deck: for example OpenDeck's **Run Command**.
+2. In HubDeck, set a control to **OpenDeck key** (group **Deck Link**) and pick the key. Keys
+   count from the top left, 8 to a row: **Key 9: row 2, column 1** is the first key of the second
+   row.
+3. The HubDeck control shows OpenDeck's picture of that key, with its title. Press it: OpenDeck
+   runs the key's action. Holding it holds the OpenDeck key down until you let go, so an action
+   that acts on the release gets it then.
+4. **OpenDeck dial** does the same for one of the 4 dials: turning turns it, pushing pushes it.
+   It can sit on HubDeck's dial, a knob or a key.
+
+When the OpenDeck key's picture changes (a title, a state, OpenDeck's alert), the HubDeck control
+changes with it, without a press.
+
+Several HubDeck controls may press the same OpenDeck key. While one holds it down, another's push
+does not press it again; it goes up when the last one lets go.
+
+The deck has its own profiles in OpenDeck, as any deck: switch the deck's profile in OpenDeck and
+HubDeck's controls show and run that profile's keys.
+
+What a HubDeck control shows instead of a picture:
+
+| It shows | Why |
+| --- | --- |
+| **Key 5: empty** | That OpenDeck key has no action (in the deck's current profile). |
+| **Key 5: no OpenDeck** | OpenDeck is not running, or its Deck Link is older than 0.2.0. A press goes nowhere; HubDeck's log says so once, not at every press. |
+| **Pick a key** (or **Pick a dial**) | Nothing picked in the control's settings yet. |
+
+**HubDeck action** keys on this deck are refused when they would press this deck again: a
+**HubDeck action** that runs a control set to **OpenDeck key** or **OpenDeck dial** (directly,
+or through a control of a profile) would go round in circles. Its key shows OpenDeck's alert and
+Deck Link's log says why, once. A **HubDeck action** that runs anything else works on this deck
+as on any other.
+
+### Limits of this half
+
+- **24 keys and 4 dials**, always: as much as OpenDeck's window shows without scrolling.
+- **OpenDeck's window shows no sign when HubDeck isn't running.** The deck stays in OpenDeck,
+  with its keys, while OpenDeck runs, so you can set it up before HubDeck starts. Its actions
+  still run from OpenDeck's window.
+- **Pictures are OpenDeck's**, 144 x 144 for a key and 200 x 100 for a dial, which HubDeck scales
+  to its own keys; a key's picture on HubDeck's round dial, and a dial's on a key, are shown
+  whole on black.
+- **Knobs, and a key's hold or double press,** show nothing of OpenDeck's: HubDeck draws no
+  picture of their own there.
+- **A fader's slide** is not sent.
+- **Quick turns may arrive added up.** HubDeck adds up turns of a control that wait to be
+  handled, so two quick turns of +3 and -1 can reach OpenDeck as one turn of +2.
+- **If Deck Link stops inside OpenDeck on its own, OpenDeck doesn't start it again** (seen with
+  OpenDeck 2.14.3). HubDeck's controls then say "no OpenDeck" until OpenDeck is restarted, or
+  Deck Link is reloaded under **Plugins** (with developer mode on).
+
+### If something doesn't work here
+
+1. Read Deck Link's log in OpenDeck (the same as [above](#if-something-doesnt-work)). It says
+   whether it found HubDeck's plugin, added the deck, and linked:
+
+   ```bash
+   grep -i "deck\|link" ~/.local/share/opendeck/logs/plugins/io.github.catjak.decklink.sdPlugin.log
+   ```
+
+   `linked to HubDeck's Deck Link plugin` means both halves talk. `installed but not running`
+   means HubDeck, or its plugin, is not running.
+2. Read HubDeck's log. The plugin's lines start with `plugin io.github.catjak.decklink:`:
+
+   ```bash
+   grep "io.github.catjak.decklink" ~/.local/share/dev.hubdeck.app/logs/hubdeck.log | tail -n 20
+   ```
+
+   `OpenDeck's Deck Link plugin linked.` means both halves talk.
+3. For more detail, put a file named `debug.txt` in the HubDeck plugin's folder (and in the
+   OpenDeck plugin's folder, as above). Delete it to turn the lines off again.
+
+The HubDeck plugin writes `link.json` in its folder: the port it listens on (127.0.0.1 only) and
+a random token, readable by your user only. OpenDeck's plugin reads it to connect. The token
+never goes over the connection or into a log; each side proves it read the same file. A new one
+is made at each start of the plugin. When HubDeck kills the plugin (as it does when it quits), an
+old `link.json` may stay behind; it does no harm, and the next start replaces it.
+
 ## Development
 
-The plugin is plain Node (22 or later, no npm packages) and plain HTML, CSS and JavaScript for
-the settings page:
+Both plugins are plain Node (22 or later, no npm packages), and the settings page plain HTML,
+CSS and JavaScript. The OpenDeck plugin, `io.github.catjak.decklink.sdPlugin`:
 
 - `plugin.mjs`: what OpenDeck starts. It joins the parts below.
 - `lib/hubdeck.mjs`: HubDeck's local API (finding its folder, port and token, the requests, trying
@@ -253,18 +404,46 @@ the settings page:
   (`sendToPlugin {type: "lists"}`), gets them with `sendToPropertyInspector`, and stores a pick
   with `setSettings`. A key's settings hold `{profile, control}` or `{action, params}`, plus a
   label and what the pick can do (press, turn); never the token.
+- `lib/deck.mjs`: the deck **HubDeck (Deck Link)** in OpenDeck (`DeviceNamespace` `vd` in the
+  manifest, `registerDevice`, then `keyDown`/`keyUp` and `encoderChange`/`encoderDown`/
+  `encoderUp` for it). It keeps the last picture OpenDeck sent for each key and dial
+  (`setImage`) and passes it on to HubDeck.
+- `lib/link.mjs`: the link to the HubDeck plugin.
+
+The HubDeck plugin, `io.github.catjak.decklink.hubdeckPlugin`:
+
+- `manifest.json`: the two actions, **OpenDeck key** (`key`, which key) and **OpenDeck dial**
+  (`dial`, which dial).
+- `plugin.mjs`: what HubDeck starts (HubDeck's `docs/PLUGINS.md`). It joins HubDeck's WebSocket
+  and the link.
+- `lib/keys.mjs`: HubDeck's controls set to the two actions: their presses and turns, their
+  pictures and titles, and the rule that holds a key down until the last control lets go.
+- `lib/link.mjs`: the same file as in the OpenDeck plugin (a test checks), so each folder works
+  on its own.
 
 A press sends HubDeck `POST /api/run` with `{profile, control}` or `{action, params}`, and
 `"kind": "down"` on the push and `"kind": "up"` on the release; a dial's turn sends
 `"kind": "turn"` with the ticks as `value`. A picture comes from `POST /api/preview`.
 
-Three settings for tests and unusual setups, as environment variables of OpenDeck:
+The link is TCP on `127.0.0.1`, one JSON object per line. The HubDeck plugin listens on a port the
+system picks and writes it to `link.json` with a token; the OpenDeck plugin reads that file and
+connects, and each side proves with HMAC-SHA256 over a nonce that it knows the token. Then the
+OpenDeck plugin sends `{type: "deck"}` (its keys and dials) and `{type: "image", control, index,
+image}` for each picture, and the HubDeck plugin sends `{type: "key", index, down}` and
+`{type: "dial", index, event, ticks}`. The comment at the top of `lib/link.mjs` has the details.
+
+Settings for tests and unusual setups, as environment variables of OpenDeck:
 `DECKLINK_HUBDECK_FOLDER` names HubDeck's data folder, `DECKLINK_DEBUG=1` turns the debug lines
-on, and `DECKLINK_WATCH_MS` sets how often keys waiting for HubDeck ask whether it is there
-(15000 by default).
+on, `DECKLINK_WATCH_MS` sets how often keys waiting for HubDeck ask whether it is there
+(15000 by default), and `DECKLINK_LINK_MS` how often the OpenDeck plugin tries the link while it
+is down (3000 by default). `DECKLINK_DEBUG=1` works for the HubDeck plugin too, as an environment
+variable of HubDeck.
 
 The tests start the plugin as OpenDeck does, against a stand-in OpenDeck and a stand-in HubDeck
-that answers as a real HubDeck test copy did (`test/fixtures`):
+that answers as a real HubDeck test copy did (`test/fixtures`). For the deck, they also start the
+HubDeck plugin as HubDeck does, under a stand-in of HubDeck's plugin host
+(`test/fake-hubdeck.mjs`, `test/e2e-deck.mjs`; the HubDeck and OpenDeck source files they follow
+are named at their top):
 
 ```bash
 npm install
@@ -280,6 +459,17 @@ is not a test copy. Give it the test copy's data folder:
 
 ```bash
 npm run check:hubdeck -- /path/to/test-copy-data
+```
+
+A HubDeck with one hub skips the checks of hub 2 and says so.
+
+A third check runs the deck against a real HubDeck test copy: it installs the HubDeck plugin there
+(asking for a restart of HubDeck the first time), sets up a profile of HubDeck's controls set to
+OpenDeck's keys, and runs the OpenDeck plugin against the stand-in OpenDeck. The pictures on
+HubDeck's keys are read back with `GET /api/deck/keys`; a second folder, if given, keeps them:
+
+```bash
+npm run check:hubdeck-deck -- /path/to/test-copy-data /path/to/pictures
 ```
 
 ## License
