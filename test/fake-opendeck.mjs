@@ -26,11 +26,13 @@
 //   `setImage {device, controller, position, image}` (a dial's as the 200 x 100 strip,
 //   encoder_layouts.rs), `clear_screen` with no position (a profile switch, OpenDeck's exit) and
 //   `setBrightness` (0 when it sleeps, device_sleep.rs `sleep_device`). The stand-in's JPEGs are
-//   not pictures: their bytes say what OpenDeck would draw (see `drawn`).
+//   not pictures: their bytes say what OpenDeck would draw (see `drawn`). With `pictures: "png"`
+//   they are real pictures instead (one colour each, PNG), for a real HubDeck to draw.
 
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import { WebSocketServer } from "ws";
 
 export const PLUGIN_UUID = "io.github.catjak.decklink.sdPlugin";
@@ -40,23 +42,78 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * What the stand-in's window "draws" for a slot: a JPEG data URI whose bytes say what OpenDeck's
- * window would draw (the action, its state, the title or picture its plugin set, pressed, alert).
+ * window would draw (the action, its state, the title or picture its plugin set, pressed, alert);
+ * with `png`, a real PNG of one colour made from that text, which it also carries.
  */
-export function drawn({ controller = "Keypad", what, pressed = false, alert = false, ok = false }) {
+export function drawn({ controller = "Keypad", what, pressed = false, alert = false, ok = false, png = false }) {
   const size = controller === "Encoder" ? "200x100" : "144x144";
-  const text = `JPEG ${size} ${what}${pressed ? " pressed" : ""}${alert ? " alert" : ""}${ok ? " ok" : ""}`;
+  const text = `${png ? "PNG" : "JPEG"} ${size} ${what}${pressed ? " pressed" : ""}${alert ? " alert" : ""}${ok ? " ok" : ""}`;
+  if (png) {
+    const [w, h] = size.split("x").map(Number);
+    return `data:image/png;base64,${onePng(w, h, colourOf(text), text).toString("base64")}`;
+  }
   return `data:image/jpeg;base64,${Buffer.from(text).toString("base64")}`;
 }
 
-/** What a stand-in JPEG says (the inverse of `drawn`), or null. */
+/** What a stand-in picture says (the inverse of `drawn`), or null. */
 export function said(image) {
-  if (typeof image !== "string" || !image.startsWith("data:image/jpeg;base64,")) return null;
-  return Buffer.from(image.slice("data:image/jpeg;base64,".length), "base64").toString();
+  if (typeof image !== "string") return null;
+  if (image.startsWith("data:image/jpeg;base64,")) return Buffer.from(image.slice("data:image/jpeg;base64,".length), "base64").toString();
+  if (image.startsWith("data:image/png;base64,")) {
+    const png = Buffer.from(image.slice("data:image/png;base64,".length), "base64");
+    const at = png.indexOf("tEXtComment\0");
+    return at < 0 ? null : png.subarray(at + 12, at + 4 + png.readUInt32BE(at - 4)).toString("latin1");
+  }
+  return null;
+}
+
+/** A colour for a text: the same text, the same colour; bright enough to tell apart. */
+export function colourOf(text) {
+  let h = 2166136261;
+  for (const c of Buffer.from(text)) h = Math.imul(h ^ c, 16777619) >>> 0;
+  return [64 + (h & 0xbf), 64 + ((h >> 8) & 0xbf), 64 + ((h >> 16) & 0xbf)];
+}
+
+const CRC = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (const b of buf) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function chunk(type, data) {
+  const out = Buffer.alloc(12 + data.length);
+  out.writeUInt32BE(data.length, 0);
+  out.write(type, 4, "latin1");
+  data.copy(out, 8);
+  out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
+  return out;
+}
+/** A PNG of one colour, with `text` in a tEXt chunk. */
+function onePng(w, h, [r, g, b], text) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.alloc(1 + w * 3);
+  for (let x = 0; x < w; x++) row.set([r, g, b], 1 + x * 3);
+  const raw = Buffer.concat(Array.from({ length: h }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("tEXt", Buffer.from(`Comment\0${text}`, "latin1")),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
 }
 
 export class FakeOpenDeck {
-  constructor({ uuid = PLUGIN_UUID, action = ACTION_UUID, columns = 5, quiet = false } = {}) {
+  constructor({ uuid = PLUGIN_UUID, action = ACTION_UUID, columns = 5, quiet = false, pictures = "text" } = {}) {
     this.uuid = uuid;
+    this.pictures = pictures;
     this.action = action;
     this.columns = columns;
     this.quiet = quiet;
@@ -483,7 +540,7 @@ export class FakeOpenDeck {
         const picture = this.images[slot.context];
         what = `HubDeck action${picture ? ` picture ${picture.length}` : ""}${title ? ` title ${title}` : ""}`;
       }
-      image = drawn({ controller, what, pressed: this.pressed.has(where), alert: this.marks.get(where) === "alert", ok: this.marks.get(where) === "ok" });
+      image = drawn({ controller, what, pressed: this.pressed.has(where), alert: this.marks.get(where) === "alert", ok: this.marks.get(where) === "ok", png: this.pictures === "png" });
     }
     this.#sendImage({ device, controller, position: Number(position), image });
   }
