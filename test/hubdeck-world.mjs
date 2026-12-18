@@ -1,7 +1,7 @@
 // What the HubDeck check (hubdeck-check.mjs) sets up in a HubDeck *test copy* through its local
-// API: a page, gestures, keys of hub 2, a second profile, a plugin's action. Only actions that a
-// test copy really carries out are used for what is read back (pages and profiles: HubDeck:
-// app/src-tauri/src/engine/exec.rs, `TEST_COPY_RUNS`).
+// API: a page, gestures, keys of hub 2 (only on a HubDeck with more than one hub), a second
+// profile, a plugin's action. Only actions that a test copy really carries out are used for what
+// is read back (pages and profiles: HubDeck: app/src-tauri/src/engine/exec.rs, `TEST_COPY_RUNS`).
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -40,13 +40,23 @@ export async function isTestCopy(hub) {
   return status === 400 && typeof answer?.error === "string" && answer.error.includes("kind is missing");
 }
 
+/**
+ * Whether HubDeck has hubs of their own: the multi-hub HubDeck (`personal/multi-hub-linux`) lists
+ * what each hub shows as `shown` in `GET /api/profiles` and `GET /api/state` (engine/mod.rs
+ * `State::shown`, api.rs there); a HubDeck without multi-hub (0.2.8) has no `shown` and refuses a
+ * control of hub 2.
+ */
+export function hasHubs(index) {
+  return Boolean(index && typeof index.shown === "object" && index.shown !== null);
+}
+
 async function must(what, result) {
   const r = await result;
   if (r.status !== 200) throw new Error(`${what}: HubDeck answered ${r.status} ${JSON.stringify(r.answer)}`);
   return r.answer;
 }
 
-/** Set up the profiles the check uses; returns their ids. Safe to run again. */
+/** Set up the profiles the check uses; returns their ids and whether there are hubs. Safe to run again. */
 export async function setUpWorld(hub) {
   let index = await must("GET profiles", hub.get("profiles"));
   const desk = index.profiles.find((p) => p.name === DESK);
@@ -66,12 +76,15 @@ export async function setUpWorld(hub) {
   await set(desk.id, "tools/keys.0", { action: "core.page", params: { page: "" }, look: { label: "Back" } });
   await set(desk.id, "tools/keys.0:hold", { action: "core.page", params: { page: "" }, look: { label: "Back (hold)" } });
   await set(desk.id, "keys.12:double", { action: "core.media", params: { command: "next" }, look: { label: "Next (double)" } });
-  await set(desk.id, "h2/keys.0", { action: "core.page", params: { page: "tools" }, look: { label: "Hub 2 tools" } });
-  await set(desk.id, "h2/tools/keys.1", { action: "core.page", params: { page: "" }, look: { label: "Hub 2 back" } });
+  const hubs = hasHubs(index);
+  if (hubs) {
+    await set(desk.id, "h2/keys.0", { action: "core.page", params: { page: "tools" }, look: { label: "Hub 2 tools" } });
+    await set(desk.id, "h2/tools/keys.1", { action: "core.page", params: { page: "" }, look: { label: "Hub 2 back" } });
+  }
   await set(desk.id, "keys.11", { action: "dev.hubdeck.example-counter/count", params: { start: 5 }, look: { label: "Counter" } }).catch(() => null);
   await set(desk.id, "knobs.2", { action: "", look: { led: "#ff0000" } });
   await set(stream.id, "keys.2", { action: "core.page", params: { page: "tools" }, look: { label: "Desk tools" } });
   await set(stream.id, "keys.4", { action: "core.profile", params: { profile: desk.id }, look: { label: "To desk" } });
   await set(stream.id, "keys.5", { action: "core.timer", params: { minutes: 5 }, look: { label: "Timer" } });
-  return { desk: desk.id, stream: stream.id };
+  return { desk: desk.id, stream: stream.id, hubs };
 }

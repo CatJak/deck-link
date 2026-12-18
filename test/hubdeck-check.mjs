@@ -6,6 +6,9 @@
 //
 // It sets up profiles in that HubDeck (test/hubdeck-world.mjs), so it refuses a HubDeck that is
 // not a test copy (`HUBDECK_AUTOMATION=<folder>`, see HubDeck's app/src-tauri/src/automation.rs).
+// The checks of hub 2 run only on a HubDeck with hubs (multi-hub); elsewhere they are skipped and
+// say so. The example counter plugin (HubDeck's plugins/example-counter) is expected in the test
+// copy's plugins folder.
 
 import { readFileSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
@@ -30,14 +33,23 @@ if (!(await isTestCopy(hub))) {
 }
 
 let failed = 0;
+let passed = 0;
+let skipped = 0;
 function report(ok, what, detail) {
-  if (!ok) failed++;
+  if (ok) passed++;
+  else failed++;
   console.log(`${ok ? "PASS" : "FAIL"}  ${what}${detail === undefined ? "" : `\n      ${detail}`}`);
+}
+function skip(what, why) {
+  skipped++;
+  console.log(`SKIP  ${what}\n      ${why}`);
 }
 
 const ids = await setUpWorld(hub);
-console.log(`test copy at ${folder}, API on port ${hub.port}; profiles: ${DESK} = ${ids.desk}, ${STREAM} = ${ids.stream}`);
+console.log(`test copy at ${folder}, API on port ${hub.port}; profiles: ${DESK} = ${ids.desk}, ${STREAM} = ${ids.stream}; ${ids.hubs ? "hubs (multi-hub)" : "no hubs: the checks of hub 2 are skipped"}`);
+const NO_HUBS = "this HubDeck has no hubs of their own (no `shown` in GET /api/profiles)";
 const state = async () => (await hub.get("state")).answer;
+// what hub 2 shows: listed as "2", or as "0" (every hub not listed) when no profile names it
 const hub2 = (s) => s.shown?.["2"] ?? s.shown?.["0"];
 // start from the desk on its main page, on both hubs
 await hub.post("profiles/" + ids.desk + "/activate");
@@ -56,16 +68,22 @@ try {
     toStream: od.addKey({ position: 2, settings: { profile: ids.desk, control: "keys.14", label: "To Stream", inputs: ["press"] } }),
     actionPage: od.addKey({ position: 3, settings: { action: "core.page", params: { page: "tools" }, label: "Go to page", inputs: ["press"] } }),
     actionDesk: od.addKey({ position: 4, settings: { action: "core.profile", params: { profile: ids.desk }, label: "Switch profile", inputs: ["press"] } }),
-    hub2: od.addKey({ position: 5, settings: { profile: ids.desk, control: "h2/keys.0", label: "Hub 2 tools", inputs: ["press"] } }),
+    ...(ids.hubs ? { hub2: od.addKey({ position: 5, settings: { profile: ids.desk, control: "h2/keys.0", label: "Hub 2 tools", inputs: ["press"] } }) } : {}),
     timer: od.addKey({ position: 6, settings: { profile: ids.stream, control: "keys.5", label: "Timer", inputs: ["press", "turn"] } }),
     dial: od.addKey({ position: 0, controller: "Encoder", settings: { profile: ids.desk, control: "dial", label: "Volume", inputs: ["press", "turn", "slide"] } }),
   };
   await od.until(() => Object.values(keys).every((k) => od.images[k] !== undefined), "a picture on every key", 15000);
+  if (!ids.hubs) skip("picture of hub2 (h2/keys.0)", NO_HUBS);
   for (const [name, context] of Object.entries(keys)) {
     const image = od.images[context];
     const png = image.startsWith("data:image/png;base64,") ? Buffer.from(image.slice(22), "base64") : null;
     const size = png && png.subarray(1, 4).toString() === "PNG" ? `${png.readUInt32BE(16)} x ${png.readUInt32BE(20)}` : null;
-    report(Boolean(size), `picture of ${name}: HubDeck's PNG`, size ? `${size} px, ${png.length} bytes` : `got ${JSON.stringify(image.slice(0, 40))}, title ${JSON.stringify(od.titles[context])}`);
+    // a binding's picture must be HubDeck's picture of that binding, not a stand-in drawn from its look
+    const pick = od.instances.get(context).settings;
+    const own = pick.control ? await hub.post("preview", { profile: pick.profile, control: pick.control }) : null;
+    const same = !own || (own.status === 200 && image === `data:image/png;base64,${own.answer.png}`);
+    const why = own && !same ? `; HubDeck's own picture of ${pick.control}: ${own.status} ${own.status === 200 ? `${own.answer.png.length} base64 characters, not the same` : JSON.stringify(own.answer)}` : "";
+    report(Boolean(size) && same, `picture of ${name}: HubDeck's PNG${own ? " of that binding" : ""}`, size ? `${size} px, ${png.length} bytes${why}` : `got ${JSON.stringify(image.slice(0, 40))}, title ${JSON.stringify(od.titles[context])}`);
   }
 
   // ---- the settings page's lists ----
@@ -84,13 +102,17 @@ try {
     ["h2/tools/keys.1", "Key 2", "Hub 2 · page Tools"],
     ["keys.11", "Key 12", ""],
   ]) {
+    if (control.startsWith("h2/") && !ids.hubs) {
+      skip(`lists: ${control} shown as "${name}" under "${place}"`, NO_HUBS);
+      continue;
+    }
     const item = find(control);
     report(item?.name === name && item?.place === place, `lists: ${control} shown as "${name}"${place ? ` under "${place}"` : ""}`, item ? `name "${item.name}", place "${item.place}", label "${item.label}", action "${item.action}"` : "not listed");
   }
   const actionGroups = lists.actions?.groups ?? [];
   console.log(`      ${actionGroups.length} action groups, ${actionGroups.reduce((n, g) => n + g.items.length, 0)} actions; first "${actionGroups[0]?.title}"`);
-  const plugin = actionGroups.find((g) => g.plugin);
-  report(plugin?.title === "Example: counter" && plugin.items.some((i) => i.action === "dev.hubdeck.example-counter/count"), "lists: a plugin's actions in a group of their own", plugin && `"${plugin.title}": ${plugin.items.map((i) => i.action).join(", ")}`);
+  const plugin = actionGroups.find((g) => g.items.some((i) => i.action === "dev.hubdeck.example-counter/count"));
+  report(plugin?.plugin === true && plugin.title === "Example: counter", "lists: a plugin's actions in a group of their own", plugin ? `"${plugin.title}": ${plugin.items.map((i) => i.action).join(", ")}` : `no group has the example counter (is plugins/example-counter in the test copy's plugins folder?); plugin groups: ${actionGroups.filter((g) => g.plugin).map((g) => g.title).join(", ") || "none"}`);
   report(lists.actions?.hidden === 3, "lists: timer, clock and pomodoro left out of the actions", `hidden ${lists.actions?.hidden}`);
   report(!JSON.stringify(lists).includes(readFileSync(join(folder, "api-token"), "utf8").trim()), "lists: no token in what the settings page gets");
 
@@ -118,15 +140,20 @@ try {
   await hub.post("run", { action: "core.page", params: { page: "" } });
   await sleep(300);
 
-  await press(keys.hub2);
-  s = await state();
-  // pages belong to the profile, so hub 1 follows while it shows the same profile (HubDeck:
-  // engine/mod.rs `set_page`)
-  report(hub2(s)?.page === "tools", "press of h2/keys.0 (a key of hub 2): hub 2 shows page tools", `hub 1 page ${JSON.stringify(s.page)}, hub 2 ${JSON.stringify(hub2(s))}`);
-  await hub.post("run", { profile: ids.desk, control: "h2/tools/keys.1" });
-  await sleep(300);
-  s = await state();
-  report(hub2(s)?.page == null, "hub 2's own back key (h2/tools/keys.1, run directly): main page again", `hub 2 ${JSON.stringify(hub2(s))}`);
+  if (ids.hubs) {
+    await press(keys.hub2);
+    s = await state();
+    // pages belong to the profile, so hub 1 follows while it shows the same profile (HubDeck:
+    // engine/mod.rs `set_page`)
+    report(hub2(s)?.page === "tools", "press of h2/keys.0 (a key of hub 2): hub 2 shows page tools", `hub 1 page ${JSON.stringify(s.page)}, hub 2 ${JSON.stringify(hub2(s))}`);
+    await hub.post("run", { profile: ids.desk, control: "h2/tools/keys.1" });
+    await sleep(300);
+    s = await state();
+    report(hub2(s) !== undefined && hub2(s).page == null, "hub 2's own back key (h2/tools/keys.1, run directly): main page again", `hub 2 ${JSON.stringify(hub2(s))}`);
+  } else {
+    skip("press of h2/keys.0 (a key of hub 2): hub 2 shows page tools", NO_HUBS);
+    skip("hub 2's own back key (h2/tools/keys.1, run directly): main page again", NO_HUBS);
+  }
 
   await press(keys.toStream);
   s = await state();
@@ -154,5 +181,6 @@ try {
 } finally {
   await od.stop();
 }
-console.log(failed ? `\n${failed} FAILED` : "\nall passed");
+console.log(`\n${passed} passed, ${failed} failed, ${skipped} skipped`);
+console.log(failed ? `${failed} FAILED` : "all passed");
 process.exitCode = failed ? 1 : 0;
