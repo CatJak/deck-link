@@ -2,12 +2,22 @@
 // Run with `npm test` (it runs this file, then e2e.mjs).
 
 import assert from "node:assert/strict";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { defaultFolders, HUBDECK_ID } from "../io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
 import { actionGroups, bindingGroups, controlName, defaultsOf, inputsOf, lookOf, parseControl, pickOf, runBody, shortTitle } from "../io.github.catjak.decklink.sdPlugin/lib/hubdeck-lists.mjs";
 import { parseArgs } from "../io.github.catjak.decklink.sdPlugin/lib/opendeck.mjs";
-import { fixture } from "./fake-hubdeck.mjs";
+import { DEVICE, DIALS, HUBDECK_PLUGIN_ID, KEYS, isDeckLinkAction } from "../io.github.catjak.decklink.sdPlugin/lib/deck.mjs";
+import { proof } from "../io.github.catjak.decklink.sdPlugin/lib/link.mjs";
+import { fitted, screenOf, targetOf } from "../io.github.catjak.decklink.hubdeckPlugin/lib/keys.mjs";
+import { fixture, safeDataUri } from "./fake-hubdeck.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const sd = join(root, "io.github.catjak.decklink.sdPlugin");
+const hd = join(root, "io.github.catjak.decklink.hubdeckPlugin");
+const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 
 let passed = 0;
 function test(name, fn) {
@@ -114,6 +124,74 @@ test("HubDeck's data folder on each system", () => {
 test("OpenDeck's arguments", () => {
   const args = parseArgs(["-port", "57116", "-pluginUUID", "io.github.catjak.decklink.sdPlugin", "-registerEvent", "registerPlugin", "-info", '{"plugin":{"uuid":"x"}}']);
   assert.deepEqual(args, { port: 57116, uuid: "io.github.catjak.decklink.sdPlugin", registerEvent: "registerPlugin", info: { plugin: { uuid: "x" } } });
+});
+
+test("the link's code is the same in both plugin folders", () => {
+  assert.equal(readFileSync(join(hd, "lib", "link.mjs"), "utf8"), readFileSync(join(sd, "lib", "link.mjs"), "utf8"));
+});
+
+test("the link's proofs: each side's own, and only with the token", () => {
+  const token = "a".repeat(64);
+  assert.equal(proof(token, "opendeck", "n1"), proof(token, "opendeck", "n1"));
+  assert.notEqual(proof(token, "opendeck", "n1"), proof(token, "hubdeck", "n1"), "one side's answer is not the other's");
+  assert.notEqual(proof(token, "opendeck", "n1"), proof(token, "opendeck", "n2"));
+  assert.notEqual(proof(token, "opendeck", "n1"), proof("b".repeat(64), "opendeck", "n1"));
+  assert.ok(!proof(token, "opendeck", "n1").includes(token));
+});
+
+test("one version in both manifests and package.json", () => {
+  const version = json(join(root, "package.json")).version;
+  assert.equal(json(join(sd, "manifest.json")).Version, version);
+  assert.equal(json(join(hd, "manifest.json")).version, version);
+  assert.equal(json(join(root, "package-lock.json")).version, version);
+});
+
+test("the deck: its id is in the plugin's namespace, and it fits OpenDeck's window", () => {
+  assert.equal(DEVICE.id.slice(0, 2), json(join(sd, "manifest.json")).DeviceNamespace);
+  assert.ok(DEVICE.id > "sd-", "sorts after Elgato's decks, which OpenDeck shows first");
+  // DeviceView.svelte scrolls past 8 columns or 4 rows (a row of dials counts as one)
+  assert.ok(DEVICE.columns <= 8 && DEVICE.rows + (DEVICE.encoders ? 1 : 0) <= 4);
+  assert.equal(KEYS, 24);
+  assert.equal(DIALS, 4);
+});
+
+test("HubDeck's plugin: its actions name every key and dial of the deck", () => {
+  const m = json(join(hd, "manifest.json"));
+  assert.equal(m.id, HUBDECK_PLUGIN_ID);
+  assert.ok(/^node /.test(m.command));
+  const key = m.actions.find((a) => a.id === "key");
+  const dial = m.actions.find((a) => a.id === "dial");
+  assert.deepEqual(key.params[0].options.map((o) => Number(o[0])), Array.from({ length: KEYS }, (_, i) => i + 1));
+  assert.deepEqual(dial.params[0].options.map((o) => Number(o[0])), Array.from({ length: DIALS }, (_, i) => i + 1));
+  assert.deepEqual(dial.inputs, ["press", "turn"]);
+  assert.ok(isDeckLinkAction(`${m.id}/key`) && isDeckLinkAction(`${m.id}/dial`));
+  assert.ok(!isDeckLinkAction("core.media") && !isDeckLinkAction(`${m.id}.other/key`));
+});
+
+test("HubDeck's plugin: what a control presses, and where it draws", () => {
+  assert.deepEqual(targetOf("key", { key: "3" }), { control: "key", index: 2 });
+  assert.deepEqual(targetOf("dial", { dial: "1" }), { control: "dial", index: 0 });
+  assert.equal(targetOf("key", { key: "" }), null);
+  assert.equal(targetOf("key", {}), null);
+  assert.equal(targetOf("other", { key: "1" }), null);
+  assert.equal(screenOf("keys.4"), "key");
+  assert.equal(screenOf("tools/keys.4"), "key");
+  assert.equal(screenOf("h2/keys.0"), "key");
+  assert.equal(screenOf("dial"), "dial");
+  assert.equal(screenOf("dial.1"), "dial");
+  for (const none of ["keys.4:hold", "keys.4:double", "knobs.0", "faders.1", "rollers.0", "run.io.github.catjak.decklink/key", "tools/dial"]) assert.equal(screenOf(none), null, none);
+});
+
+test("OpenDeck's pictures fitted to HubDeck's screens", () => {
+  const jpeg = `data:image/jpeg;base64,${Buffer.from("a key").toString("base64")}`;
+  assert.equal(fitted(jpeg, "key", "key"), jpeg, "a key's picture on a key as it is");
+  for (const [from, screen] of [["dial", "key"], ["key", "dial"], ["dial", "dial"]]) {
+    const out = fitted(jpeg, from, screen);
+    assert.ok(out.startsWith("data:image/svg+xml;base64,") && safeDataUri(out), `${from} on ${screen}`);
+    assert.ok(Buffer.from(out.split(",")[1], "base64").toString().includes(jpeg), "the picture inside, whole");
+  }
+  assert.equal(fitted(`data:image/jpeg;base64,${"A".repeat(4_000_000)}`, "key", "key"), null, "HubDeck refuses pictures this big");
+  assert.equal(fitted(null, "key", "key"), null);
 });
 
 console.log(`${passed} unit tests passed`);
