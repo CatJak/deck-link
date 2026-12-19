@@ -89,9 +89,9 @@
      "default": 30,
      "key": "hold",
      "label": "Hold (ms)",
-     "max": 500,
-     "min": 1,
-     "step": 5,
+     "max": 500.0,
+     "min": 1.0,
+     "step": 5.0,
      "type": "number",
      "when": [
       "mode",
@@ -196,9 +196,9 @@
      "default": 2,
      "key": "step",
      "label": "Step per detent (%)",
-     "max": 20,
-     "min": 1,
-     "step": 1,
+     "max": 20.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     },
     {
@@ -363,9 +363,9 @@
      "default": 80,
      "key": "volume",
      "label": "Volume (%)",
-     "max": 200,
-     "min": 0,
-     "step": 5,
+     "max": 200.0,
+     "min": 0.0,
+     "step": 5.0,
      "type": "number",
      "when": [
       "mode",
@@ -549,6 +549,291 @@
    ]
   },
   {
+   "description": "Shows a value that refreshes by itself on a key or the dial: from a web address (JSON or text), a Home Assistant sensor, a command, the weather or the next calendar event. Thresholds color it; with a maximum the dial draws a ring. A press opens a page, or refreshes.",
+   "group": "System",
+   "icon": "zap",
+   "id": "core.live",
+   "inputs": [
+    "press"
+   ],
+   "name": "Live value",
+   "params": [
+    {
+     "default": "url",
+     "key": "source",
+     "label": "From",
+     "options": [
+      [
+       "url",
+       "A web address"
+      ],
+      [
+       "weather",
+       "The weather"
+      ],
+      [
+       "calendar",
+       "Next calendar event"
+      ],
+      [
+       "ha",
+       "Home Assistant"
+      ],
+      [
+       "command",
+       "A command"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "",
+     "help": "A web address that returns JSON or text, e.g. https://api.example.com/status; for a calendar its secret ICS address (Google: Settings > the calendar > Secret address in iCal format; Outlook: Publish calendar > ICS).",
+     "key": "url",
+     "label": "Address",
+     "multiline": false,
+     "type": "text",
+     "when": [
+      "source",
+      [
+       "url",
+       "calendar"
+      ]
+     ]
+    },
+    {
+     "default": "",
+     "help": "Where the value is in the JSON, e.g. data.items.0.price; empty for a plain-text answer.",
+     "key": "path",
+     "label": "Value at",
+     "multiline": false,
+     "type": "text",
+     "when": [
+      "source",
+      [
+       "url"
+      ]
+     ]
+    },
+    {
+     "default": "",
+     "help": "Sent as Authorization: Bearer; kept in the system's credential store, never in the profile.",
+     "key": "secret",
+     "label": "Token",
+     "type": "secret",
+     "when": [
+      "source",
+      [
+       "url"
+      ]
+     ]
+    },
+    {
+     "default": "",
+     "help": "The entity whose state to show, e.g. sensor.living_room_temperature.",
+     "key": "entity",
+     "label": "Entity",
+     "type": "named",
+     "what": "ha.any",
+     "when": [
+      "source",
+      [
+       "ha"
+      ]
+     ]
+    },
+    {
+     "default": "",
+     "help": "Its output's first line is shown. It runs only after you allow it with a press on the key (a shared profile cannot run commands on its own).",
+     "key": "command",
+     "label": "Command",
+     "multiline": false,
+     "type": "text",
+     "when": [
+      "source",
+      [
+       "command"
+      ]
+     ]
+    },
+    {
+     "default": "",
+     "help": "Search for a city; the weather comes from Open-Meteo (free, no account).",
+     "key": "place",
+     "label": "Place",
+     "type": "place",
+     "when": [
+      "source",
+      [
+       "weather"
+      ]
+     ]
+    },
+    {
+     "default": "metric",
+     "key": "units",
+     "label": "Temperature in",
+     "options": [
+      [
+       "metric",
+       "°C"
+      ],
+      [
+       "imperial",
+       "°F"
+      ]
+     ],
+     "type": "select",
+     "when": [
+      "source",
+      [
+       "weather"
+      ]
+     ]
+    },
+    {
+     "default": "value",
+     "help": "The scene: the sky moves with the weather, day or night; turning goes through the next hours.",
+     "key": "dial",
+     "label": "On the dial",
+     "options": [
+      [
+       "value",
+       "The value"
+      ],
+      [
+       "scene",
+       "A weather scene"
+      ]
+     ],
+     "type": "select",
+     "when": [
+      "source",
+      [
+       "weather"
+      ]
+     ]
+    },
+    {
+     "default": "refresh",
+     "key": "press",
+     "label": "A press",
+     "options": [
+      [
+       "refresh",
+       "Refreshes (or opens the page below)"
+      ],
+      [
+       "view",
+       "Today, tomorrow, three days"
+      ],
+      [
+       "forecast",
+       "Opens the forecast"
+      ]
+     ],
+     "type": "select",
+     "when": [
+      "source",
+      [
+       "weather"
+      ]
+     ]
+    },
+    {
+     "default": 60,
+     "key": "every",
+     "label": "Refresh every (s)",
+     "max": 86400.0,
+     "min": 5.0,
+     "step": 5.0,
+     "type": "number",
+     "when": [
+      "source",
+      [
+       "url",
+       "ha",
+       "command",
+       "calendar"
+      ]
+     ]
+    },
+    {
+     "default": "",
+     "key": "prefix",
+     "label": "Before the value",
+     "multiline": false,
+     "type": "text"
+    },
+    {
+     "default": "",
+     "key": "suffix",
+     "label": "After the value",
+     "multiline": false,
+     "type": "text"
+    },
+    {
+     "default": -1,
+     "help": "-1 = as it comes.",
+     "key": "decimals",
+     "label": "Decimals",
+     "max": 6.0,
+     "min": -1.0,
+     "step": 1.0,
+     "type": "number"
+    },
+    {
+     "default": "",
+     "help": "The key turns orange from this value on; empty = never.",
+     "key": "warn",
+     "label": "Warning at",
+     "multiline": false,
+     "type": "text"
+    },
+    {
+     "default": "",
+     "help": "The key turns red from this value on; empty = never.",
+     "key": "alert",
+     "label": "Alert at",
+     "multiline": false,
+     "type": "text"
+    },
+    {
+     "default": "false",
+     "key": "below",
+     "label": "Worse when",
+     "options": [
+      [
+       "false",
+       "Higher (load, temperature)"
+      ],
+      [
+       "true",
+       "Lower (battery, free space)"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": 0,
+     "help": "With a maximum the dial draws the value as a ring; 0 = no ring.",
+     "key": "max",
+     "label": "Maximum",
+     "max": 1000000000000.0,
+     "min": 0.0,
+     "step": 1.0,
+     "type": "number"
+    },
+    {
+     "default": "",
+     "help": "A web page or file to open on a press; empty = a press refreshes.",
+     "key": "open",
+     "label": "Press opens",
+     "type": "target"
+    }
+   ]
+  },
+  {
    "description": "The monitor's own brightness over DDC/CI: knobs and the dial turn it, faders set it. Most desktop monitors support it; laptop screens do not.",
    "group": "System",
    "icon": "sun",
@@ -587,9 +872,9 @@
      "default": 5,
      "key": "step",
      "label": "Step per detent (%)",
-     "max": 20,
-     "min": 1,
-     "step": 1,
+     "max": 20.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     }
    ]
@@ -711,7 +996,7 @@
      "default": 1,
      "key": "step",
      "label": "Step per detent (dB)",
-     "max": 6,
+     "max": 6.0,
      "min": 0.5,
      "step": 0.5,
      "type": "number"
@@ -1060,9 +1345,9 @@
      "default": 2,
      "key": "step",
      "label": "Step per detent (%)",
-     "max": 20,
-     "min": 1,
-     "step": 1,
+     "max": 20.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     }
    ]
@@ -1137,9 +1422,9 @@
      "help": "Followers only: how long someone must follow, in minutes (0 = any follower). Slow mode: seconds between messages (3-120).",
      "key": "duration",
      "label": "Duration",
-     "max": 129600,
-     "min": 0,
-     "step": 1,
+     "max": 129600.0,
+     "min": 0.0,
+     "step": 1.0,
      "type": "number",
      "when": [
       "mode",
@@ -1318,6 +1603,104 @@
    ]
   },
   {
+   "description": "Turns a light, switch, fan, cover or media player on or off. The key lights up while it is on.",
+   "group": "Home Assistant",
+   "icon": "lightbulb",
+   "id": "ha.toggle",
+   "inputs": [
+    "press"
+   ],
+   "name": "Toggle device",
+   "params": [
+    {
+     "default": "",
+     "help": "The entity id, e.g. light.desk or switch.kettle.",
+     "key": "entity",
+     "label": "Entity",
+     "type": "named",
+     "what": "ha.any"
+    }
+   ]
+  },
+  {
+   "description": "Runs a scene or a script.",
+   "group": "Home Assistant",
+   "icon": "sparkles",
+   "id": "ha.activate",
+   "inputs": [
+    "press"
+   ],
+   "name": "Scene or script",
+   "params": [
+    {
+     "default": "",
+     "help": "e.g. scene.movie_night or script.good_night.",
+     "key": "entity",
+     "label": "Scene or script",
+     "type": "named",
+     "what": "ha.scene"
+    }
+   ]
+  },
+  {
+   "description": "A light's brightness: faders set it, knobs and the dial turn it, a knob press toggles the light.",
+   "group": "Home Assistant",
+   "icon": "sun",
+   "id": "ha.brightness",
+   "inputs": [
+    "turn",
+    "slide",
+    "press"
+   ],
+   "name": "Light brightness",
+   "params": [
+    {
+     "default": "",
+     "help": "e.g. light.desk.",
+     "key": "entity",
+     "label": "Light",
+     "type": "named",
+     "what": "ha.light"
+    },
+    {
+     "default": 5,
+     "key": "step",
+     "label": "Step per detent (%)",
+     "max": 25.0,
+     "min": 1.0,
+     "step": 1.0,
+     "type": "number"
+    }
+   ]
+  },
+  {
+   "description": "Calls any Home Assistant service with data, e.g. climate.set_temperature.",
+   "group": "Home Assistant",
+   "icon": "home",
+   "id": "ha.service",
+   "inputs": [
+    "press"
+   ],
+   "name": "Call a service",
+   "params": [
+    {
+     "default": "",
+     "key": "service",
+     "label": "Service",
+     "multiline": false,
+     "type": "text"
+    },
+    {
+     "default": "{}",
+     "help": "JSON, e.g. {\"entity_id\": \"climate.living_room\", \"temperature\": 21}",
+     "key": "data",
+     "label": "Data",
+     "multiline": true,
+     "type": "text"
+    }
+   ]
+  },
+  {
    "description": "Faders send their position, knobs and the dial turn the value, keys send the value below on press. For any DAW or synth.",
    "group": "MIDI",
    "icon": "music",
@@ -1339,27 +1722,27 @@
      "default": 1,
      "key": "channel",
      "label": "Channel",
-     "max": 16,
-     "min": 1,
-     "step": 1,
+     "max": 16.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     },
     {
      "default": 1,
      "key": "cc",
      "label": "Controller (CC)",
-     "max": 127,
-     "min": 0,
-     "step": 1,
+     "max": 127.0,
+     "min": 0.0,
+     "step": 1.0,
      "type": "number"
     },
     {
      "default": 2,
      "key": "step",
      "label": "Step per detent",
-     "max": 16,
-     "min": 1,
-     "step": 1,
+     "max": 16.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     },
     {
@@ -1367,9 +1750,9 @@
      "help": "Keys only: the value a press sends.",
      "key": "value",
      "label": "Value on press",
-     "max": 127,
-     "min": 0,
-     "step": 1,
+     "max": 127.0,
+     "min": 0.0,
+     "step": 1.0,
      "type": "number"
     }
    ]
@@ -1394,9 +1777,9 @@
      "default": 1,
      "key": "channel",
      "label": "Channel",
-     "max": 16,
-     "min": 1,
-     "step": 1,
+     "max": 16.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     },
     {
@@ -1404,18 +1787,18 @@
      "help": "60 = middle C.",
      "key": "note",
      "label": "Note",
-     "max": 127,
-     "min": 0,
-     "step": 1,
+     "max": 127.0,
+     "min": 0.0,
+     "step": 1.0,
      "type": "number"
     },
     {
      "default": 100,
      "key": "velocity",
      "label": "Velocity",
-     "max": 127,
-     "min": 1,
-     "step": 1,
+     "max": 127.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     }
    ]
@@ -1736,9 +2119,9 @@
      "default": 3,
      "key": "amount",
      "label": "Lines per detent",
-     "max": 10,
-     "min": 1,
-     "step": 1,
+     "max": 10.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     }
    ]
@@ -1812,6 +2195,39 @@
     "turn"
    ],
    "name": "Dial gallery",
+   "params": []
+  },
+  {
+   "description": "One Claude Code session per key, in the order they started: blue while it works, orange blinking when it needs your permission, green when it is your turn. A press says on the dial which session it is and what it waits for. Connect Claude Code in Settings first.",
+   "group": "Claude Code",
+   "icon": "bot",
+   "id": "claude.session",
+   "inputs": [
+    "press"
+   ],
+   "name": "Session",
+   "params": [
+    {
+     "default": 1,
+     "key": "slot",
+     "label": "Session number",
+     "max": 15.0,
+     "min": 1.0,
+     "step": 1.0,
+     "type": "number"
+    }
+   ]
+  },
+  {
+   "description": "The dial (or a knob) goes through your Claude Code sessions: turn to pick one, the screen tells what it does and what it waits for.",
+   "group": "Claude Code",
+   "icon": "bot",
+   "id": "claude.sessions",
+   "inputs": [
+    "press",
+    "turn"
+   ],
+   "name": "All sessions",
    "params": []
   },
   {
@@ -1900,7 +2316,7 @@
    ]
   },
   {
-   "description": "Shows the time, the date or both on a key or the dial. Turning flips through time and date, seconds, the date and the week; a press can run a stopwatch.",
+   "description": "Shows the time, the date or both on a key or the dial, here or in another time zone, or two places at once. Turning flips through time and date, seconds, the date and the week; a press can run a stopwatch.",
    "group": "HubDeck",
    "icon": "clock",
    "id": "core.clock",
@@ -1955,6 +2371,439 @@
      "type": "select"
     },
     {
+     "default": "",
+     "key": "zone",
+     "label": "Time zone",
+     "options": [
+      [
+       "",
+       "This computer's"
+      ],
+      [
+       "Pacific/Honolulu",
+       "Honolulu"
+      ],
+      [
+       "America/Anchorage",
+       "Anchorage"
+      ],
+      [
+       "America/Los_Angeles",
+       "Los Angeles"
+      ],
+      [
+       "America/Phoenix",
+       "Phoenix"
+      ],
+      [
+       "America/Denver",
+       "Denver"
+      ],
+      [
+       "America/Chicago",
+       "Chicago"
+      ],
+      [
+       "America/Mexico_City",
+       "Mexico City"
+      ],
+      [
+       "America/New_York",
+       "New York"
+      ],
+      [
+       "America/Toronto",
+       "Toronto"
+      ],
+      [
+       "America/Bogota",
+       "Bogota"
+      ],
+      [
+       "America/Halifax",
+       "Halifax"
+      ],
+      [
+       "America/Santiago",
+       "Santiago"
+      ],
+      [
+       "America/St_Johns",
+       "St. John's"
+      ],
+      [
+       "America/Sao_Paulo",
+       "São Paulo"
+      ],
+      [
+       "America/Argentina/Buenos_Aires",
+       "Buenos Aires"
+      ],
+      [
+       "Etc/UTC",
+       "UTC"
+      ],
+      [
+       "Atlantic/Reykjavik",
+       "Reykjavik"
+      ],
+      [
+       "Europe/London",
+       "London"
+      ],
+      [
+       "Europe/Lisbon",
+       "Lisbon"
+      ],
+      [
+       "Europe/Paris",
+       "Paris"
+      ],
+      [
+       "Europe/Berlin",
+       "Berlin"
+      ],
+      [
+       "Europe/Madrid",
+       "Madrid"
+      ],
+      [
+       "Europe/Rome",
+       "Rome"
+      ],
+      [
+       "Europe/Warsaw",
+       "Warsaw"
+      ],
+      [
+       "Africa/Lagos",
+       "Lagos"
+      ],
+      [
+       "Europe/Athens",
+       "Athens"
+      ],
+      [
+       "Europe/Kyiv",
+       "Kyiv"
+      ],
+      [
+       "Africa/Cairo",
+       "Cairo"
+      ],
+      [
+       "Africa/Johannesburg",
+       "Johannesburg"
+      ],
+      [
+       "Asia/Jerusalem",
+       "Jerusalem"
+      ],
+      [
+       "Europe/Istanbul",
+       "Istanbul"
+      ],
+      [
+       "Africa/Nairobi",
+       "Nairobi"
+      ],
+      [
+       "Asia/Riyadh",
+       "Riyadh"
+      ],
+      [
+       "Asia/Dubai",
+       "Dubai"
+      ],
+      [
+       "Asia/Karachi",
+       "Karachi"
+      ],
+      [
+       "Asia/Kolkata",
+       "Mumbai / Delhi"
+      ],
+      [
+       "Asia/Kathmandu",
+       "Kathmandu"
+      ],
+      [
+       "Asia/Dhaka",
+       "Dhaka"
+      ],
+      [
+       "Asia/Bangkok",
+       "Bangkok"
+      ],
+      [
+       "Asia/Jakarta",
+       "Jakarta"
+      ],
+      [
+       "Asia/Shanghai",
+       "Beijing / Shanghai"
+      ],
+      [
+       "Asia/Hong_Kong",
+       "Hong Kong"
+      ],
+      [
+       "Asia/Singapore",
+       "Singapore"
+      ],
+      [
+       "Asia/Manila",
+       "Manila"
+      ],
+      [
+       "Australia/Perth",
+       "Perth"
+      ],
+      [
+       "Asia/Seoul",
+       "Seoul"
+      ],
+      [
+       "Asia/Tokyo",
+       "Tokyo"
+      ],
+      [
+       "Australia/Adelaide",
+       "Adelaide"
+      ],
+      [
+       "Australia/Brisbane",
+       "Brisbane"
+      ],
+      [
+       "Australia/Sydney",
+       "Sydney"
+      ],
+      [
+       "Pacific/Auckland",
+       "Auckland"
+      ]
+     ],
+     "type": "select"
+    },
+    {
+     "default": "",
+     "help": "A second place's time on the line under the first.",
+     "key": "zone2",
+     "label": "Also show",
+     "options": [
+      [
+       "",
+       "Nothing"
+      ],
+      [
+       "Pacific/Honolulu",
+       "Honolulu"
+      ],
+      [
+       "America/Anchorage",
+       "Anchorage"
+      ],
+      [
+       "America/Los_Angeles",
+       "Los Angeles"
+      ],
+      [
+       "America/Phoenix",
+       "Phoenix"
+      ],
+      [
+       "America/Denver",
+       "Denver"
+      ],
+      [
+       "America/Chicago",
+       "Chicago"
+      ],
+      [
+       "America/Mexico_City",
+       "Mexico City"
+      ],
+      [
+       "America/New_York",
+       "New York"
+      ],
+      [
+       "America/Toronto",
+       "Toronto"
+      ],
+      [
+       "America/Bogota",
+       "Bogota"
+      ],
+      [
+       "America/Halifax",
+       "Halifax"
+      ],
+      [
+       "America/Santiago",
+       "Santiago"
+      ],
+      [
+       "America/St_Johns",
+       "St. John's"
+      ],
+      [
+       "America/Sao_Paulo",
+       "São Paulo"
+      ],
+      [
+       "America/Argentina/Buenos_Aires",
+       "Buenos Aires"
+      ],
+      [
+       "Etc/UTC",
+       "UTC"
+      ],
+      [
+       "Atlantic/Reykjavik",
+       "Reykjavik"
+      ],
+      [
+       "Europe/London",
+       "London"
+      ],
+      [
+       "Europe/Lisbon",
+       "Lisbon"
+      ],
+      [
+       "Europe/Paris",
+       "Paris"
+      ],
+      [
+       "Europe/Berlin",
+       "Berlin"
+      ],
+      [
+       "Europe/Madrid",
+       "Madrid"
+      ],
+      [
+       "Europe/Rome",
+       "Rome"
+      ],
+      [
+       "Europe/Warsaw",
+       "Warsaw"
+      ],
+      [
+       "Africa/Lagos",
+       "Lagos"
+      ],
+      [
+       "Europe/Athens",
+       "Athens"
+      ],
+      [
+       "Europe/Kyiv",
+       "Kyiv"
+      ],
+      [
+       "Africa/Cairo",
+       "Cairo"
+      ],
+      [
+       "Africa/Johannesburg",
+       "Johannesburg"
+      ],
+      [
+       "Asia/Jerusalem",
+       "Jerusalem"
+      ],
+      [
+       "Europe/Istanbul",
+       "Istanbul"
+      ],
+      [
+       "Africa/Nairobi",
+       "Nairobi"
+      ],
+      [
+       "Asia/Riyadh",
+       "Riyadh"
+      ],
+      [
+       "Asia/Dubai",
+       "Dubai"
+      ],
+      [
+       "Asia/Karachi",
+       "Karachi"
+      ],
+      [
+       "Asia/Kolkata",
+       "Mumbai / Delhi"
+      ],
+      [
+       "Asia/Kathmandu",
+       "Kathmandu"
+      ],
+      [
+       "Asia/Dhaka",
+       "Dhaka"
+      ],
+      [
+       "Asia/Bangkok",
+       "Bangkok"
+      ],
+      [
+       "Asia/Jakarta",
+       "Jakarta"
+      ],
+      [
+       "Asia/Shanghai",
+       "Beijing / Shanghai"
+      ],
+      [
+       "Asia/Hong_Kong",
+       "Hong Kong"
+      ],
+      [
+       "Asia/Singapore",
+       "Singapore"
+      ],
+      [
+       "Asia/Manila",
+       "Manila"
+      ],
+      [
+       "Australia/Perth",
+       "Perth"
+      ],
+      [
+       "Asia/Seoul",
+       "Seoul"
+      ],
+      [
+       "Asia/Tokyo",
+       "Tokyo"
+      ],
+      [
+       "Australia/Adelaide",
+       "Adelaide"
+      ],
+      [
+       "Australia/Brisbane",
+       "Brisbane"
+      ],
+      [
+       "Australia/Sydney",
+       "Sydney"
+      ],
+      [
+       "Pacific/Auckland",
+       "Auckland"
+      ]
+     ],
+     "type": "select"
+    },
+    {
      "default": "none",
      "key": "press",
      "label": "A press",
@@ -1995,18 +2844,18 @@
      "default": 5,
      "key": "minutes",
      "label": "Minutes",
-     "max": 5999,
-     "min": 0,
-     "step": 1,
+     "max": 5999.0,
+     "min": 0.0,
+     "step": 1.0,
      "type": "number"
     },
     {
      "default": 0,
      "key": "seconds",
      "label": "Seconds",
-     "max": 59,
-     "min": 0,
-     "step": 1,
+     "max": 59.0,
+     "min": 0.0,
+     "step": 1.0,
      "type": "number"
     },
     {
@@ -2178,36 +3027,36 @@
      "default": 25,
      "key": "focus",
      "label": "Focus (minutes)",
-     "max": 180,
-     "min": 1,
-     "step": 1,
+     "max": 180.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     },
     {
      "default": 5,
      "key": "short",
      "label": "Break (minutes)",
-     "max": 60,
-     "min": 1,
-     "step": 1,
+     "max": 60.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     },
     {
      "default": 15,
      "key": "long",
      "label": "Long break (minutes)",
-     "max": 120,
-     "min": 1,
-     "step": 1,
+     "max": 120.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     },
     {
      "default": 4,
      "key": "rounds",
      "label": "Rounds before the long break",
-     "max": 12,
-     "min": 1,
-     "step": 1,
+     "max": 12.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     },
     {
@@ -2359,9 +3208,9 @@
      "default": 50,
      "key": "speed",
      "label": "Speed (%)",
-     "max": 100,
-     "min": 0,
-     "step": 5,
+     "max": 100.0,
+     "min": 0.0,
+     "step": 5.0,
      "type": "number",
      "when": [
       "effect",
@@ -2411,9 +3260,9 @@
      "default": 10,
      "key": "step",
      "label": "Step (%)",
-     "max": 50,
-     "min": 1,
-     "step": 1,
+     "max": 50.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     }
    ]
@@ -2434,9 +3283,9 @@
      "help": "vJoy device 1-16 as set up in Configure vJoy. Install vJoy first: https://github.com/BrunnerInnovation/vJoy/releases",
      "key": "device",
      "label": "vJoy device",
-     "max": 16,
-     "min": 1,
-     "step": 1,
+     "max": 16.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     },
     {
@@ -2444,9 +3293,9 @@
      "help": "Held down as long as the key or the push of a knob or the dial.",
      "key": "button",
      "label": "Button",
-     "max": 128,
-     "min": 1,
-     "step": 1,
+     "max": 128.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     },
     {
@@ -2454,18 +3303,18 @@
      "help": "Knobs, rollers and the dial: tapped once per step; 0 = none.",
      "key": "clockwise",
      "label": "Turn clockwise / up taps",
-     "max": 128,
-     "min": 0,
-     "step": 1,
+     "max": 128.0,
+     "min": 0.0,
+     "step": 1.0,
      "type": "number"
     },
     {
      "default": 0,
      "key": "counterClockwise",
      "label": "Turn counter-clockwise / down taps",
-     "max": 128,
-     "min": 0,
-     "step": 1,
+     "max": 128.0,
+     "min": 0.0,
+     "step": 1.0,
      "type": "number"
     }
    ]
@@ -2487,9 +3336,9 @@
      "help": "vJoy device 1-16 as set up in Configure vJoy. Install vJoy first: https://github.com/BrunnerInnovation/vJoy/releases",
      "key": "device",
      "label": "vJoy device",
-     "max": 16,
-     "min": 1,
-     "step": 1,
+     "max": 16.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     },
     {
@@ -2537,7 +3386,7 @@
      "help": "Knobs, rollers and the dial: how far one step moves it.",
      "key": "step",
      "label": "Step per detent (%)",
-     "max": 25,
+     "max": 25.0,
      "min": 0.5,
      "step": 0.5,
      "type": "number"
@@ -2583,18 +3432,18 @@
      "help": "vJoy device 1-16 as set up in Configure vJoy. Install vJoy first: https://github.com/BrunnerInnovation/vJoy/releases",
      "key": "device",
      "label": "vJoy device",
-     "max": 16,
-     "min": 1,
-     "step": 1,
+     "max": 16.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     },
     {
      "default": 1,
      "key": "hat",
      "label": "Hat",
-     "max": 4,
-     "min": 1,
-     "step": 1,
+     "max": 4.0,
+     "min": 1.0,
+     "step": 1.0,
      "type": "number"
     },
     {
@@ -2655,9 +3504,9 @@
      "default": 0,
      "key": "start",
      "label": "Start at",
-     "max": 9999,
-     "min": 0,
-     "step": 1,
+     "max": 9999.0,
+     "min": 0.0,
+     "step": 1.0,
      "type": "number"
     }
    ]
@@ -2721,6 +3570,47 @@
   "F21",
   "F22",
   "F23",
-  "F24"
+  "F24",
+  "PlayPause",
+  "NextTrack",
+  "PrevTrack",
+  "VolumeUp",
+  "VolumeDown",
+  "VolumeMute",
+  "PrintScreen",
+  "Escape",
+  "Enter",
+  "Tab",
+  "Space",
+  "Backspace",
+  "Delete",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+  "Up",
+  "Down",
+  "Left",
+  "Right",
+  "Insert",
+  "CapsLock",
+  "NumLock",
+  "ScrollLock",
+  "Pause",
+  "Num0",
+  "Num1",
+  "Num2",
+  "Num3",
+  "Num4",
+  "Num5",
+  "Num6",
+  "Num7",
+  "Num8",
+  "Num9",
+  "NumAdd",
+  "NumSubtract",
+  "NumMultiply",
+  "NumDivide",
+  "NumDecimal"
  ]
 }
