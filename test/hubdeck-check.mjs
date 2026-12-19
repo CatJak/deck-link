@@ -57,7 +57,7 @@ await hub.post("run", { action: "core.page", params: { page: "" } });
 await sleep(300);
 
 const od = await new FakeOpenDeck({ quiet: true }).start();
-od.spawnPlugin({ folder: pluginFolder, env: { DECKLINK_HUBDECK_FOLDER: folder, DECKLINK_DEBUG: "1" } });
+od.spawnPlugin({ folder: pluginFolder, env: { DECKLINK_HUBDECK_FOLDER: folder, DECKLINK_OPENDECK_FOLDER: join(folder, "no-opendeck-here"), DECKLINK_DEBUG: "1" } });
 await od.until(() => od.registered, "the plugin to register");
 
 try {
