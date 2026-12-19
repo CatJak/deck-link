@@ -1,4 +1,4 @@
-# Progress: Deck Link 0.4.0, StreamController in both directions (not finished)
+# Progress: Deck Link 0.4.0, StreamController in both directions
 
 Started 2026-12-19, when work stopped at the owner's request; brought up to date after each step
 since. Everything below is on the branch `wip/streamcontroller`; `main` is still 0.3.0 (5ef7c4f).
@@ -14,10 +14,12 @@ The owner's StreamController (answer to section 7, 2026-12-19): the Flatpak
 
 ## 1. State of the work
 
-Steps 1 to 5 of section 6 are done: both directions ran in the real StreamController from source
-(the tag 1.5.0-beta.16 at the end) against a real HubDeck test copy, and the real HubDeck checks
-of the OpenDeck path pass on this branch. Not done: the docs (step 6). The Flatpak itself was not
-run (section 2.3).
+All six steps of section 6 are done: both directions ran in the real StreamController from
+source (the tag 1.5.0-beta.16 at the end) against a real HubDeck test copy, the real HubDeck checks
+of the OpenDeck path pass on this branch, and README, docs/TESTING.md and HANDOFF.md are written for
+0.4.0. The Flatpak itself was not run (section 2.3); docs/TESTING.md step 4 has the commands that
+settle it on the owner's computer. What is left is the owner's test (HANDOFF.md, "Next steps")
+and the open questions of section 7.
 
 ### Step log (newest last)
 
@@ -87,6 +89,11 @@ run (section 2.3).
   old name stays where it describes 0.3.0. docs/TESTING.md: steps 1 to 17 for StreamController,
   the version check first and the Flatpak checks of 2.3 as step 4; OpenDeck's steps follow as 18
   to 39, with the ones that show OpenDeck still works named; step 40 what to send back.
+- Step 6, HANDOFF.md done: state 0.4.0; 0.3.0 passed on the owner's MasterHUB and Stream Deck on
+  2026-12-19 ("it passed the test it works great"); the owner's StreamController (Flatpak
+  1.5.0-beta.16); built, verified by kind, only read in source (the Flatpak), not verified, found
+  outside Deck Link, open points and next steps; the line that no pull request is opened until
+  everything is done is kept.
 
 ### What exists
 
@@ -347,13 +354,8 @@ and Flathub could not be reached, so StreamController ran from source in an Ubun
 3. (done) Python unit tests and a Node e2e test of the StreamController path with stand-ins.
 4. (done) The real StreamController run with screenshots (sections 4 and 8).
 5. (done) The real HubDeck checks again: 24 passed / 5 skipped and 20 passed.
-6. README (Flatpak first: plugin folder, log, `flatpak kill` / `flatpak run`, `flatpak info` for
-   the version, what a too-old StreamController looks like; from source second; "Licences and
-   credits"), docs/TESTING.md (numbered steps, each command in its own `bash` block; the first
-   step checks the version; the Flatpak checks of 2.3 for the owner), HANDOFF.md (0.4.0; the
-   owner's version; 0.3.0 passed on the owner's MasterHUB and Stream Deck on 2026-12-19, "it
-   passed the test it works great"; built / verified / not verified / next / open points; keep
-   the no-pull-request line).
+6. (done) README (Flatpak first, "Licences and credits"), docs/TESTING.md (StreamController
+   steps 1 to 17, the version first, the Flatpak checks as step 4), HANDOFF.md (0.4.0).
 
 ## 7. Questions for the owner
 
@@ -367,7 +369,7 @@ and Flathub could not be reached, so StreamController ran from source in an Ubun
 
 ## 8. Screenshots of the run
 
-In the scratch folder of the session, `streamcontroller/` (not in the repository):
+In the scratch folder of the test run, `streamcontroller/` (not in the repository):
 `sc-01` … `sc-22` (StreamController's window: the chooser, every state of the "HubDeck action"
 settings, picks in both tabs, the dial, Deck Link's deck, the loop alert, HubDeck not running,
 HubDeck's folder not found, HubDeck's plugin too old, the plugin missing or turned off) and
