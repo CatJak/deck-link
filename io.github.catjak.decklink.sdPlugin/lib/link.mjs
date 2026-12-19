@@ -8,11 +8,12 @@
 //   Windows (a named pipe), and its path inside HubDeck's data folder can pass the 104 bytes macOS
 //   allows.
 // - Where to find it: the HubDeck plugin listens on a port the system picks and writes the port and
-//   a new random token to `link.json` in its own folder (inside HubDeck's data folder), readable by
-//   this user only. The OpenDeck plugin finds HubDeck's data folder as it does for HubDeck's own
-//   token, reads the file and connects; it reads the file again until it is connected, and after
-//   the connection ends. HubDeck starts its plugin again after a crash, on a new port with a new
-//   token.
+//   a new random token to `link.json` in the folder `deck-link` of HubDeck's data folder, readable
+//   by this user only (not in its own folder: HubDeck serves the files of a plugin's folder to any
+//   program on this computer). The OpenDeck plugin finds HubDeck's data folder as it does for
+//   HubDeck's own token, reads the file and connects; it reads the file again until it is
+//   connected, and after the connection ends. HubDeck starts its plugin again after a crash, on a
+//   new port with a new token.
 // - The token never crosses the connection: the listener sends a random nonce, the other side
 //   answers HMAC-SHA256(token, "opendeck:" + nonce) and a nonce of its own, and the listener
 //   answers HMAC-SHA256(token, "hubdeck:" + that nonce). Each side so knows that the other read the
