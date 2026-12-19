@@ -4,6 +4,8 @@
 // Shapes follow HubDeck's local API (HubDeck: app/src-tauri/src/engine/api.rs `/api/catalog`,
 // `/api/profiles`, `/api/profiles/<id>`; profile.rs `Binding`, `Look`; actions.rs `ActionDef`).
 
+import { fieldsOf, nestedActions, usedNames } from "./hubdeck-fields.mjs";
+
 /**
  * Actions that show only on their own control: HubDeck refuses to run them anywhere else (HubDeck:
  * app/src-tauri/src/engine/run.rs, `ON_ITS_CONTROL`), so they are not offered as actions, and a
@@ -181,17 +183,31 @@ export function actionGroups(catalog) {
       icon: def.icon ?? "",
       inputs: def.inputs ?? [],
       params: Array.isArray(def.params) ? def.params : [],
+      // each setting's field, for the settings page (lib/hubdeck-fields.mjs)
+      fields: fieldsOf(def),
     });
   }
   return { groups, hidden };
 }
 
-/** Profiles and pages, for params of the types `profile` and `page`. */
-export function choices(index, profiles) {
+/**
+ * What the fields of an action's settings pick from: profiles and pages, HubDeck's special keys,
+ * the actions a step or a mode can run, and the names the user's profiles already use for the
+ * kinds that are typed (lib/hubdeck-fields.mjs).
+ */
+export function choices(index, profiles, catalog) {
   const list = (index?.profiles ?? []).filter((p) => !p.draft).map((p) => ({ id: p.id, name: p.name }));
   const pages = [];
   for (const p of list) for (const page of profiles.get(p.id)?.pages ?? []) pages.push({ id: page.id, name: page.name, profile: p.name });
-  return { profiles: list, pages };
+  const nested = nestedActions(catalog, ON_ITS_CONTROL);
+  return {
+    profiles: list,
+    pages,
+    specialKeys: (Array.isArray(catalog?.specialKeys) ? catalog.specialKeys : []).filter((k) => typeof k === "string"),
+    steps: nested.steps,
+    modes: nested.modes,
+    used: usedNames(profiles, catalog),
+  };
 }
 
 /**

@@ -7,6 +7,8 @@
 
 import re
 
+from .hubdeck_fields import fields_of, nested_actions, used_names
+
 # Actions that show only on their own control: HubDeck refuses to run them anywhere else (HubDeck:
 # app/src-tauri/src/engine/run.rs, `ON_ITS_CONTROL`), so they are not offered as actions, and a
 # binding of one works only while its profile is on HubDeck's deck.
@@ -191,18 +193,33 @@ def action_groups(catalog):
             "icon": definition.get("icon") or "",
             "inputs": definition.get("inputs") or [],
             "params": params if isinstance(params, list) else [],
+            # each setting's field, for the settings (hubdeck_fields.py)
+            "fields": fields_of(definition),
         })
     return {"groups": groups, "hidden": hidden}
 
 
-def choices(index, profiles):
-    """Profiles and pages, for params of the types `profile` and `page`."""
+def choices(index, profiles, catalog=None):
+    """
+    What the fields of an action's settings pick from: profiles and pages, HubDeck's special keys,
+    the actions a step or a mode can run, and the names the user's profiles already use for the
+    kinds that are typed (hubdeck_fields.py).
+    """
     listed = [{"id": p.get("id"), "name": p.get("name")} for p in (index or {}).get("profiles") or [] if not p.get("draft")]
     pages = []
     for p in listed:
         for page in (profiles.get(p["id"]) or {}).get("pages") or []:
             pages.append({"id": page.get("id"), "name": page.get("name"), "profile": p["name"]})
-    return {"profiles": listed, "pages": pages}
+    nested = nested_actions(catalog, ON_ITS_CONTROL)
+    special = (catalog or {}).get("specialKeys")
+    return {
+        "profiles": listed,
+        "pages": pages,
+        "specialKeys": [k for k in (special if isinstance(special, list) else []) if isinstance(k, str)],
+        "steps": nested["steps"],
+        "modes": nested["modes"],
+        "used": used_names(profiles, catalog),
+    }
 
 
 def pick_of(settings):
