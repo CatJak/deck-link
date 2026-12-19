@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { NEEDS, OPENDECK_HALF } from "./opendeck-side.mjs";
-import { SC_FLATPAK, SC_NEEDS, STREAMCONTROLLER_HALF } from "./streamcontroller-side.mjs";
+import { SC_APP_NEEDS, SC_FLATPAK, SC_NEEDS, STREAMCONTROLLER_HALF, appAtLeast } from "./streamcontroller-side.mjs";
 
 /** The name of the deck Deck Link's OpenDeck plugin adds to OpenDeck (and its StreamController plugin to StreamController). */
 export const DECK_NAME = "HubDeck (Deck Link)";
@@ -193,11 +193,24 @@ export function flatpakHint(side) {
   return null;
 }
 
+/** How to update StreamController and start it again: the Flatpak's commands when it is one. */
+function updateSteps(side) {
+  return side?.flatpak
+    ? `Update it (flatpak update ${SC_FLATPAK}), quit it (flatpak kill ${SC_FLATPAK}) and start it again (flatpak run ${SC_FLATPAK}).`
+    : "Update it, quit it and start it again.";
+}
+
+/** A line about a StreamController older than Deck Link was made for, which still loaded the plugin (null: it is not older). */
+function olderApp(app) {
+  return app && !appAtLeast(app, SC_APP_NEEDS) ? `StreamController ${app} is older than ${SC_APP_NEEDS}, the version Deck Link was made and checked for. If something does not work, update StreamController.` : null;
+}
+
 /** Where the link to StreamController stands; as `statusOf`, `side` from lib/streamcontroller-side.mjs. */
 export function scStatusOf({ version, linked, hello, side }) {
   if (linked) {
     const app = hello?.app ? `StreamController ${hello.app}` : "StreamController";
-    return { code: "linked", level: "ok", text: `Linked to ${app}.`, more: [] };
+    const older = olderApp(hello?.app);
+    return { code: "linked", level: older ? "warn" : "ok", text: `Linked to ${app}.`, more: older ? [older] : [] };
   }
   if (!side) return { code: "looking", level: "warn", text: "Looking for StreamController…", more: [] };
   const plugins = side.data ? join(side.data, "plugins") : null;
@@ -225,6 +238,23 @@ export function scStatusOf({ version, linked, hello, side }) {
       more: [],
     };
   }
+  // StreamController turned the plugin off (StreamController: src/backend/PluginManager/PluginBase.py, `register`)
+  if (side.running === "plugin" && side.disabled === "plugin-out-of-date") {
+    return {
+      code: "app-new",
+      level: "bad",
+      text: `${side.app ? `StreamController ${side.app}` : "StreamController"} turned Deck Link's plugin off: it is a newer major version than Deck Link ${version} was made for. Look for a newer Deck Link, then press Refresh.`,
+      more: [`StreamController's log: ${scLog(side.data)}`],
+    };
+  }
+  if (side.running === "plugin" && side.disabled) {
+    return {
+      code: "app-old",
+      level: "bad",
+      text: `${side.app ? `StreamController ${side.app}` : "StreamController"} turned Deck Link's plugin off: Deck Link needs StreamController ${side.needs || SC_APP_NEEDS} or later. ${updateSteps(side)} Then press Refresh.`,
+      more: [`StreamController's log: ${scLog(side.data)}`],
+    };
+  }
   if (side.fresh && side.running === "app") return { code: "looking", level: "warn", text: "StreamController is running; waiting for it to load Deck Link's plugin…", more: [] };
   if (side.fresh && side.running === "plugin") return { code: "looking", level: "warn", text: "StreamController's Deck Link plugin is running; waiting for it to link…", more: [] };
   if (side.running === "plugin") {
@@ -233,15 +263,19 @@ export function scStatusOf({ version, linked, hello, side }) {
     const hint = flatpakHint(side);
     if (w && !w.plugin && Array.isArray(w.looked)) more.push(`It does not find this plugin: it looked in ${w.looked.join(", ")}. If HubDeck keeps its data somewhere else, set "HubDeck's data folder" in the settings of a HubDeck action in StreamController.`);
     if (hint) more.push(hint);
+    const older = olderApp(side.app);
+    if (older) more.push(older);
     if (!more.length) more.push("It links within a few seconds of starting. Press Refresh.");
     return { code: "not-linked", level: "warn", text: "StreamController's Deck Link plugin is running but has not linked with HubDeck yet.", more };
   }
   if (side.running === "app") {
+    // StreamController loads plugins when it starts and when its window first opens after a start
+    // without it (StreamController: main.py, `load_plugins`; src/app.py, "Load remaining plugins")
     return {
       code: "not-started",
       level: "bad",
       text: "StreamController is running, but it has not loaded Deck Link's plugin. Started at login, StreamController runs without its window and loads only the plugins its pages use: open its window once (that loads the rest), then press Refresh.",
-      more: [`StreamController's log: ${scLog(side.data)}`],
+      more: ["If Deck Link's plugin was put in while StreamController was running, quit StreamController and start it again.", `StreamController's log: ${scLog(side.data)}`],
     };
   }
   return { code: "not-running", level: "bad", text: "StreamController is not running. Start it, then press Refresh.", more: [] };
@@ -266,10 +300,18 @@ export function scChainOf({ version, node, linked, since, hello, side, standing,
             ? `Deck Link's StreamController plugin is too old (${side.halfVersion || "?"} in ${side.halfFolder}; ${SC_NEEDS} or later is needed).`
             : `Deck Link's StreamController plugin is not installed in StreamController (looked in ${side.looked.join(", ")}).`,
     });
-    const running = !installed ? null : side.running === "plugin" ? true : side.running === "unknown" ? null : false;
+    const running = !installed ? null : side.running === "plugin" ? !side.disabled : side.running === "unknown" ? null : false;
     chain.push({
       ok: running,
-      text: running ? "StreamController is running and loaded it." : running === false ? (side.running === "app" ? "StreamController is running, but has not loaded Deck Link's plugin." : "StreamController is not running.") : "StreamController running: not known.",
+      text: running
+        ? "StreamController is running and loaded it."
+        : running === false
+          ? side.disabled
+            ? `StreamController${side.app ? ` ${side.app}` : ""} is running but turned Deck Link's plugin off (${side.disabled === "plugin-out-of-date" ? "a newer major version than Deck Link was made for" : `Deck Link needs StreamController ${side.needs || SC_APP_NEEDS} or later`}).`
+            : side.running === "app"
+              ? "StreamController is running, but has not loaded Deck Link's plugin."
+              : "StreamController is not running."
+          : "StreamController running: not known.",
     });
     chain.push({ ok: running ? false : null, text: "The two plugins are not linked." });
   }

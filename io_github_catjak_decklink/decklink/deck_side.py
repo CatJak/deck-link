@@ -63,6 +63,52 @@ def version_tuple(text):
     return tuple(parts[:3])
 
 
+# The order of StreamController's test versions ("1.5.0-beta.16"); a release comes after them all.
+_STAGES = {"alpha": 0, "beta": 1, "rc": 2}
+
+
+def app_version_key(text):
+    """
+    A StreamController version as something to compare: "1.5.0-beta.16" before "1.5.0". The
+    "-beta.N" counts here; StreamController itself leaves it out when it checks a plugin's
+    `minimum-app-version` (src/backend/PluginManager/PluginBase.py `_get_parsed_base_version`).
+    """
+    text = str(text or "").strip()
+    base, _, test = text.partition("-")
+    stage, number = 3, 0
+    if test:
+        name = test.split(".")[0].lower()
+        stage = _STAGES.get(name, 0)
+        try:
+            number = int(test.split(".")[1]) if "." in test else 0
+        except ValueError:
+            number = 0
+    return (*version_tuple(base), stage, number)
+
+
+def app_at_least(have, need):
+    """Whether StreamController's version `have` is `need` or later (betas count)."""
+    return app_version_key(have) >= app_version_key(need)
+
+
+def write_json(path, data):
+    """Write a JSON file whole: into a file of its own first, then put in place (never half a file to a reader)."""
+    temporary = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(temporary, "w", encoding="utf-8") as f:
+        f.write(json.dumps(data, indent=2))
+    os.replace(temporary, path)
+
+
+def disabled_status(version, app, reason, needs, flatpak=None):
+    """
+    The status file while StreamController has turned this plugin off (PluginBase.py `register`:
+    reason "app-out-of-date" when StreamController is older than `minimum-app-version`,
+    "plugin-out-of-date" when its major version is newer than `app-version`): HubDeck's settings
+    page says so instead of "has not loaded Deck Link's plugin".
+    """
+    return {"version": version, "at": int(time.time() * 1000), "linked": False, "app": app, "deck": False, "disabled": reason or "app-out-of-date", "needs": needs, "hubdeck": None, "flatpak": flatpak}
+
+
 def find_hubdeck_plugin(data_folders):
     """
     Deck Link's HubDeck plugin in HubDeck's plugins folders: `{folder, data, version}` of this
