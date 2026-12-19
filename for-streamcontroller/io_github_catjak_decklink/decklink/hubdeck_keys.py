@@ -9,6 +9,7 @@ import time
 
 from .deck_side import is_deck_link_action
 from .hubdeck import UNREACHABLE, HubDeckError
+from .hubdeck_fields import params_for_log, pick_lists
 from .hubdeck_lists import action_groups, binding_groups, choices, look_of, pick_of, run_body
 
 # How long the lists for the settings are reused (StreamController builds the settings anew each time a key is picked in its window).
@@ -18,6 +19,8 @@ CATALOG_FOR_S = 60.0
 PROFILE_FOR_S = 3.0
 # How long HubDeck's pictures in the lists are kept.
 PICTURES_FOR_S = 60.0
+# How long HubDeck's lists of programs, games and playlists are reused.
+PICK_LISTS_FOR_S = 60.0
 
 
 def describe(pick):
@@ -41,6 +44,61 @@ class HubDeckService:
         self._lists_loading = threading.Lock()
         self._profiles = {}
         self._pictures = {}
+        self._pick_lists = None
+        self._pick_lists_at = 0.0
+        self._pick_lists_loading = threading.Lock()
+        # why HubDeck takes no run at all ("run-off", "no-run"), said once until a run goes through again
+        self._no_runs = None
+
+    def runs_stand(self, kind, message=""):
+        """
+        HubDeck takes no run at all: `run` is switched off in its settings, or it is a build without
+        it. Said once for all keys, not at every press, and once more when runs go through again.
+        """
+        with self._lock:
+            was = self._no_runs
+            if was == kind:
+                return
+            self._no_runs = kind
+        if kind:
+            self._log(f"HubDeck takes no presses: {message}")
+        elif was == "run-off":
+            self._log("HubDeck's `run` is switched on: presses go through again.")
+        else:
+            self._log("HubDeck takes presses again.")
+
+    def run_state(self):
+        """"on", "off" or "none" (hubdeck.py `run_state`); the lists kept for a moment learn it too."""
+        state = self.hd.run_state()
+        if state == "on":
+            self.runs_stand(None)
+        with self._lock:
+            if self._lists is not None:
+                self._lists = {**self._lists, "run": state, "hasRun": state != "none"}
+        return state
+
+    def pick_lists(self, fresh=False):
+        """
+        HubDeck's programs, games and playlists for the fields that pick from them; each list that
+        cannot be read is left empty (its field is typed then). Asked after the lists, so that a
+        slow one (Spotify) never holds the settings up.
+        """
+        with self._pick_lists_loading:
+            with self._lock:
+                if not fresh and self._pick_lists is not None and time.time() - self._pick_lists_at < PICK_LISTS_FOR_S:
+                    return self._pick_lists
+
+            def read(call):
+                try:
+                    return call()
+                except Exception:  # noqa: BLE001 - a list that cannot be read is an empty list
+                    return None
+
+            lists = pick_lists(read(self.hd.apps), read(self.hd.games), read(self.hd.playlists))
+            with self._lock:
+                self._pick_lists = lists
+                self._pick_lists_at = time.time()
+            return lists
 
     def catalog(self):
         with self._lock:
@@ -58,9 +116,14 @@ class HubDeckService:
             self._catalog = None
             self._lists = None
             self._pictures = {}
+            self._pick_lists = None
 
     def lists(self, fresh=False):
-        """HubDeck's lists for the settings: `{ok, folder, hasRun, bindings, actions, choices}` or `{ok: False, problem, message, looked}`."""
+        """
+        HubDeck's lists for the settings: `{ok, folder, run, hasRun, bindings, actions, choices}` or
+        `{ok: False, problem, message, looked}`. `run` is "on", "off" (switched off in HubDeck's
+        settings) or "none" (a HubDeck without `run`).
+        """
         with self._lists_loading:
             with self._lock:
                 if not fresh and self._lists is not None and time.time() - self._lists_at < LISTS_FOR_S:
@@ -76,13 +139,17 @@ class HubDeckService:
                         profiles[p.get("id")] = self.hd.profile(p.get("id"))
                     except HubDeckError:
                         continue
+                run = self.hd.run_state()
+                if run == "on":
+                    self.runs_stand(None)
                 lists = {
                     "ok": True,
                     "folder": self.hd.folder(),
-                    "hasRun": self.hd.has_run(),
+                    "run": run,
+                    "hasRun": run != "none",
                     "bindings": binding_groups(index, profiles, catalog),
                     "actions": action_groups(catalog),
-                    "choices": choices(index, profiles),
+                    "choices": choices(index, profiles, catalog),
                 }
                 with self._lock:
                     self._catalog = catalog
@@ -267,15 +334,21 @@ class KeyRuns:
     def _run(self, pick, kind, value=None):
         """One run; True when HubDeck took it. A failure shows the alert and is logged once (until a run goes through)."""
         body = run_body(pick, kind, value)
-        self._debug(f"run {body}")
+        # never an action's settings themselves in the log: one of them may name a token
+        what = f"{body['control']} of profile {body['profile']}" if pick["type"] == "binding" else f"action {body['action']} ({params_for_log(body.get('params'))})"
+        self._debug(f"run {what} {kind}{f' {value}' if kind == 'turn' else ''}")
         try:
             self.service.hd.run(body)
+            self.service.runs_stand(None)
             self._said = {s for s in self._said if not s.startswith("failed ")}
             if kind != "up":
                 self._ran()
             return True
         except HubDeckError as e:
             self._alert()
+            if e.kind in ("run-off", "no-run"):
+                self.service.runs_stand(e.kind, str(e))
+                return False
             # HubDeck down is logged once by the HubDeck client, not at every press
             if e.kind not in UNREACHABLE:
                 self._once(f"failed {describe(pick)} {e}", f"{self.name}: {describe(pick)} ({kind}) failed: {e}")

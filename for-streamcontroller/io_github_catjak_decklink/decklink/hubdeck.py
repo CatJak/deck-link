@@ -50,9 +50,9 @@ class HubDeckError(Exception):
     """
     Something that went wrong talking to HubDeck. `kind` says what: `no-folder` (no data folder with
     a token), `not-running` (nothing answers on the port), `timeout`, `token` (HubDeck refused the
-    token), `no-run` (a HubDeck without `run`), `refused` (HubDeck answered 400 or 404: it cannot run
-    that), `http` (another answer), `bad-answer` (not HubDeck's JSON). The message is for people and
-    never holds the token.
+    token), `no-run` (a HubDeck without `run`), `run-off` (`run` is switched off in HubDeck's
+    settings), `refused` (HubDeck answered 400 or 404: it cannot run that), `http` (another answer),
+    `bad-answer` (not HubDeck's JSON). The message is for people and never holds the token.
     """
 
     def __init__(self, kind, message, status=None, answer=None):
@@ -61,6 +61,13 @@ class HubDeckError(Exception):
         self.status = status
         self.answer = answer
 
+
+# The switch for `run` in HubDeck's window, as HubDeck names it (HubDeck: app/src/i18n.ts,
+# `plugins.run`), and where it is.
+RUN_SWITCH = "Let other programs run your controls and actions"
+RUN_SWITCH_PLACE = "Settings > Plugins"
+RUN_OFF = f"HubDeck's switch \"{RUN_SWITCH}\" is off. Switch it on in HubDeck's {RUN_SWITCH_PLACE}; nothing has to be restarted."
+NO_RUN = "This HubDeck has no `run` (it took the request and did nothing): it needs a build with `run`."
 
 # Kinds that mean HubDeck could not be reached at all (as opposed to an answer it gave).
 UNREACHABLE = {"no-folder", "not-running", "timeout", "token"}
@@ -259,21 +266,58 @@ class HubDeck:
         reason = answer.get("error") if isinstance(answer, dict) else None
         raise HubDeckError("refused" if status in (400, 404) else "http", reason or f"HubDeck answered {status} to preview", status=status, answer=answer)
 
+    def apps(self):
+        """`GET /api/apps`: `{installed: [{name, target, exe, source}], recent: [{exe, title, running}]}`."""
+        return self._get("/api/apps")
+
+    def games(self):
+        """`GET /api/games`: `[{name, target, exe, source}]`."""
+        return self._get("/api/games")
+
+    def playlists(self):
+        """`GET /api/spotify/playlists`: `{connected, playlists: [{name, playlist}]}`; HubDeck may ask Spotify first, so it gets longer."""
+        status, answer = self.request("GET", "/api/spotify/playlists", timeout=8.0)
+        if status != 200:
+            raise HubDeckError("http", f"HubDeck answered {status} to GET /api/spotify/playlists", status=status, answer=answer)
+        return answer
+
+    def add_image(self, body):
+        """
+        `POST /api/images`: gives HubDeck a picture to keep (`{base64}`: a PNG, JPEG, GIF or WebP
+        file; `{svg}`: an SVG's text) and returns the name HubDeck gave it.
+        """
+        status, answer = self.request("POST", "/api/images", body, timeout=15.0)
+        if status == 200 and isinstance(answer, dict) and isinstance(answer.get("name"), str) and answer["name"]:
+            return answer["name"]
+        reason = answer.get("error") if isinstance(answer, dict) else None
+        raise HubDeckError("refused" if status == 400 else "http", reason or f"HubDeck answered {status} to a picture", status=status, answer=answer)
+
     def run(self, body):
         """
         `POST /api/run`. HubDeck answers 200 once it has taken the run, 400 or 404 when it cannot
-        run it (its reason in `error`). A HubDeck without `run` takes any `POST /api/<event>` with
-        202 (a generic route that does nothing with it), so 202 means "this HubDeck has no run".
+        run it (its reason in `error`), 403 while `run` is switched off in its settings. A HubDeck
+        without `run` takes any `POST /api/<event>` with 202 (a generic route that does nothing with
+        it), so 202 means "this HubDeck has no run".
         """
         status, answer = self.request("POST", "/api/run", body, timeout=4.0)
         if status == 200:
             return answer
         if status == 202:
-            raise HubDeckError("no-run", "This HubDeck has no `run` (it took the request and did nothing): it needs a build with `run`.", status=status, answer=answer)
+            raise HubDeckError("no-run", NO_RUN, status=status, answer=answer)
+        if status == 403:
+            raise HubDeckError("run-off", RUN_OFF, status=status, answer=answer)
         reason = answer.get("error") if isinstance(answer, dict) else None
         raise HubDeckError("refused" if status in (400, 404) else "http", reason or f"HubDeck answered {status}", status=status, answer=answer)
 
-    def has_run(self):
-        """Whether this HubDeck has `run`: an empty run is refused (400) by one that has it, taken (202) by one that has not."""
+    def run_state(self):
+        """
+        How `run` stands in this HubDeck, without running anything: an empty run is refused with
+        400 by one that has it switched on ("on"), with 403 by one that has it switched off ("off"),
+        and taken with 202 by one that has no `run` at all ("none") (HubDeck: engine/run.rs, `check`).
+        """
         status, _ = self.request("POST", "/api/run", {}, timeout=4.0)
-        return status != 202
+        return "none" if status == 202 else "off" if status == 403 else "on"
+
+    def has_run(self):
+        """Whether this HubDeck has `run`, switched on or not."""
+        return self.run_state() != "none"
