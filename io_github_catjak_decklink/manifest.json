@@ -1,0 +1,16 @@
+{
+    "id": "io_github_catjak_decklink",
+    "name": "Deck Link",
+    "version": "0.4.0",
+    "author": "CatJak",
+    "github": "https://github.com/CatJak/deck-link",
+    "minimum-app-version": "1.5.0-beta.16",
+    "app-version": "1.5.0-beta.16",
+    "tags": ["Utility"],
+    "short-descriptions": {
+        "en_US": "Keys that run HubDeck's controls, and HubDeck's controls that run StreamController's actions"
+    },
+    "descriptions": {
+        "en_US": "A key or dial set to \"HubDeck action\" runs a HubDeck control or any HubDeck action and shows HubDeck's picture of it. With Deck Link's HubDeck plugin installed in HubDeck, HubDeck's controls run StreamController's actions too, through the deck \"HubDeck (Deck Link)\" this plugin adds. Needs HubDeck on the same computer."
+    }
+}

@@ -1,0 +1,121 @@
+// One HubDeck action for two apps: a control set to "OpenDeck or StreamController action" runs an
+// action of OpenDeck or of StreamController, as its settings say (`app`, lib/words.mjs `appOf`).
+// Each app has its own Controls (lib/controls.mjs) and link; this file gives each Controls a host
+// of its own that hears only the controls of its app, so that Controls itself knows of one app.
+//
+// - Presses, turns and a control's coming and going go to the Controls of the control's app. When
+//   a control's settings change to the other app (picked in the settings page), the first Controls
+//   is told the control went away (it lets go of what the control held), the other one that it came.
+// - A settings page talks to both: it shows how the link to each app stands, and lists the actions
+//   of the app chosen in it. What the page sends names the app (`app`); what goes back to the page
+//   is marked with the app it comes from, and each `state` carries how both links stand (`apps`).
+
+import { EventEmitter } from "node:events";
+
+import { appOf } from "./words.mjs";
+
+/** Events that concern one control, and go to the Controls of its app. */
+const OWN = ["willAppear", "willDisappear", "didReceiveSettings", "keyDown", "keyUp", "dialDown", "dialUp", "dialRotate"];
+/** Events of a control's settings page, which go to both. */
+const BOTH = ["propertyInspectorDidAppear", "propertyInspectorDidDisappear"];
+
+export class Apps {
+  #host;
+  #log;
+  /** app id -> its EventEmitter (the host its Controls listens to) */
+  #parts = new Map();
+  /** context -> app id of the control */
+  #owner = new Map();
+  /** app id -> () => summary of where its link stands */
+  #summaries = new Map();
+
+  /** `host`: the connection to HubDeck (lib/host.mjs); `ids`: the apps, e.g. ["opendeck", "streamcontroller"]. */
+  constructor({ host, ids, log = () => {} }) {
+    this.#host = host;
+    this.#log = log;
+    for (const id of ids) this.#parts.set(id, new EventEmitter());
+    for (const event of OWN) host.on(event, (m) => this.#own(event, m));
+    for (const event of BOTH) host.on(event, (m) => this.#both(event, m));
+    host.on("sendToPlugin", (m) => this.#fromPage(m));
+  }
+
+  /** The host for the Controls of one app. */
+  hostFor(id) {
+    const part = this.#parts.get(id);
+    const host = this.#host;
+    return {
+      on: (event, handler) => part.on(event, handler),
+      setImage: (context, image) => {
+        if (this.#owner.get(context) === id) host.setImage(context, image);
+      },
+      setTitle: (context, title) => {
+        if (this.#owner.get(context) === id) host.setTitle(context, title);
+      },
+      setSettings: (context, settings) => {
+        this.#claim(context, appOf(settings), { context, payload: { settings } });
+        host.setSettings(context, settings);
+      },
+      sendToPropertyInspector: (context, payload) => {
+        const marked = { ...payload, app: id };
+        if (payload?.type === "state") marked.apps = this.summaries();
+        host.sendToPropertyInspector(context, marked);
+      },
+      logMessage: (line) => host.logMessage(line),
+    };
+  }
+
+  /** `summary()` of one app's Controls, for every settings page. */
+  summarize(id, summary) {
+    this.#summaries.set(id, summary);
+  }
+
+  summaries() {
+    const out = {};
+    for (const [id, summary] of this.#summaries) {
+      try {
+        out[id] = summary();
+      } catch (e) {
+        this.#log(`how the link to ${id} stands: ${e?.message ?? e}`);
+      }
+    }
+    return out;
+  }
+
+  /** The app of a control; when that changes, the old app's Controls hears the control went away. */
+  #claim(context, id, m) {
+    const was = this.#owner.get(context);
+    if (was === id) return;
+    this.#owner.set(context, id);
+    if (was) this.#parts.get(was)?.emit("willDisappear", { event: "willDisappear", context, action: m?.action, payload: m?.payload ?? {} });
+  }
+
+  #own(event, m) {
+    const context = typeof m?.context === "string" ? m.context : "";
+    const settings = m?.payload?.settings;
+    // a message with the control's settings says its app; others go where the control is
+    if (settings && typeof settings === "object") {
+      const id = appOf(settings);
+      const was = this.#owner.get(context);
+      this.#claim(context, id, m);
+      // the new app's Controls meets the control as it appears
+      if (was && was !== id && event !== "willAppear" && event !== "willDisappear") this.#parts.get(id)?.emit("willAppear", { ...m, event: "willAppear" });
+    } else if (!this.#owner.has(context)) {
+      this.#owner.set(context, "opendeck");
+    }
+    const id = this.#owner.get(context);
+    this.#parts.get(id)?.emit(event, m);
+    if (event === "willDisappear") this.#owner.delete(context);
+  }
+
+  #both(event, m) {
+    for (const part of this.#parts.values()) part.emit(event, m);
+  }
+
+  #fromPage(m) {
+    const context = typeof m?.context === "string" ? m.context : "";
+    const wanted = m?.payload?.app;
+    // the page names the app it means; a page of Deck Link 0.3 does not, and means OpenDeck
+    const id = this.#parts.has(wanted) ? wanted : (this.#owner.get(context) ?? "opendeck");
+    this.#parts.get(id)?.emit("sendToPlugin", m);
+  }
+}

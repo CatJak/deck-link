@@ -1,24 +1,29 @@
-// HubDeck's controls set to "OpenDeck action": what each one runs in OpenDeck, who holds which key
-// down, the pictures OpenDeck sends, and what the control's settings page is told.
+// HubDeck's controls set to "OpenDeck or StreamController action", for one of the two apps: what
+// each one runs in that app, who holds which key down, the pictures the app sends, and what the
+// control's settings page is told. There is one of these for OpenDeck and one for StreamController
+// (plugin.mjs); lib/apps.mjs gives each the controls whose settings name its app.
 //
-// An OpenDeck action that a control runs lives on a key or dial of the deck Deck Link's OpenDeck
-// plugin adds to OpenDeck ("HubDeck (Deck Link)"). The owner never has to open that deck: picking
-// in the settings page makes OpenDeck's plugin put the action there by itself (lib/deck.mjs of the
-// OpenDeck plugin) and the control's settings then say where it is:
-//   `{control: "key" | "dial", index, action, name, plugin, title, from}`
-// (`index` from 0; `action` OpenDeck's uuid of the action, so that a control never runs something
-// else that came to be at that place; `name`, `plugin`, `title` and `from` are for people).
+// An action of the app that a control runs lives on a key or dial of the deck Deck Link's plugin
+// adds to that app ("HubDeck (Deck Link)"). The owner never has to open that deck: picking in the
+// settings page makes the app's plugin put the action there by itself (lib/deck.mjs of the
+// OpenDeck plugin, decklink/deck_side.py of the StreamController plugin) and the control's
+// settings then say where it is:
+//   `{app, control: "key" | "dial", index, action, name, plugin, title, from}`
+// (`app` "streamcontroller", or none for OpenDeck; `index` from 0; `action` the app's id of the
+// action, so that a control never runs something else that came to be at that place; `name`,
+// `plugin`, `title` and `from` are for people). Below, "OpenDeck" in names stands for either app.
 //
-// Over the link (lib/link.mjs) OpenDeck's plugin sends `hello`, `deck` (its size), `slots` (what is
+// Over the link (lib/link.mjs) the app's plugin sends `hello`, `deck` (its size), `slots` (what is
 // on it), `image` (a key's picture), `pressed` (what became of a press) and the answers `lists`,
-// `placed` and `inspector`; this side sends `hello`, `key`, `dial`, `list`, `place` and `inspect`.
+// `placed`, `inspector` and (StreamController's) `configured`; this side sends `hello`, `key`,
+// `dial`, `list`, `place`, `inspect` and (to StreamController's) `configure`.
 //
 // The settings page (pi/pi.js) talks only to this file: `sendToPlugin {type}` with `state`,
-// `lists`, `pick`, `update`, `inspect`, `pageShown` and `pageError`; answers and news go back with
-// `sendToPropertyInspector`.
+// `lists`, `pick`, `update`, `inspect`, `configure`, `pageShown` and `pageError`; answers and news
+// go back with `sendToPropertyInspector`.
 
 import { alertPicture, fitted, screenOf, shortTitle } from "./pictures.mjs";
-import { DECK_NAME, TITLES, chainOf, placeName, standingOf, statusOf } from "./words.mjs";
+import { APPS, DECK_NAME, appOf, placeName, standingOf } from "./words.mjs";
 
 /** How long a control shows the sign of a press that went nowhere. */
 const ALERT_MS = 700;
@@ -46,6 +51,7 @@ const slotKey = (target) => `${target.control}:${target.index}`;
 export class Controls {
   #host;
   #link;
+  #app;
   #log;
   #debug;
   #look;
@@ -88,14 +94,17 @@ export class Controls {
   #listsAt = 0;
 
   /**
-   * `host`: the connection to HubDeck (lib/host.mjs); `link`: the LinkServer OpenDeck's plugin
-   * connects to; `look()`: what lib/opendeck-side.mjs sees; `old`: the folder of Deck Link 0.2's
-   * HubDeck plugin if it is still installed; `log(line)`; `debug(line)`: more, while debugging is on.
+   * `host`: the connection to HubDeck (lib/host.mjs, or its part for one app from lib/apps.mjs);
+   * `link`: the LinkServer the app's plugin connects to; `app`: which app (`APPS` of
+   * lib/words.mjs); `look()`: what lib/opendeck-side.mjs or lib/streamcontroller-side.mjs sees;
+   * `old`: the folder of Deck Link 0.2's HubDeck plugin if it is still installed; `log(line)`;
+   * `debug(line)`: more, while debugging is on.
    */
-  constructor({ host, link, look, version, node = process.version, old = null, settleMs = SETTLE_MS, log, debug = () => {} }) {
+  constructor({ host, link, look, version, app = APPS.opendeck, node = process.version, old = null, settleMs = SETTLE_MS, log, debug = () => {} }) {
     this.#settleMs = settleMs;
     this.#host = host;
     this.#link = link;
+    this.#app = app;
     this.#look = look;
     this.#version = version;
     this.#node = node;
@@ -108,7 +117,7 @@ export class Controls {
       try {
         this.#fromOpenDeck(m);
       } catch (e) {
-        this.#log(`from OpenDeck: ${e?.stack ?? e}`);
+        this.#log(`from ${this.#app.name}: ${e?.stack ?? e}`);
       }
     });
     const on = (event, handler) =>
@@ -149,7 +158,7 @@ export class Controls {
     on("sendToPlugin", this.#fromPage);
   }
 
-  /** Start looking at OpenDeck's side (until the link is up). */
+  /** Start looking at the app's side (until the link is up). */
   start() {
     this.#lookSoon(0);
   }
@@ -173,7 +182,7 @@ export class Controls {
   }
 
   #standing(c) {
-    return standingOf({ target: c.target, settings: c.settings, linked: this.#link.connected, slotsKnown: this.#slotsKnown, slot: c.target ? this.#slots.get(slotKey(c.target)) : null });
+    return standingOf({ target: c.target, settings: c.settings, linked: this.#link.connected, slotsKnown: this.#slotsKnown, slot: c.target ? this.#slots.get(slotKey(c.target)) : null, app: this.#app.name });
   }
 
   #once(key, line) {
@@ -187,7 +196,7 @@ export class Controls {
   #down(context, m) {
     const c = this.#known(context, m);
     if (this.#holding.has(context)) {
-      // a press of a control that already holds its key (HubDeck's control runs through OpenDeck back to itself)
+      // a press of a control that already holds its key (HubDeck's control runs through the app back to itself)
       this.#debug(`${context}: down again while it holds ${this.#holding.get(context)}; ignored`);
       return;
     }
@@ -200,11 +209,11 @@ export class Controls {
     const slot = this.#slots.get(name);
     const place = placeName(c.target.control, c.target.index);
     if (holders.size > 1) {
-      c.last = { at: Date.now(), ok: true, text: `"${slot.name}" (${place} of OpenDeck's deck) is held down by another control already; it stays down until both let go.` };
+      c.last = { at: Date.now(), ok: true, text: `"${slot.name}" (${place} of ${this.#app.name}'s deck) is held down by another control already; it stays down until both let go.` };
       this.#debug(`${context}: ${name} is held already; not pressed again`);
     } else {
-      // `waits`: OpenDeck's plugin has not said yet what became of it
-      c.last = { at: Date.now(), ok: true, waits: true, text: `sent to OpenDeck ("${slot.name}", ${place} of its deck).` };
+      // `waits`: the app's plugin has not said yet what became of it
+      c.last = { at: Date.now(), ok: true, waits: true, text: `sent to ${this.#app.name} ("${slot.name}", ${place} of its deck).` };
       this.#debug(`${context}: ${name} down`);
       this.#link.send(c.target.control === "key" ? { type: "key", index: c.target.index, down: true } : { type: "dial", index: c.target.index, event: "down" });
     }
@@ -230,23 +239,23 @@ export class Controls {
     const ticks = Math.trunc(Number(m.payload?.ticks) || 0);
     if (!ticks) return;
     if (c.target?.control === "key") {
-      if (this.#standing(c).code === "ok") this.#once(`turn ${context}`, `${context}: turned, but "${this.#slots.get(slotKey(c.target)).name}" is on a key of OpenDeck's deck, which can only be pressed. Turning does nothing.`);
+      if (this.#standing(c).code === "ok") this.#once(`turn ${context}`, `${context}: turned, but "${this.#slots.get(slotKey(c.target)).name}" is on a key of ${this.#app.name}'s deck, which can only be pressed. Turning does nothing.`);
       return;
     }
     if (!this.#reachable(context, c)) return;
     if (!c.saidFirst) {
       c.saidFirst = true;
-      this.#log(`${context}: first turn sent to OpenDeck ("${this.#slots.get(slotKey(c.target)).name}", ${placeName("dial", c.target.index)} of its deck).`);
+      this.#log(`${context}: first turn sent to ${this.#app.name} ("${this.#slots.get(slotKey(c.target)).name}", ${placeName("dial", c.target.index)} of its deck).`);
     }
     this.#link.send({ type: "dial", index: c.target.index, event: "turn", ticks });
   }
 
-  /** Whether a press of this control can go to OpenDeck; if not, it shows on the control and is logged once. */
+  /** Whether a press of this control can go to the app; if not, it shows on the control and is logged once. */
   #reachable(context, c) {
     const standing = this.#standing(c);
     if (standing.code === "ok") return true;
-    this.#failed(context, c, standing.code === "waiting" ? "OpenDeck's list of its deck is not here yet." : standing.text);
-    if (standing.code === "away") this.#once("away", `${context}: not run: OpenDeck's Deck Link plugin is not linked. Presses go nowhere until it is; the settings page of the control says what is missing.`);
+    this.#failed(context, c, standing.code === "waiting" ? `${this.#app.name}'s list of its deck is not here yet.` : standing.text);
+    if (standing.code === "away") this.#once("away", `${context}: not run: ${this.#app.name}'s Deck Link plugin is not linked. Presses go nowhere until it is; the settings page of the control says what is missing.`);
     else this.#once(`pick ${context}`, `${context}: not run: ${standing.text}`);
     return false;
   }
@@ -269,7 +278,7 @@ export class Controls {
     this.#alerts.set(context, timer);
   }
 
-  // ---------- the link and what OpenDeck's plugin says ----------
+  // ---------- the link and what the app's plugin says ----------
 
   #linked() {
     this.#said.delete("away");
@@ -281,14 +290,14 @@ export class Controls {
     this.#lists = null;
     clearTimeout(this.#lookTimer);
     this.#link.send({ type: "hello", version: this.#version });
-    this.#log("OpenDeck's Deck Link plugin linked.");
+    this.#log(`${this.#app.name}'s Deck Link plugin linked.`);
     this.#statusSaid = "linked";
     this.#drawAll();
     this.#tellAll();
   }
 
   #unlinked() {
-    // OpenDeck's plugin lets go of what it holds itself when the link ends
+    // the app's plugin lets go of what it holds itself when the link ends
     this.#holders.clear();
     this.#holding.clear();
     this.#pictures.clear();
@@ -298,10 +307,10 @@ export class Controls {
     this.#lists = null;
     for (const [id, asked] of this.#asked) {
       clearTimeout(asked.timer);
-      asked.resolve({ ok: false, problem: "away", message: "OpenDeck's Deck Link plugin went away." });
+      asked.resolve({ ok: false, problem: "away", message: `${this.#app.name}'s Deck Link plugin went away.` });
       this.#asked.delete(id);
     }
-    this.#log("OpenDeck's Deck Link plugin went away; HubDeck's OpenDeck actions wait for it.");
+    this.#log(`${this.#app.name}'s Deck Link plugin went away; HubDeck's ${this.#app.name} actions wait for it.`);
     this.#drawAll();
     for (const context of this.#pages) this.#host.sendToPropertyInspector(context, { type: "pictures", images: {} });
     this.#tellAll();
@@ -326,7 +335,7 @@ export class Controls {
       if (Number.isInteger(Number(m.columns)) && Number(m.columns) > 0) this.#deck.columns = Number(m.columns);
       if (typeof m.name === "string" && m.name) this.#deck.name = m.name;
       this.#deck.id = typeof m.id === "string" ? m.id : "";
-      this.#debug(`OpenDeck's deck: ${this.#deck.keys} keys, ${this.#deck.dials} dials`);
+      this.#debug(`${this.#app.name}'s deck: ${this.#deck.keys} keys, ${this.#deck.dials} dials`);
     } else if (m.type === "slots") {
       this.#slots.clear();
       for (const slot of Array.isArray(m.slots) ? m.slots : []) {
@@ -334,56 +343,58 @@ export class Controls {
         if (target && typeof slot.action === "string") this.#slots.set(slotKey(target), { ...slot, name: String(slot.name ?? slot.action) });
       }
       this.#slotsKnown = true;
-      this.#debug(`OpenDeck's deck has ${this.#slots.size} actions`);
+      this.#debug(`${this.#app.name}'s deck has ${this.#slots.size} actions`);
       for (const [context, c] of this.#controls) if (this.#standing(c).code === "ok") this.#said.delete(`pick ${context}`);
       this.#drawAll();
       this.#tellAll();
     } else if (m.type === "hello") {
-      this.#hello = { version: String(m.version ?? ""), opendeck: String(m.opendeck ?? ""), place: m.place !== false, why: String(m.why ?? "") };
-      this.#debug(`OpenDeck's Deck Link plugin is ${this.#hello.version}, OpenDeck ${this.#hello.opendeck || "of an unknown version"}`);
-      if (!this.#hello.place) this.#log(`OpenDeck's plugin puts nothing on its deck by itself: ${this.#hello.why}. Actions dragged onto the deck "${this.#deck.name}" in OpenDeck's window can still be picked.`);
+      // the app's version: `opendeck` from OpenDeck's plugin, `app` from StreamController's
+      const app = String(m.opendeck ?? m.app ?? "");
+      this.#hello = { version: String(m.version ?? ""), opendeck: app, app, place: m.place !== false, why: String(m.why ?? "") };
+      this.#debug(`${this.#app.name}'s Deck Link plugin is ${this.#hello.version}, ${this.#app.name} ${app || "of an unknown version"}`);
+      if (!this.#hello.place) this.#log(`${this.#app.name}'s plugin puts nothing on its deck by itself: ${this.#hello.why}. Actions dragged onto the deck "${this.#deck.name}" in ${this.#app.name}'s window can still be picked.`);
       this.#tellAll();
     } else if (m.type === "pressed") {
       this.#pressed(m);
-    } else if (m.type === "lists" || m.type === "placed" || m.type === "inspector") {
+    } else if (m.type === "lists" || m.type === "placed" || m.type === "inspector" || m.type === "configured") {
       const asked = this.#asked.get(m.id);
-      if (!asked) return this.#debug(`from OpenDeck: an answer nobody waits for (${m.type} ${m.id})`);
+      if (!asked) return this.#debug(`from ${this.#app.name}: an answer nobody waits for (${m.type} ${m.id})`);
       this.#asked.delete(m.id);
       clearTimeout(asked.timer);
       asked.resolve(m);
     } else {
-      this.#debug(`from OpenDeck: unknown message ${m.type}`);
+      this.#debug(`from ${this.#app.name}: unknown message ${m.type}`);
     }
   }
 
-  /** What became of a press in OpenDeck's plugin: `{control, index, ok, why}`. */
+  /** What became of a press in the app's plugin: `{control, index, ok, why}`. */
   #pressed(m) {
     const name = `${m.control === "dial" ? "dial" : "key"}:${Number(m.index)}`;
     for (const [context, c] of this.#controls) {
       if (!c.target || slotKey(c.target) !== name || !c.last?.waits) continue;
       const place = placeName(c.target.control, c.target.index);
       if (m.ok) {
-        c.last = { at: Date.now(), ok: true, text: `OpenDeck's plugin passed it on to "${m.name ?? c.settings.name ?? "the action"}" (${place} of its deck).` };
+        c.last = { at: Date.now(), ok: true, text: `${this.#app.name}'s plugin passed it on to "${m.name ?? c.settings.name ?? "the action"}" (${place} of its deck).` };
         if (!c.saidFirst) {
           c.saidFirst = true;
-          this.#log(`${context}: first press went through to OpenDeck ("${m.name ?? c.settings.name ?? "?"}", ${place} of its deck).`);
+          this.#log(`${context}: first press went through to ${this.#app.name} ("${m.name ?? c.settings.name ?? "?"}", ${place} of its deck).`);
         }
         this.#tell(context);
       } else {
-        this.#once(`pick ${context}`, `${context}: pressed, but OpenDeck has no action on ${place} of its deck any more: pick it again in the control's settings.`);
-        this.#failed(context, c, `OpenDeck has no action on ${place} of its deck any more.`);
+        this.#once(`pick ${context}`, `${context}: pressed, but ${this.#app.name} has no action on ${place} of its deck any more: pick it again in the control's settings.`);
+        this.#failed(context, c, `${this.#app.name} has no action on ${place} of its deck any more.`);
       }
     }
   }
 
-  /** Ask OpenDeck's plugin; resolves with its answer, or with `{ok: false, problem, message}`. */
+  /** Ask the app's plugin; resolves with its answer, or with `{ok: false, problem, message}`. */
   #ask(message) {
-    if (!this.#link.connected) return Promise.resolve({ ok: false, problem: "away", message: "OpenDeck's Deck Link plugin is not linked." });
+    if (!this.#link.connected) return Promise.resolve({ ok: false, problem: "away", message: `${this.#app.name}'s Deck Link plugin is not linked.` });
     const id = this.#nextId++;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.#asked.delete(id);
-        resolve({ ok: false, problem: "timeout", message: "OpenDeck's Deck Link plugin did not answer in time." });
+        resolve({ ok: false, problem: "timeout", message: `${this.#app.name}'s Deck Link plugin did not answer in time.` });
       }, ANSWER_MS);
       timer.unref?.();
       this.#asked.set(id, { resolve, timer });
@@ -391,7 +402,7 @@ export class Controls {
     });
   }
 
-  // ---------- OpenDeck's side while not linked ----------
+  // ---------- the app's side while not linked ----------
 
   #lookSoon(ms) {
     clearTimeout(this.#lookTimer);
@@ -410,7 +421,7 @@ export class Controls {
         }
         this.#side = side;
       })
-      .catch((e) => this.#debug(`looking at OpenDeck's side: ${e?.message ?? e}`))
+      .catch((e) => this.#debug(`looking at ${this.#app.name}'s side: ${e?.message ?? e}`))
       .then(() => {
         this.#looking = null;
         if (this.#link.connected) return;
@@ -428,7 +439,13 @@ export class Controls {
   }
 
   #status() {
-    return statusOf({ version: this.#version, linked: this.#link.connected, hello: this.#hello, side: this.#side });
+    return this.#app.statusOf({ version: this.#version, linked: this.#link.connected, hello: this.#hello, side: this.#side });
+  }
+
+  /** Where the link to this app stands, for the settings pages of all controls (lib/apps.mjs). */
+  summary() {
+    const status = this.#status();
+    return { id: this.#app.id, name: this.#app.name, linked: this.#link.connected, code: status.code, level: status.level, text: status.text, installed: this.#link.connected || this.#side?.half === "ok" };
   }
 
   // ---------- what the controls show ----------
@@ -437,14 +454,14 @@ export class Controls {
     for (const context of this.#controls.keys()) this.#draw(context);
   }
 
-  /** Show on a control what OpenDeck shows for its action, or the plugin's own picture and a few words. */
+  /** Show on a control what the app shows for its action, or the plugin's own picture and a few words. */
   #draw(context) {
     const c = this.#controls.get(context);
     const screen = screenOf(context);
     if (!c || !screen || this.#alerts.has(context)) return;
     const standing = this.#standing(c);
     let image = "";
-    let title = TITLES[standing.code] ?? shortTitle(c.settings.name || "OpenDeck");
+    let title = this.#app.titles[standing.code] ?? shortTitle(c.settings.name || this.#app.name);
     if (standing.code === "ok") {
       const picture = this.#pictures.get(slotKey(c.target));
       const fit = picture ? fitted(picture, c.target.control, screen) : null;
@@ -478,10 +495,11 @@ export class Controls {
     const facts = { version: this.#version, node: this.#node, linked, since: this.#since, hello: this.#hello, side: this.#side, standing, last: c?.last ?? null, old: this.#old };
     return {
       type: "state",
+      app: this.#app.id,
       version: this.#version,
       linked,
       status: this.#status(),
-      chain: chainOf(facts),
+      chain: this.#app.chainOf(facts),
       place: linked && this.#hello?.place !== false,
       deck: { ...this.#deck },
       slots: [...this.#slots.values()],
@@ -503,7 +521,8 @@ export class Controls {
       });
     switch (p.type) {
       case "state":
-        if (!this.#controls.has(context)) this.#known(context, { action: m.action, payload: { settings: p.settings, controller: p.controller } });
+        // a control is this app's once its settings say so (lib/apps.mjs); until then the page only hears how the link stands
+        if (!this.#controls.has(context) && appOf(p.settings) === this.#app.id) this.#known(context, { action: m.action, payload: { settings: p.settings, controller: p.controller } });
         if (this.#link.connected || !p.fresh) {
           answer(this.stateFor(context));
           answer({ type: "pictures", images: Object.fromEntries([...this.#pictures].filter(([, image]) => image)) });
@@ -522,7 +541,7 @@ export class Controls {
       case "update": {
         const c = this.#controls.get(context);
         const slot = c?.target ? this.#slots.get(slotKey(c.target)) : null;
-        if (!slot?.from) return answer({ type: "picked", ok: false, problem: "gone", message: "This action is not a copy of another deck's key." });
+        if (!slot?.from) return answer({ type: "picked", ok: false, problem: "gone", message: "This action is not a copy of another key." });
         picked(this.#pick(context, { kind: "set", source: { device: slot.from.device, profile: slot.from.profile, controller: slot.from.controller, position: slot.from.position, action: slot.action }, again: c.target }));
         break;
       }
@@ -532,8 +551,16 @@ export class Controls {
         this.#ask({ type: "inspect", control: c.target.control, index: c.target.index }).then((a) => answer({ ...a, type: "inspector", id: undefined, control: c.target.control, index: c.target.index }));
         break;
       }
+      case "configure": {
+        // settings of an action on StreamController's deck, changed in the page (OpenDeck's are its own page's)
+        const c = this.#controls.get(context);
+        if (!c?.target) return answer({ type: "inspector", ok: false, problem: "nothing", message: "Nothing picked yet." });
+        const values = p.values && typeof p.values === "object" && !Array.isArray(p.values) ? p.values : {};
+        this.#ask({ type: "configure", control: c.target.control, index: c.target.index, number: Number(p.number) || 0, values }).then((a) => answer({ ...a, type: "inspector", id: undefined, control: c.target.control, index: c.target.index, saved: a.ok }));
+        break;
+      }
       case "pageShown":
-        this.#debug(`settings page of ${context} shown: ${p.set ?? "?"} set in OpenDeck, ${p.any ?? "?"} actions of its plugins listed, ${p.width ?? "?"} px wide`);
+        this.#debug(`settings page of ${context} shown: ${p.set ?? "?"} set in ${this.#app.name}, ${p.any ?? "?"} actions of its plugins listed, ${p.width ?? "?"} px wide`);
         break;
       case "pageError":
         this.#log(`settings page: ${String(p.message ?? "").slice(0, 500)}`);
@@ -543,7 +570,7 @@ export class Controls {
     }
   }
 
-  /** OpenDeck's lists (what is set on its decks, and its plugins' actions), kept for a few seconds. */
+  /** The app's lists (what is set on its decks, and its plugins' actions), kept for a few seconds. */
   async #listsFor(fresh) {
     if (!fresh && this.#lists && Date.now() - this.#listsAt < 10_000) return this.#lists;
     const lists = await this.#ask({ type: "list" });
@@ -557,7 +584,7 @@ export class Controls {
   /**
    * The page picked something for a control: `{kind: "set", source}` (a key of another deck),
    * `{kind: "any", plugin, action}` (an action of a plugin) or `{kind: "deck", control, index}`
-   * (what is on Deck Link's deck already). The first two make OpenDeck's plugin put it on the deck.
+   * (what is on Deck Link's deck already). The first two make the app's plugin put it on the deck.
    */
   async #pick(context, p) {
     const c = this.#controls.get(context) ?? this.#known(context, {});
@@ -565,17 +592,18 @@ export class Controls {
     if (p.kind === "deck") {
       const target = targetOf(p);
       slot = target ? this.#slots.get(slotKey(target)) : null;
-      if (!slot) return { type: "picked", ok: false, problem: "gone", message: "OpenDeck has no action there any more." };
+      if (!slot) return { type: "picked", ok: false, problem: "gone", message: `${this.#app.name} has no action there any more.` };
     } else {
       const ask = p.kind === "set" ? { type: "place", kind: "set", source: p.source, again: p.again } : { type: "place", kind: "any", plugin: p.plugin, action: p.action, prefer: c.controller === "Encoder" ? "dial" : "key" };
       const placed = await this.#ask(ask);
-      if (!placed.ok) return { type: "picked", ok: false, problem: placed.problem ?? "error", message: placed.message ?? "OpenDeck's plugin could not put it on its deck." };
+      if (!placed.ok) return { type: "picked", ok: false, problem: placed.problem ?? "error", message: placed.message ?? `${this.#app.name}'s plugin could not put it on its deck.` };
       slot = placed.slot ?? this.#slots.get(`${placed.control}:${placed.index}`);
-      if (!slot) return { type: "picked", ok: false, problem: "dropped", message: "OpenDeck did not keep the action on Deck Link's deck." };
+      if (!slot) return { type: "picked", ok: false, problem: "dropped", message: `${this.#app.name} did not keep the action on Deck Link's deck.` };
       // the deck's list as it is now, before the control is drawn with its new settings
       if (!this.#slots.has(`${slot.control}:${slot.index}`)) this.#slots.set(`${slot.control}:${slot.index}`, slot);
     }
-    const settings = { control: slot.control, index: slot.index, action: slot.action, name: slot.name, plugin: slot.plugin ?? "", title: slot.title ?? "", from: slot.from ?? null };
+    // OpenDeck's controls say no `app`, as they did before StreamController came
+    const settings = { ...(this.#app.id === "opendeck" ? {} : { app: this.#app.id }), control: slot.control, index: slot.index, action: slot.action, name: slot.name, plugin: slot.plugin ?? "", title: slot.title ?? "", from: slot.from ?? null };
     c.settings = settings;
     c.target = targetOf(settings);
     c.saidFirst = false;
@@ -584,7 +612,7 @@ export class Controls {
     this.#host.setSettings(context, settings);
     this.#draw(context);
     this.#tell(context);
-    this.#log(`${context}: set to "${slot.name}"${slot.plugin ? ` (${slot.plugin})` : ""}, ${placeName(slot.control, slot.index)} of the deck "${this.#deck.name}" in OpenDeck.`);
+    this.#log(`${context}: set to "${slot.name}"${slot.plugin ? ` (${slot.plugin})` : ""}, ${placeName(slot.control, slot.index)} of the deck "${this.#deck.name}" in ${this.#app.name}.`);
     return { type: "picked", ok: true, control: slot.control, index: slot.index };
   }
 }

@@ -1,7 +1,9 @@
-// The link between Deck Link's two halves: the OpenDeck plugin (started by OpenDeck) and the
-// HubDeck plugin (started by HubDeck). They are started by different apps, in any order, and either
-// may stop and start again on its own. This file is the same in both plugin folders (test/unit.mjs
-// checks that), so each folder works on its own when copied.
+// The link between Deck Link's halves: the OpenDeck plugin (started by OpenDeck) or the
+// StreamController plugin (started by StreamController), and the HubDeck plugin (started by
+// HubDeck). They are started by different apps, in any order, and either may stop and start again
+// on its own. This file is the same in both Node plugin folders (test/unit.mjs checks that), so each
+// folder works on its own when copied; the StreamController plugin has the same in Python
+// (io_github_catjak_decklink/decklink/link.py).
 //
 // - The connection: TCP on 127.0.0.1, one JSON object per line (node:net, no packages). Both apps
 //   already talk to their own plugins on 127.0.0.1. A Unix socket would need another path on
@@ -17,7 +19,9 @@
 // - The token never crosses the connection: the listener sends a random nonce, the other side
 //   answers HMAC-SHA256(token, "opendeck:" + nonce) and a nonce of its own, and the listener
 //   answers HMAC-SHA256(token, "hubdeck:" + that nonce). Each side so knows that the other read the
-//   same file, and a program that took an old port learns nothing from it.
+//   same file, and a program that took an old port learns nothing from it. The StreamController
+//   plugin answers with "streamcontroller:" in place of "opendeck:", to a listener and link file of
+//   its own (`deck-link/streamcontroller`), so neither plugin can take the other's place.
 
 import { EventEmitter } from "node:events";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -80,14 +84,17 @@ function write(socket, message) {
 }
 
 /**
- * The HubDeck plugin's side: listens, writes `link.json`, and takes one OpenDeck plugin at a time
- * (a newer one that proves itself takes the place of the older one). Emits `up` and `down` as the
- * other side comes and goes, and `message` for each message from it.
+ * The HubDeck plugin's side: listens, writes `link.json`, and takes one plugin of the other app at
+ * a time (a newer one that proves itself takes the place of the older one). Emits `up` and `down`
+ * as the other side comes and goes, and `message` for each message from it. `side`: the word the
+ * other side's proof starts with; `peer`: the other app's name, for the log.
  */
 export class LinkServer extends EventEmitter {
   #folder;
   #log;
   #token;
+  #side;
+  #peerName;
   #server = null;
   #peer = null;
   #pending = new Set();
@@ -95,11 +102,13 @@ export class LinkServer extends EventEmitter {
   #saidRefused = false;
   port = 0;
 
-  constructor({ folder, log = () => {}, token = randomBytes(32).toString("hex") }) {
+  constructor({ folder, log = () => {}, token = randomBytes(32).toString("hex"), side = "opendeck", peer = "OpenDeck" }) {
     super();
     this.#folder = folder;
     this.#log = log;
     this.#token = token;
+    this.#side = side;
+    this.#peerName = peer;
   }
 
   get file() {
@@ -150,8 +159,8 @@ export class LinkServer extends EventEmitter {
       socket,
       (m) => {
         if (proven) return this.emit("message", m);
-        if (m.type !== "hello" || typeof m.nonce !== "string" || !sameText(m.proof, proof(this.#token, "opendeck", mine))) {
-          if (!this.#saidRefused) this.#log("refused a link to OpenDeck: it did not prove it read this plugin's link file (an old link file, or another program).");
+        if (m.type !== "hello" || typeof m.nonce !== "string" || !sameText(m.proof, proof(this.#token, this.#side, mine))) {
+          if (!this.#saidRefused) this.#log(`refused a link to ${this.#peerName}: it did not prove it read this plugin's link file (an old link file, or another program).`);
           this.#saidRefused = true;
           write(socket, { type: "refused", reason: "proof" });
           socket.end();
@@ -171,7 +180,7 @@ export class LinkServer extends EventEmitter {
         }
         this.emit("up", { version: m.version, older: Boolean(older) });
       },
-      (why) => this.#log(`link: ${why} from OpenDeck's side; dropped.`),
+      (why) => this.#log(`link: ${why} from ${this.#peerName}'s side; dropped.`),
     );
     write(socket, { type: "hello", version: LINK_VERSION, nonce: mine });
   }
@@ -205,12 +214,13 @@ export class LinkServer extends EventEmitter {
  * The OpenDeck plugin's side: finds `link.json` (`find()` gives its path, or null), connects,
  * proves itself and checks the other side's proof; when that fails or the connection ends, it
  * tries again every `retryMs`. Emits `up`, `down` and `message` as the server does. `log` is told
- * of changes only, never of each try.
+ * of changes only, never of each try. `side`: the word its proof starts with.
  */
 export class LinkClient extends EventEmitter {
   #find;
   #log;
   #retryMs;
+  #side;
   #socket = null;
   #up = false;
   #timer = null;
@@ -219,11 +229,12 @@ export class LinkClient extends EventEmitter {
   /** the last thing logged about why there is no link, so it is logged once */
   #said = null;
 
-  constructor({ find, log = () => {}, retryMs = 3000 }) {
+  constructor({ find, log = () => {}, retryMs = 3000, side = "opendeck" }) {
     super();
     this.#find = find;
     this.#log = log;
     this.#retryMs = retryMs;
+    this.#side = side;
   }
 
   get connected() {
@@ -320,7 +331,7 @@ export class LinkClient extends EventEmitter {
           if (proven) return this.emit("message", m);
           if (m.type === "refused") return fail(`refused:${file}`, `HubDeck's Deck Link plugin on port ${port} refused the link: the token in ${file} is not its own (an old copy of the file?); trying again.`);
           if (m.type === "hello" && typeof m.nonce === "string") {
-            write(socket, { type: "hello", version: LINK_VERSION, nonce: mine, proof: proof(token, "opendeck", m.nonce) });
+            write(socket, { type: "hello", version: LINK_VERSION, nonce: mine, proof: proof(token, this.#side, m.nonce) });
             return;
           }
           if (m.type === "welcome" && sameText(m.proof, proof(token, "hubdeck", mine))) {

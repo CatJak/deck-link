@@ -1,8 +1,8 @@
 {
   "Name": "Deck Link",
   "Author": "CatJak",
-  "Version": "0.3.0",
-  "Description": "For HubDeck: a control runs an action of OpenDeck and shows its picture. Needs OpenDeck with Deck Link's OpenDeck plugin on the same computer.",
+  "Version": "0.4.0",
+  "Description": "For HubDeck: a control runs an action of OpenDeck or StreamController and shows its picture. Needs OpenDeck or StreamController with Deck Link's plugin for it on the same computer.",
   "URL": "https://github.com/CatJak/deck-link",
   "UUID": "io.github.catjak.decklink.for-hubdeck",
   "Icon": "icons/plugin",
@@ -33,9 +33,9 @@
   "Actions": [
     {
       "UUID": "io.github.catjak.decklink.for-hubdeck.opendeck",
-      "Name": "OpenDeck action",
+      "Name": "OpenDeck or StreamController action",
       "Icon": "icons/action",
-      "Tooltip": "Runs an action of OpenDeck, from any of its plugins, and shows its picture",
+      "Tooltip": "Runs an action of OpenDeck or StreamController, from any of its plugins, and shows its picture",
       "Controllers": ["Keypad", "Encoder"],
       "DisableAutomaticStates": true,
       "SupportedInMultiActions": false,
