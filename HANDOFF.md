@@ -4,11 +4,32 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
 
 - **0.3.0 passed the owner's test** on their real MasterHUB and Stream Deck on 2026-12-19. In the
   owner's words: "it passed the test it works great".
+- **OpenDeck's plugin was put back to 0.4.0, file for file, on 2026-12-19** (the owner: "We were
+  not working on this", "The opendeck worked perfectly", then "Restore OpenDeck plugin"). 0.4.1
+  had rewritten its settings page (a field for every kind of setting, a note while `run` is
+  off); the owner had asked only for StreamController's rework, and after updating reported
+  OpenDeck's window broken, showing one device and not their XL. What of that came from the
+  page is not known: the plugin's deck and file code was the same in both versions, and nothing
+  was looked at on the owner's machine. Everything below that speaks of OpenDeck's page in
+  0.4.1 describes what was taken out again. `lib/hubdeck-fields.mjs` is gone; the manifest says
+  0.4.0; the tests of the 0.4.1 page were removed with it (now 24 unit tests, 27 end-to-end
+  checks, 40 deck checks, 39 Python tests, 16 StreamController checks). Run again after the
+  restore: `npm test`, and against the HubDeck test copy `hubdeck-check` 24 passed, 0 failed, 5
+  skipped, `hubdeck-deck-check` 20 passed, 0 failed. **Do not change OpenDeck's plugin again
+  unless the owner asks for it.**
+- **Open, reported by the owner on 2026-12-19 and not found yet:** "Actions stop working on
+  stream controller after one action is done". Not known which direction, nor on which version.
+  One guess, not checked: StreamController and OpenDeck both running and taking the same Stream
+  Deck from each other (StreamController's library opens a deck through libusb, OpenDeck through
+  hidraw; both read in source, never tried together on one deck). What settles it: the owner
+  quits StreamController (`flatpak kill com.core447.StreamController`), restarts OpenDeck and
+  says whether the XL is back; and the logs of steps 3 and 40 of `docs/TESTING.md`.
 - **New in 0.4.1** (see [0.4.1](#041-the-settings-in-streamcontroller-every-kind-of-setting-the-run-switch-the-folders)):
   the settings of **HubDeck action** in StreamController were reworked after the owner's review
   ("not flexible at all when it comes to setting values of the hubdeck keys and commands");
-  every kind of setting a HubDeck action has gets a field of its own in both apps; all three
-  plugins say so when HubDeck's `run` switch is off; the repository has one folder per app.
+  every kind of setting a HubDeck action has gets a field of its own in StreamController;
+  StreamController's plugin and HubDeck's say so when HubDeck's `run` switch is off; the
+  repository has one folder per app.
 - **Since 0.4.0: StreamController, in both directions.** A StreamController key or dial runs a
   HubDeck control or any HubDeck action (a third plugin, `io_github_catjak_decklink`, in Python);
   a HubDeck control runs a StreamController action (the HubDeck plugin's action, renamed
