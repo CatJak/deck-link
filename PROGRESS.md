@@ -1,7 +1,8 @@
 # Progress: Deck Link 0.4.0, StreamController in both directions
 
 Started 2026-12-19, when work stopped at the owner's request; brought up to date after each step
-since. Everything below is on the branch `wip/streamcontroller`; `main` is still 0.3.0 (5ef7c4f).
+since. The work was done on the branch `wip/streamcontroller` and is on `main` since 2026-12-19;
+`HANDOFF.md` is the current state, this file the record of how the work went.
 No pull request is opened until everything is done (the owner, 2026-12-17).
 
 The goal: a StreamController key or dial runs a HubDeck control or any HubDeck action (direction

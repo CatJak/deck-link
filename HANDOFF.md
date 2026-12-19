@@ -475,6 +475,15 @@ debug build of `feature/run-action`, under Xvfb, the plugin installed by copying
 plugins folder: without it one check of the lists fails, as it asks for that plugin. The runs
 with a real OpenDeck above were not repeated; their screenshots were looked at.
 
+**A second run on 2026-12-19, of the committed 0.4.0**, before it went to `main`: `npm test`
+passed (23 unit tests, 27 + 39 checks, 29 Python tests, 16 StreamController checks; stand-ins);
+on a fresh HubDeck test copy (the 0.2.8 debug build of `feature/run-action`, under Xvfb, the
+plugin and HubDeck's `plugins/example-counter` copied in) `node test/hubdeck-deck-check.mjs`
+20 passed, 0 failed, and `node test/hubdeck-check.mjs` 24 passed, 0 failed, 5 skipped (one hub).
+The run in the real StreamController was not repeated; its screenshots were looked at, and the
+plugin's code was read for what it writes: its own status file, its own page file, its own
+settings, and through StreamController only the page of Deck Link's own deck.
+
 ## Next steps
 
 **0.4.0 on the owner's computer.** `docs/TESTING.md`: steps 1 to 17 (StreamController; step 4
