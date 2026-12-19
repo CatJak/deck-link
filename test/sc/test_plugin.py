@@ -17,17 +17,19 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from standin import CHANGE_PAGE, DESK, OWN_ACTION, ROOT, RUN_COMMAND, VOLUME, FakeHubDeck, StandInDeck, fixture  # noqa: E402
+from standin import CHANGE_PAGE, DESK, OWN_ACTION, ROOT, RUN_COMMAND, TINY_PNG, VOLUME, FakeHubDeck, StandInDeck, fixture  # noqa: E402
 
 from decklink import flatpak  # noqa: E402
 from decklink.deck_side import HUBDECK_ACTION, NEEDS_HUBDECK_HALF, DeckSide, app_at_least, disabled_status, find_hubdeck_plugin, is_deck_link_action, version_tuple, write_json  # noqa: E402
-from decklink.hubdeck import UNREACHABLE, HubDeck, HubDeckError, default_folders  # noqa: E402
+from decklink.hubdeck import RUN_SWITCH, UNREACHABLE, HubDeck, HubDeckError, default_folders  # noqa: E402
+from decklink.hubdeck_fields import field_of, fields_of, nested_actions, params_for_log, pick_lists, shown_now, used_names  # noqa: E402
 from decklink.hubdeck_keys import HubDeckService, KeyRuns  # noqa: E402
 from decklink.hubdeck_lists import action_groups, binding_groups, choices, control_name, look_of, parse_control, pick_of, run_body, short_title  # noqa: E402
 from decklink.link import LinkClient, link_file, proof  # noqa: E402
 
 HD_HALF = os.path.join(ROOT, "for-hubdeck", "io.github.catjak.decklink.for-hubdeck.sdPlugin")
 OD_LISTS = os.path.join(ROOT, "for-opendeck", "io.github.catjak.decklink.sdPlugin", "lib", "hubdeck-lists.mjs")
+OD_FIELDS = os.path.join(ROOT, "for-opendeck", "io.github.catjak.decklink.sdPlugin", "lib", "hubdeck-fields.mjs")
 
 
 def until(check, what, timeout=5.0):
@@ -65,7 +67,7 @@ class ListsTest(unittest.TestCase):
             f"const f = (n) => JSON.parse(readFileSync({json.dumps(os.path.join(ROOT, 'test', 'fixtures'))} + '/' + n, 'utf8'));"
             "const index = f('profiles.json'), desk = f('profile-desk.json'), stream = f('profile-stream.json'), catalog = f('catalog.json');"
             "const profiles = new Map([[desk.id, desk], [stream.id, stream]]);"
-            "console.log(JSON.stringify({ bindings: bindingGroups(index, profiles, catalog), actions: actionGroups(catalog), choices: choices(index, profiles),"
+            "console.log(JSON.stringify({ bindings: bindingGroups(index, profiles, catalog), actions: actionGroups(catalog), choices: choices(index, profiles, catalog),"
             " names: ['keys.0', 'tools/keys.2:hold', 'h2/dial.1', 'knobs.2', 'rollers.0'].map(controlName), titles: ['Open the web browser', 'Supercalifragilistic word', ''].map((t) => shortTitle(t)) }));"
         )
         theirs = json.loads(node(script).stdout)
@@ -73,9 +75,70 @@ class ListsTest(unittest.TestCase):
         profiles = {DESK["id"]: DESK, fixture("profile-stream.json")["id"]: fixture("profile-stream.json")}
         self.assertEqual(binding_groups(index, profiles, catalog), theirs["bindings"])
         self.assertEqual(action_groups(catalog), theirs["actions"])
-        self.assertEqual(choices(index, profiles), theirs["choices"])
+        self.assertEqual(choices(index, profiles, catalog), theirs["choices"])
         self.assertEqual([control_name(c) for c in ["keys.0", "tools/keys.2:hold", "h2/dial.1", "knobs.2", "rollers.0"]], theirs["names"])
         self.assertEqual([short_title(t) for t in ["Open the web browser", "Supercalifragilistic word", ""]], theirs["titles"])
+
+    def test_the_same_fields_as_the_opendeck_plugin(self):
+        # every kind of setting HubDeck has, the ones of the catalog and some no catalog should hold
+        odd = [
+            {"key": "a", "label": "A", "type": "text"},
+            {"key": "color", "label": "Colour", "type": "text"},
+            {"key": "b", "type": "text", "multiline": True, "help": "Several lines."},
+            {"key": "c", "label": "C", "type": "number", "min": 0, "max": 10, "step": 0.5},
+            {"key": "d", "label": "D", "type": "number"},
+            {"key": "e", "label": "E", "type": "select", "options": [["1", "One"], ["2", "Two"], "bad"], "when": ["a", ["x", "y"]]},
+            {"key": "f", "label": "F", "type": "named", "what": "obs.scene"},
+            {"key": "g", "label": "G", "type": "named", "what": "spotify.playlist"},
+            {"key": "h", "label": "H", "type": "somethingNew", "help": 5},
+            {"key": "body", "label": "Picture", "type": "picture"},
+            {"key": "bodyFit", "label": "Fit", "type": "petFit"},
+            {"label": "no key", "type": "text"},
+        ] + [{"key": k, "label": k, "type": k} for k in ("target", "hotkey", "profile", "app", "page", "steps", "modes", "midiPort", "audioDevice", "game", "secret", "place")]
+        apps = {"installed": [{"name": "Files", "target": "nautilus", "exe": "nautilus"}, {"name": "", "target": " x ", "exe": ""}, "bad"], "recent": [{"exe": "obs", "title": "OBS"}, {"exe": "nautilus", "title": ""}]}
+        games = [{"name": "Portal", "target": "steam://rungameid/620"}, {"name": "", "target": "steam://rungameid/620"}]
+        lists = {"connected": True, "playlists": [{"name": "Morning", "playlist": "spotify:playlist:1"}]}
+        values = [{}, {"a": "x"}, {"a": 1}, {"body": "cat.png"}, {"body": " "}, None]
+        script = (
+            f"import {{ fieldOf, fieldsOf, nestedActions, paramsForLog, pickLists, shownNow, usedNames }} from {json.dumps('file://' + OD_FIELDS)};"
+            "import { readFileSync } from 'node:fs';"
+            f"const f = (n) => JSON.parse(readFileSync({json.dumps(os.path.join(ROOT, 'test', 'fixtures'))} + '/' + n, 'utf8'));"
+            "const desk = f('profile-desk.json'), stream = f('profile-stream.json'), catalog = f('catalog.json');"
+            "const given = JSON.parse(process.argv[1]);"
+            "const fields = fieldsOf({ params: given.odd });"
+            "console.log(JSON.stringify({ catalog: catalog.actions.map((a) => fieldsOf(a)), odd: fields, one: [fieldOf(null), fieldOf({})],"
+            " shown: given.values.map((v) => fields.map((x) => shownNow(x, v))), nested: nestedActions(catalog, new Set(['core.timer'])),"
+            " used: usedNames(new Map([[desk.id, desk], [stream.id, stream], ['x', given.extra]]), catalog),"
+            " picks: [pickLists(given.apps, given.games, given.lists), pickLists(null, null, null), pickLists({}, 'x', { connected: 'yes' })],"
+            " log: [paramsForLog({ token: 's3cret', text: 'x' }), paramsForLog({}), paramsForLog(null)] }));"
+        )
+        # a profile that uses the typed kinds, also inside a multi action's steps
+        extra = {"controls": {
+            "keys.0": {"action": "obs.scene", "params": {"scene": " Gaming "}},
+            "keys.1": {"action": "core.multi", "params": {"steps": [{"action": "obs.scene", "params": {"scene": "Break"}}, {"action": "core.sound", "params": {"device": "Headset"}}, "bad"]}},
+            "keys.2": {"action": "no.such.action", "params": {"scene": "Nowhere"}},
+            "keys.3": "bad",
+        }}
+        theirs = json.loads(node(script, json.dumps({"odd": odd, "values": values, "apps": apps, "games": games, "lists": lists, "extra": extra})).stdout)
+        catalog = fixture("catalog.json")
+        kinds = {f["kind"] for a in catalog["actions"] for f in fields_of(a)}
+        self.assertGreaterEqual(kinds, {"select", "number", "text", "named", "audioDevice", "target", "hotkey", "steps", "app", "midiPort", "profile", "game", "secret", "place", "modes", "page", "picture", "petFit"})
+        self.assertEqual([fields_of(a) for a in catalog["actions"]], theirs["catalog"])
+        # no setting of the catalog is left as JSON
+        self.assertEqual([f["key"] for a in catalog["actions"] for f in fields_of(a) if f["widget"] == "json"], [])
+        fields = fields_of({"params": odd})
+        self.assertEqual(fields, theirs["odd"])
+        self.assertEqual([field_of(None), field_of({})], theirs["one"])
+        self.assertEqual([[shown_now(x, v) for x in fields] for v in values], theirs["shown"])
+        self.assertEqual(nested_actions(catalog, {"core.timer"}), theirs["nested"])
+        profiles = {DESK["id"]: DESK, fixture("profile-stream.json")["id"]: fixture("profile-stream.json"), "x": extra}
+        used = used_names(profiles, catalog)
+        self.assertEqual(used, theirs["used"])
+        self.assertEqual(list(used.keys()), list(theirs["used"].keys()))
+        self.assertTrue(any("Gaming" in names for names in used.values()), used)
+        self.assertEqual([pick_lists(apps, games, lists), pick_lists(None, None, None), pick_lists({}, "x", {"connected": "yes"})], theirs["picks"])
+        self.assertEqual([params_for_log({"token": "s3cret", "text": "x"}), params_for_log({}), params_for_log(None)], theirs["log"])
+        self.assertNotIn("s3cret", params_for_log({"token": "s3cret"}))
 
     def test_picks_and_run_bodies(self):
         self.assertIsNone(pick_of({}))
@@ -96,7 +159,8 @@ class ListsTest(unittest.TestCase):
         self.assertEqual(version_tuple("1.5.0-beta.16"), (1, 5, 0))
 
     def test_streamcontroller_versions_with_their_betas(self):
-        manifest = json.load(open(os.path.join(ROOT, "for-streamcontroller", "io_github_catjak_decklink", "manifest.json"), encoding="utf-8"))
+        with open(os.path.join(ROOT, "for-streamcontroller", "io_github_catjak_decklink", "manifest.json"), encoding="utf-8") as f:
+            manifest = json.load(f)
         needs = manifest["minimum-app-version"]
         self.assertEqual((needs, manifest["app-version"]), ("1.5.0-beta.16", "1.5.0-beta.16"))
         self.assertTrue(app_at_least("1.5.0-beta.16", needs))
@@ -205,6 +269,35 @@ class HubDeckClientTest(unittest.TestCase):
             self.assertNotIn(self.api.token, line)
             self.assertNotIn("fake-token", line)
 
+    def test_run_switched_off_in_hubdeck(self):
+        self.assertEqual(self.hd.run_state(), "on")
+        self.api.mode = "off"
+        self.assertEqual(self.hd.run_state(), "off")
+        self.assertTrue(self.hd.has_run())
+        with self.assertRaises(HubDeckError) as e:
+            self.hd.run({"profile": DESK["id"], "control": "keys.1", "kind": "down"})
+        self.assertEqual(e.exception.kind, "run-off")
+        # the message names the switch and where it is
+        self.assertIn(RUN_SWITCH, str(e.exception))
+        self.assertIn("Settings > Plugins", str(e.exception))
+        # nothing but the empty asks of `run_state` got as far as running
+        self.assertEqual([r for r in self.api.runs if r], [])
+        self.api.mode = "no-run"
+        self.assertEqual(self.hd.run_state(), "none")
+        self.api.mode = "run"
+        self.hd.run({"profile": DESK["id"], "control": "keys.1", "kind": "down"})
+
+    def test_programs_games_and_pictures(self):
+        self.assertEqual([i["name"] for i in self.hd.apps()["installed"]], ["LibreOffice Writer", "UXTerm"])
+        self.assertEqual(self.hd.games()[0]["target"], "steam://rungameid/730")
+        self.assertEqual(self.hd.playlists(), {"connected": False, "playlists": []})
+        self.assertEqual(self.hd.add_image({"base64": TINY_PNG}), "given-1.png")
+        self.assertEqual(self.hd.add_image({"svg": "<svg xmlns='http://www.w3.org/2000/svg'/>"}), "given-2.svg")
+        with self.assertRaises(HubDeckError) as e:
+            self.hd.add_image({"base64": "bm90IGEgcGljdHVyZQ=="})
+        self.assertEqual(e.exception.kind, "refused")
+        self.assertEqual(str(e.exception), "not a picture")
+
     def test_no_folder(self):
         hd = HubDeck(env={"DECKLINK_HUBDECK_FOLDER": os.path.join(self.scratch, "nothing")}, log=self.log)
         with self.assertRaises(HubDeckError) as e:
@@ -307,10 +400,69 @@ class KeyRunsTest(unittest.TestCase):
         self.runs.wait()
         self.assertEqual(len(self.api.runs), 1)
 
+    def test_run_switched_off_is_said_once_and_goes_on_by_itself(self):
+        self.api.mode = "off"
+        self.settings = {"profile": DESK["id"], "control": "keys.1"}
+        other = KeyRuns(self.service, "Key 4", lambda: {"action": "core.media", "params": {"command": "next"}}, lambda: self.alerts.append(True), log=self.log)
+        for _ in range(3):
+            self.runs.down()
+            self.runs.up()
+            other.down()
+            other.up()
+        self.runs.wait()
+        other.wait()
+        self.assertEqual(self.api.runs, [])
+        self.assertEqual(len(self.alerts), 6)
+        self.assertEqual(self.log.count("HubDeck takes no presses"), 1, self.log.lines)
+        self.assertEqual(self.log.count(RUN_SWITCH), 1, self.log.lines)
+        self.assertEqual(self.service.lists(fresh=True)["run"], "off")
+        self.assertEqual(self.service.run_state(), "off")
+        # switched on in HubDeck: the next press goes through and it is said once
+        self.api.mode = "run"
+        self.assertEqual(self.service.run_state(), "on")
+        self.assertEqual(self.service.lists()["run"], "on")
+        self.runs.down()
+        self.runs.up()
+        self.runs.wait()
+        self.assertEqual([r["kind"] for r in self.api.runs if r], ["down", "up"])
+        self.assertEqual(self.log.count("presses go through again"), 1, self.log.lines)
+        other.stop()
+
+    def test_an_action_s_settings_are_never_in_the_log(self):
+        debug = Lines()
+        runs = KeyRuns(self.service, "Key 5", lambda: {"action": "core.live", "params": {"secret": "tok-9f3a-very-secret", "source": "none"}}, lambda: None, log=self.log, debug=debug)
+        runs.down()
+        runs.up()
+        runs.wait()
+        runs.stop()
+        self.assertTrue(any("settings secret, source" in line for line in debug.lines), debug.lines)
+        for line in debug.lines + self.log.lines:
+            self.assertNotIn("tok-9f3a-very-secret", line)
+
+    def test_programs_and_games_to_pick_from(self):
+        picks = self.service.pick_lists()
+        self.assertEqual(picks["programs"][0], {"value": "libreoffice --writer", "label": "LibreOffice Writer"})
+        self.assertEqual(picks["apps"][0], {"value": "spotify", "label": "spotify (Spotify)"})
+        self.assertEqual(picks["games"], [{"value": "steam://rungameid/730", "label": "Counter-Strike 2"}])
+        self.assertEqual(picks["playlists"], [])
+        self.assertFalse(picks["playlistsConnected"])
+        asked = len(self.api.requests)
+        self.assertIs(self.service.pick_lists(), picks)
+        self.assertEqual(len(self.api.requests), asked)
+        # HubDeck away: empty lists, the fields are typed then
+        self.api.stop()
+        away = self.service.pick_lists(fresh=True)
+        self.assertEqual([away[k] for k in ("programs", "apps", "games", "playlists")], [[], [], [], []])
+
     def test_the_lists_for_the_settings(self):
         lists = self.service.lists()
         self.assertTrue(lists["ok"])
         self.assertTrue(lists["hasRun"])
+        self.assertEqual(lists["run"], "on")
+        item = next(i for g in lists["actions"]["groups"] for i in g["items"] if i["action"] == "core.launch")
+        self.assertEqual([f["widget"] for f in item["fields"]], [f["widget"] for f in fields_of(next(a for a in fixture("catalog.json")["actions"] if a["id"] == "core.launch"))])
+        self.assertTrue(lists["choices"]["specialKeys"])
+        self.assertTrue(lists["choices"]["steps"])
         self.assertEqual(lists["folder"], self.api.folder)
         self.assertTrue(any(g["title"] == "Everyday desk" for g in lists["bindings"]["groups"]))
         self.api.stop()

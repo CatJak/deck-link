@@ -9,7 +9,8 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { defaultFolders, HUBDECK_ID } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
-import { actionGroups, bindingGroups, controlName, defaultsOf, inputsOf, lookOf, parseControl, pickOf, runBody, shortTitle } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck-lists.mjs";
+import { actionGroups, bindingGroups, choices, controlName, defaultsOf, inputsOf, lookOf, parseControl, pickOf, runBody, shortTitle } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck-lists.mjs";
+import { fieldOf, fieldsOf, nestedActions, paramsForLog, pickLists, shownNow, usedNames } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck-fields.mjs";
 import { parseArgs } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/opendeck.mjs";
 import { DEVICE, HUBDECK_ACTION, HUBDECK_PLUGIN_FOLDER, HUBDECK_PLUGIN_UUID, OLD_HUBDECK_PLUGIN_ID, OWN_PLUGIN, findHubDeckPlugin, isDeckLinkAction } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/deck.mjs";
 import { proof } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/link.mjs";
@@ -91,6 +92,86 @@ await test("actions are grouped as the catalog groups them; timers are left out"
   assert.equal(plugin.items[0].action, "dev.hubdeck.example-counter/count");
   assert.ok(!groups.flatMap((g) => g.items).some((i) => i.action === "core.timer"));
   assert.equal(hidden, 3);
+});
+
+await test("every kind of setting HubDeck has gets a field of its own", () => {
+  const widgets = new Map();
+  for (const a of fixture.catalog.actions) for (const f of fieldsOf(a)) widgets.set(f.kind, [...new Set([...(widgets.get(f.kind)?.split(" or ") ?? []), f.widget])].sort().join(" or "));
+  // the 18 kinds of HubDeck's actions.rs `ParamKind`, all of them in the catalog
+  assert.deepEqual(Object.fromEntries([...widgets].sort()), {
+    app: "text",
+    audioDevice: "text",
+    game: "text",
+    hotkey: "hotkey",
+    midiPort: "text",
+    modes: "modes",
+    named: "text",
+    number: "number",
+    page: "choice",
+    petFit: "fit",
+    picture: "picture",
+    place: "text",
+    profile: "choice",
+    secret: "secret",
+    select: "choice",
+    steps: "steps",
+    target: "text",
+    text: "lines or text",
+  });
+  const of = (id, key) => fieldsOf(fixture.catalog.actions.find((a) => a.id === id)).find((f) => f.key === key);
+  // where each one's choices come from
+  assert.deepEqual([of("core.launch", "target").from, of("core.launch", "target").browse], ["programs", "file"]);
+  assert.equal(of("core.game", "game").from, "games");
+  assert.equal(of("core.hotkey", "keys").from, "specialKeys");
+  assert.deepEqual([of("core.profile", "profile").from, of("core.page", "page").from, of("core.page", "page").empty], ["profiles", "pages", "The main page"]);
+  assert.equal(of("spotify.add", "playlist").from, "playlists");
+  // what HubDeck's API has no list of is typed, with the names already used offered and a hint that says so
+  assert.equal(of("obs.scene", "scene").from, "used:named:obs.scene");
+  assert.match(of("obs.scene", "scene").hint, /exactly as OBS has it/);
+  assert.equal(of("core.sound", "device").from, "used:audioDevice");
+  assert.match(of("core.live", "place").hint, /Name\|latitude\|longitude/);
+  assert.equal(of("core.pet", "bodyFit").needs, "body");
+  assert.equal(of("core.multi", "steps").conditions.length, 9);
+  // a kind of a later HubDeck: its value as JSON, and it says so
+  const later = fieldOf({ key: "x", label: "X", type: "somethingNew" });
+  assert.deepEqual([later.widget, later.kind], ["json", "somethingNew"]);
+  assert.match(later.hint, /does not know yet/);
+  // a setting shows when the one it depends on has one of the values, or is set
+  const live = fieldsOf(fixture.catalog.actions.find((a) => a.id === "core.live"));
+  const shown = (params) => live.filter((f) => shownNow(f, params)).map((f) => f.key);
+  assert.ok(shown({ source: "url" }).includes("secret") && !shown({ source: "weather" }).includes("secret"));
+  assert.ok(shown({ source: "weather" }).includes("place"));
+  assert.ok(!shownNow(of("core.pet", "bodyFit"), {}) && shownNow(of("core.pet", "bodyFit"), { body: "cat.png" }));
+});
+
+await test("what the fields pick from: steps, modes, names already used, HubDeck's programs", () => {
+  const { steps, modes } = nestedActions(fixture.catalog, new Set(["core.timer", "core.clock", "core.pomodoro"]));
+  const ids = (list) => list.map((i) => i.action);
+  assert.ok(ids(steps).includes("core.launch") && !ids(steps).includes("core.multi") && !ids(steps).includes("core.toggle") && !ids(steps).includes("core.timer"));
+  assert.ok(ids(modes).includes("core.volume") && !ids(modes).includes("core.modes") && !ids(modes).includes("core.launch"));
+  assert.match(steps[0].label, / · /);
+  const profiles = new Map([
+    ["a", { controls: { "keys.0": { action: "obs.scene", params: { scene: "Gaming" } }, "keys.1": { action: "core.multi", params: { steps: [{ action: "obs.scene", params: { scene: " Break " } }] } } } }],
+    ["b", { controls: { "keys.0": { action: "obs.scene", params: { scene: "Gaming" } }, "keys.1": { action: "core.sound", params: { device: "Headset" } } } }],
+  ]);
+  assert.deepEqual(usedNames(profiles, fixture.catalog), { audioDevice: ["Headset"], "named:obs.scene": ["Break", "Gaming"] });
+  const all = choices(fixture.profiles, new Map([[fixture.desk.id, fixture.desk], [fixture.stream.id, fixture.stream]]), fixture.catalog);
+  assert.deepEqual(Object.keys(all), ["profiles", "pages", "specialKeys", "steps", "modes", "used"]);
+  assert.equal(all.specialKeys.length, fixture.catalog.specialKeys.length);
+  const picks = pickLists(
+    { installed: [{ name: "Files", target: "nautilus", exe: "nautilus" }, { name: "Twice", target: "nautilus", exe: "" }], recent: [{ exe: "obs", title: "OBS", running: true }] },
+    [{ name: "Portal 2", target: "steam://rungameid/620" }],
+    { connected: true, playlists: [{ name: "Morning", playlist: "spotify:playlist:1" }] },
+  );
+  assert.deepEqual(picks.programs, [{ value: "nautilus", label: "Files" }]);
+  assert.deepEqual(picks.apps, [{ value: "obs", label: "obs (OBS)" }, { value: "nautilus", label: "nautilus (Files)" }]);
+  assert.deepEqual(picks.games, [{ value: "steam://rungameid/620", label: "Portal 2" }]);
+  assert.deepEqual([picks.playlists, picks.playlistsConnected], [[{ value: "spotify:playlist:1", label: "Morning" }], true]);
+  // lists that could not be read are empty lists
+  assert.deepEqual(pickLists(null, null, null), { programs: [], apps: [], games: [], playlists: [], playlistsConnected: false });
+  // a log line says which settings are set, never what they are
+  assert.equal(paramsForLog({ secret: "tok-1", source: "url" }), "settings secret, source");
+  assert.equal(paramsForLog({}), "no settings");
 });
 
 await test("a pick and what it sends", () => {

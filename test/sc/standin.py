@@ -4,6 +4,7 @@
 # of Deck Link's deck (`StandInDeck`, with the methods deck_side.py asks of `deck`, see the top of
 # that file; sc_deck.py is the real one). Only the standard library.
 
+import base64
 import copy
 import json
 import os
@@ -31,6 +32,9 @@ STREAM = fixture("profile-stream.json")
 STATE = fixture("state.json")
 ANSWERS = fixture("answers.json")
 ON_ITS_CONTROL = {"core.timer", "core.clock", "core.pomodoro"}
+# what HubDeck answers `POST /api/run` with while its switch is off (403)
+RUN_OFF_ANSWER = {"error": 'run is switched off: switch on "Let other programs run your controls and actions" in HubDeck\'s Settings > Plugins'}
+TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 
 
 class FakeHubDeck:
@@ -47,6 +51,17 @@ class FakeHubDeck:
         self.catalog = copy.deepcopy(CATALOG)
         self.index = copy.deepcopy(PROFILES)
         self.profiles = {p["id"]: copy.deepcopy(p) for p in (DESK, STREAM)}
+        # `GET /api/apps`, `/api/games`, `/api/spotify/playlists`, as test/fake-hubdeck.mjs has them
+        self.apps = {
+            "installed": [
+                {"exe": "libreoffice", "name": "LibreOffice Writer", "source": "startMenu", "target": "libreoffice --writer"},
+                {"exe": "uxterm", "name": "UXTerm", "source": "startMenu", "target": "uxterm"},
+            ],
+            "recent": [{"exe": "spotify", "title": "Spotify", "running": True}],
+        }
+        self.games = [{"exe": "", "name": "Counter-Strike 2", "source": "steam", "target": "steam://rungameid/730"}]
+        self.playlists = {"connected": False, "playlists": []}
+        self.images = []
         self.server = None
         self.port = 0
         os.makedirs(folder, exist_ok=True)
@@ -119,7 +134,14 @@ class FakeHubDeck:
             if path == "/api/profiles":
                 return h._reply(200, self.index)
             if path == "/api/state":
-                return h._reply(200, STATE)
+                # `apiRun` came with the switch; a HubDeck without `run` does not have it
+                return h._reply(200, STATE if self.mode == "no-run" else {**STATE, "apiRun": self.mode == "run"})
+            if path == "/api/apps":
+                return h._reply(200, self.apps)
+            if path == "/api/games":
+                return h._reply(200, self.games)
+            if path == "/api/spotify/playlists":
+                return h._reply(200, self.playlists)
             if path.startswith("/api/profiles/"):
                 from urllib.parse import unquote
 
@@ -130,6 +152,10 @@ class FakeHubDeck:
             return h._reply(400, {"error": "not JSON"})
         if path == "/api/preview":
             return self._preview(h, body)
+        if path == "/api/images":
+            return self._image(h, body)
+        if path == "/api/run" and self.mode == "off":
+            return h._reply(403, RUN_OFF_ANSWER)
         if path == "/api/run" and self.mode == "run":
             self.runs.append(body)
             if self.next_run:
@@ -142,6 +168,21 @@ class FakeHubDeck:
                 self.runs.append(body)
             return h._reply(202, {"ok": True})
         return h._reply(404, {"error": "use GET /api/state or POST /api/<event>"})
+
+    def _image(self, h, b):
+        svg = isinstance(b.get("svg"), str) and "<svg" in b["svg"]
+        data = b.get("svg") if svg else b.get("base64")
+        png = False
+        if not svg and isinstance(data, str):
+            try:
+                png = base64.b64decode(data, validate=True)[:8] == b"\x89PNG\r\n\x1a\n"
+            except ValueError:
+                png = False
+        if not svg and not png:
+            return h._reply(400, {"error": "not a picture"})
+        name = f"given-{len(self.images) + 1}.{'svg' if svg else 'png'}"
+        self.images.append({"name": name, "bytes": len(data) if svg else len(base64.b64decode(data))})
+        return h._reply(200, {"name": name})
 
     def _preview(self, h, b):
         self.previews.append(b)
