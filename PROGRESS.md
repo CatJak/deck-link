@@ -14,9 +14,10 @@ The owner's StreamController (answer to section 7, 2026-12-19): the Flatpak
 
 ## 1. State of the work
 
-Steps 1 to 4 of section 6 are done: both directions ran in the real StreamController from source
-(the tag 1.5.0-beta.16 at the end) against a real HubDeck test copy. Not done: the real HubDeck
-checks on this branch (step 5), the docs (step 6). The Flatpak itself was not run (section 2.3).
+Steps 1 to 5 of section 6 are done: both directions ran in the real StreamController from source
+(the tag 1.5.0-beta.16 at the end) against a real HubDeck test copy, and the real HubDeck checks
+of the OpenDeck path pass on this branch. Not done: the docs (step 6). The Flatpak itself was not
+run (section 2.3).
 
 ### Step log (newest last)
 
@@ -66,6 +67,12 @@ checks on this branch (step 5), the docs (step 6). The Flatpak itself was not ru
      beta loads the plugin: the plugin logs one line then, and the page adds a line when linked.
   `npm test` after step 4: 23 unit tests, 27 end-to-end checks, 39 deck checks, 29 Python tests,
   16 StreamController checks, all pass.
+- Step 5 done: the real HubDeck checks against the same test copy, with StreamController running
+  and linked to the same HubDeck plugin the whole time: `node test/hubdeck-check.mjs <data>` 24
+  passed, 0 failed, 5 skipped (hub 2: this HubDeck build has no hubs of its own);
+  `node test/hubdeck-deck-check.mjs <data> <pictures>` 20 passed, 0 failed (the renamed action
+  listed by its manifest name; when the check stopped HubDeck's plugin, StreamController's side
+  linked again by itself on the new port). The current link token is in no log and no status file.
 
 ### What exists
 
@@ -267,8 +274,8 @@ read references with their licences.
   - Keys no HubDeck control uses were taken off the deck at the next pick (after 60 s).
   - Tag 1.5.0-beta.16: loaded with no version line ("Deck Link 0.4.0 loaded (StreamController
     1.5.0-beta.16)"), linked; keys.0, keys.14 and the knob ran.
-- Real HubDeck checks (`hubdeck-check`, `hubdeck-deck-check`): not yet on this branch (step 5).
-  On 0.3.0: 24 passed / 5 skipped, and 20 passed.
+- Real HubDeck checks (step 5): `hubdeck-check` 24 passed / 5 skipped, `hubdeck-deck-check` 20
+  passed, the same as 0.3.0, with StreamController linked at the same time.
 - Not run: the Flatpak (2.3), StreamController started with `--daemon-only` at login, a real
   Stream Deck under StreamController, a StreamController older than 1.5.0-beta.16 (shown by
   raising the plugin's minimum instead), HubDeck without `run` (stand-in only).
@@ -324,8 +331,7 @@ and Flathub could not be reached, so StreamController ran from source in an Ubun
 2. (done) Write the HubDeck settings page changes.
 3. (done) Python unit tests and a Node e2e test of the StreamController path with stand-ins.
 4. (done) The real StreamController run with screenshots (sections 4 and 8).
-5. The real HubDeck checks again (`hubdeck-check` 24/5, `hubdeck-deck-check` 20), with the
-   renamed action.
+5. (done) The real HubDeck checks again: 24 passed / 5 skipped and 20 passed.
 6. README (Flatpak first: plugin folder, log, `flatpak kill` / `flatpak run`, `flatpak info` for
    the version, what a too-old StreamController looks like; from source second; "Licences and
    credits"), docs/TESTING.md (numbered steps, each command in its own `bash` block; the first
