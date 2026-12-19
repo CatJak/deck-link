@@ -28,7 +28,7 @@ async function check(name, fn) {
 
 const hub = await new FakeHubDeck({ folder: join(scratch, "hubdeck") }).start();
 const od = await new FakeOpenDeck({ quiet: !process.env.VERBOSE }).start();
-od.spawnPlugin({ folder: pluginFolder, env: { DECKLINK_HUBDECK_FOLDER: hub.folder, DECKLINK_DEBUG: "1", DECKLINK_WATCH_MS: "300" } });
+od.spawnPlugin({ folder: pluginFolder, env: { DECKLINK_HUBDECK_FOLDER: hub.folder, DECKLINK_OPENDECK_FOLDER: join(scratch, "opendeck"), DECKLINK_DEBUG: "1", DECKLINK_WATCH_MS: "300" } });
 
 const runsSince = (n) => hub.runs.slice(n);
 const logSince = (n) => od.pluginLog.slice(n).join("\n");
