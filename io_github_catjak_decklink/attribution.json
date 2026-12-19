@@ -1,0 +1,10 @@
+{
+    "generic": {
+        "copyright": "CatJak",
+        "original-url": "https://github.com/CatJak/deck-link",
+        "license": "GPL-3.0-only",
+        "license-url": "https://www.gnu.org/licenses/gpl-3.0.txt",
+        "description": "Deck Link for StreamController: HubDeck's controls on StreamController's keys and dials, and StreamController's actions on HubDeck's controls",
+        "license-description": "All of this plugin, its pictures included, is Deck Link's own work."
+    }
+}

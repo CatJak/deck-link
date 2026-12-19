@@ -1,6 +1,7 @@
 // The deck Deck Link adds to OpenDeck, "HubDeck (Deck Link)": the place where the OpenDeck actions
-// live that HubDeck's controls run. A HubDeck control set to "OpenDeck action" (Deck Link's HubDeck
-// plugin) presses or turns one key or dial of it and shows the picture OpenDeck draws for it.
+// live that HubDeck's controls run. A HubDeck control set to "OpenDeck or StreamController action"
+// (Deck Link's HubDeck plugin) for OpenDeck presses or turns one key or dial of it and shows the
+// picture OpenDeck draws for it.
 //
 // Nobody has to open that deck in OpenDeck: when an action is picked in HubDeck, this file puts it
 // on a free key by itself, as a copy of a key of another deck ("Already set in OpenDeck") or as a
@@ -63,7 +64,7 @@ const MAX_PICTURES = 5_000_000;
 /** How long OpenDeck gets to answer when the deck is taken away or put back. */
 const DEVICE_MS = 4000;
 
-/** Whether a HubDeck action id is Deck Link's own ("OpenDeck action"; 0.2's "OpenDeck key" and "OpenDeck dial"). */
+/** Whether a HubDeck action id is Deck Link's own ("OpenDeck or StreamController action"; 0.2's "OpenDeck key" and "OpenDeck dial"). */
 export function isDeckLinkAction(action) {
   return typeof action === "string" && (action.startsWith(`${HUBDECK_PLUGIN_UUID}/`) || action.startsWith(`${OLD_HUBDECK_PLUGIN_ID}/`));
 }
@@ -655,7 +656,11 @@ export class LinkedDeck {
 
   // ---------- putting an action on the deck ----------
 
-  /** The places of the deck that HubDeck's controls use ("key:5"), from every HubDeck profile; null when HubDeck does not say. */
+  /**
+   * The places of the deck that HubDeck's controls use ("key:5"), from every HubDeck profile; null
+   * when HubDeck does not say. A control set to a StreamController action (`app`) uses the deck
+   * Deck Link adds to StreamController, not this one.
+   */
   async #used() {
     try {
       const index = await this.#hd.profiles();
@@ -663,7 +668,7 @@ export class LinkedDeck {
       const walk = (node) => {
         if (!node || typeof node !== "object") return;
         if (Array.isArray(node)) return node.forEach(walk);
-        if (node.action === HUBDECK_ACTION && node.params && typeof node.params === "object") {
+        if (node.action === HUBDECK_ACTION && node.params && typeof node.params === "object" && node.params.app !== "streamcontroller") {
           const control = node.params.control === "dial" ? "dial" : node.params.control === "key" ? "key" : null;
           if (control && Number.isInteger(Number(node.params.index))) used.add(`${control}:${Number(node.params.index)}`);
         }

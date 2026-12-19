@@ -192,7 +192,7 @@ export class HubDeckKeys {
 
   /**
    * On Deck Link's own deck (lib/deck.mjs; its id changes as actions are put on it), a key may not
-   * run HubDeck's "OpenDeck action": that presses this deck again, and a key set to press itself
+   * run HubDeck's Deck Link action: that presses this deck again, and a key set to press itself
    * would go round for ever (a turn has no held state to stop it). Such a press is not run: the key
    * shows the alert, and it is logged once per key and pick. When HubDeck can't tell what a binding
    * runs, the press goes on (HubDeck's Deck Link plugin also ignores a control that presses an
@@ -214,7 +214,7 @@ export class HubDeckKeys {
     const seen = `${m.context} ${JSON.stringify(pick)}`;
     if (!this.#refused.has(seen)) {
       this.#refused.add(seen);
-      const line = `${keyName(m.context)}: ${describe(pick)} is HubDeck's "OpenDeck action", which would press this deck again; not run.`;
+      const line = `${keyName(m.context)}: ${describe(pick)} is HubDeck's Deck Link action, which would press this deck again; not run.`;
       this.#log(line);
       this.#od.logMessage(line);
     }
