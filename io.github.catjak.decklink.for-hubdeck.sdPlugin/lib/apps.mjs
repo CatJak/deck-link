@@ -26,6 +26,8 @@ export class Apps {
   #parts = new Map();
   /** context -> app id of the control */
   #owner = new Map();
+  /** context -> "Keypad" or "Encoder", as HubDeck's events say */
+  #controllers = new Map();
   /** app id -> () => summary of where its link stands */
   #summaries = new Map();
 
@@ -91,6 +93,7 @@ export class Apps {
 
   #own(event, m) {
     const context = typeof m?.context === "string" ? m.context : "";
+    if (m?.payload?.controller === "Encoder" || m?.payload?.controller === "Keypad") this.#controllers.set(context, m.payload.controller);
     const settings = m?.payload?.settings;
     // a message with the control's settings says its app; others go where the control is
     if (settings && typeof settings === "object") {
@@ -116,6 +119,14 @@ export class Apps {
     const wanted = m?.payload?.app;
     // the page names the app it means; a page of Deck Link 0.3 does not, and means OpenDeck
     const id = this.#parts.has(wanted) ? wanted : (this.#owner.get(context) ?? "opendeck");
-    this.#parts.get(id)?.emit("sendToPlugin", m);
+    // Whose the control is, as HubDeck's own events said. The settings a page sends may be another
+    // control's: HubDeck's window keeps the first settings of a settings page it reuses for the next
+    // control set to the same action (HubDeck: app/src/components/Inspector.tsx `SdInspector`,
+    // `first`), so a page can open with the settings of the control selected before.
+    // The control's place (key or dial) is HubDeck's word too, for a control the app meets at a pick.
+    const owner = this.#owner.get(context);
+    const controller = this.#controllers.get(context);
+    const message = m?.payload && typeof m.payload === "object" ? { ...m, payload: { ...m.payload, ...(owner ? { owner } : {}), ...(controller ? { controller } : {}) } } : m;
+    this.#parts.get(id)?.emit("sendToPlugin", message);
   }
 }

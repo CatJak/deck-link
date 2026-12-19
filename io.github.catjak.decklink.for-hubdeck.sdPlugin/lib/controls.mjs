@@ -521,8 +521,9 @@ export class Controls {
       });
     switch (p.type) {
       case "state":
-        // a control is this app's once its settings say so (lib/apps.mjs); until then the page only hears how the link stands
-        if (!this.#controls.has(context) && appOf(p.settings) === this.#app.id) this.#known(context, { action: m.action, payload: { settings: p.settings, controller: p.controller } });
+        // a control is this app's once its settings say so (lib/apps.mjs); until then the page only hears how the link stands.
+        // What HubDeck said of the control (`owner`) counts before the page's settings, which may be another control's.
+        if (!this.#controls.has(context) && (p.owner ?? appOf(p.settings)) === this.#app.id) this.#known(context, { action: m.action, payload: { settings: p.settings, controller: p.controller } });
         if (this.#link.connected || !p.fresh) {
           answer(this.stateFor(context));
           answer({ type: "pictures", images: Object.fromEntries([...this.#pictures].filter(([, image]) => image)) });
@@ -587,7 +588,8 @@ export class Controls {
    * (what is on Deck Link's deck already). The first two make the app's plugin put it on the deck.
    */
   async #pick(context, p) {
-    const c = this.#controls.get(context) ?? this.#known(context, {});
+    // a control first met here (it was the other app's until now): its place as HubDeck said it (lib/apps.mjs)
+    const c = this.#controls.get(context) ?? this.#known(context, { payload: { controller: p.controller } });
     let slot;
     if (p.kind === "deck") {
       const target = targetOf(p);
