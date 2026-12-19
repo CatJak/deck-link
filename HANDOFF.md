@@ -289,6 +289,14 @@ stand-ins cover them); the settings pages of OpenDeck plugins other than the sta
 HubDeck's page; OpenDeck from Flathub, macOS and Windows; keyboard focus with a real keyboard
 (the order and Enter on a row were checked through the inspector).
 
+**A second run on 2026-12-19, of the committed 0.3.0**, on a fresh HubDeck test copy (the 0.2.8
+debug build of `feature/run-action`, under Xvfb, the plugin installed by copying its folder):
+`npm test` passed (23 unit tests, 27 + 39 checks, stand-ins); `node test/hubdeck-deck-check.mjs`
+20 passed, 0 failed (real HubDeck, stand-in OpenDeck); `node test/hubdeck-check.mjs` 24 passed,
+0 failed, 5 skipped (one hub), once HubDeck's `plugins/example-counter` was in the test copy's
+plugins folder: without it one check of the lists fails, as it asks for that plugin. The runs
+with a real OpenDeck above were not repeated; their screenshots were looked at.
+
 ## Next steps
 
 **0.3.0 on the real decks.** `docs/TESTING.md`: steps 1 to 13 again if wanted (milestone 1 did
@@ -322,6 +330,9 @@ Milestone 2 (0.3.0):
 - **The deck's id changes with every pick** (`vd-hubdeck-2`, ...). The profile files of the last
   two ids are kept, older ones removed. OpenDeck's own per-device settings for the deck (a
   brightness, a chosen profile) start anew with each id.
+- **Only the profile Deck Link's deck shows is carried to its next id** (read in
+  `lib/deck.mjs`, `#change`; not tried). Another profile made for that deck in OpenDeck's window
+  is removed with the older ids' files, two picks later.
 - **Above 1200 px of height HubDeck's panel stops growing the page** (`Inspector.tsx`), and the
   rest scrolls inside the page. The two sections at the bottom open one at a time to stay under
   it; a very tall settings page of an action can still pass it.
