@@ -126,7 +126,7 @@ try {
   // ---- HubDeck's side, before OpenDeck ----
   const catalog = await must("GET catalog", hub.get("catalog"));
   const ours = catalog.actions.filter((a) => a.id.startsWith(`${PLUGIN}/`));
-  report(ours.length === 1 && ours[0].id === ACTION && ours[0].name === "OpenDeck action", "HubDeck lists the plugin's action", ours.map((a) => `${a.id} "${a.name}"`).join(", "));
+  report(ours.length === 1 && ours[0].id === ACTION && ours[0].name === JSON.parse(readFileSync(join(installed, "manifest.json"), "utf8")).Actions[0].Name, "HubDeck lists the plugin's action, by the name in its manifest", ours.map((a) => `${a.id} "${a.name}"`).join(", "));
   report(/plugin io\.github\.catjak\.decklink\.for-hubdeck: Deck Link [\d.]+ started/.test(hubLog()), "HubDeck started the plugin, and its line is in HubDeck's log", hubLog().split("\n").filter((l) => l.includes(`plugin ${PLUGIN}`)).slice(-1)[0]);
   report(existsSync(linkFile) && (statSync(linkFile).mode & 0o777) === 0o600 && !existsSync(join(installed, "link.json")), "the plugin wrote link.json next to HubDeck's plugins folder (not into the folder HubDeck serves), readable by this user only", existsSync(linkFile) ? (statSync(linkFile).mode & 0o777).toString(8) : "no link.json");
   const firstLink = readLink();

@@ -10,7 +10,19 @@ OpenDeck: "Already set in ..." and "Any ... action". Version 0.4.0.
 
 ## 1. State of the work
 
-Nothing of this branch has run in the real StreamController yet, and `npm test` fails (see 4).
+Nothing of this branch has run in the real StreamController yet. `npm test` passes again (see 4).
+
+### Step log (newest last)
+
+- Step 1 done: `npm test` green again (23 unit, 27 + 39 end-to-end checks, stand-ins). Changes:
+  version 0.4.0 in the tests; the HubDeck half now asks for Deck Link's OpenDeck plugin 0.4.0
+  (`NEEDS`, opendeck-side.mjs; the repository keeps one version for all halves); the deck test
+  gives the HubDeck half an empty StreamController folder (`DECKLINK_STREAMCONTROLLER_FOLDER`);
+  the start line and the OpenDeck half's loop-guard line in the tests follow the new wording
+  ("HubDeck's Deck Link action", as the HubDeck action is renamed); the real-HubDeck deck check
+  reads the action's name from the manifest. The action's name is in one place now:
+  `Actions[0].Name` of the HubDeck half's manifest.json (words.mjs reads it). No OpenDeck
+  behaviour changed.
 
 ### Written, not yet run anywhere
 
@@ -246,14 +258,8 @@ read references with their licences (2.4 and the top of 2).
 
 ## 4. What was run
 
-- Stand-ins: `npm test` on this branch FAILS right now. `test/unit.mjs` stops at "one version in
-  both manifests and package.json" (line 151 expects "0.3.0"; the version is now 0.4.0); the
-  checks after it, `e2e.mjs` and `e2e-deck.mjs`, did not run. Expected further failures to look
-  at: `test/e2e-deck.mjs` line 583 expects the old loop-guard line (`is HubDeck's "OpenDeck
-  action"`); `test/hubdeck-deck-check.mjs` line 129 expects the action name "OpenDeck action";
-  the e2e tests may count log lines, and the HubDeck half now also looks for StreamController
-  (set `DECKLINK_STREAMCONTROLLER_FOLDER` to an empty folder in them). On `main` (0.3.0):
-  23 unit, 27 + 39 e2e checks passed.
+- Stand-ins: `npm test` passes on this branch (step 1): 23 unit tests, 27 end-to-end checks of
+  the OpenDeck half, 39 deck checks. Nothing of StreamController is in them yet.
 - The Python files: parsed (`ast.parse`) only; none was run.
 - Real HubDeck test copy: not run on this branch. On 0.3.0: `node test/hubdeck-check.mjs <data>`
   24 passed / 5 skipped, `node test/hubdeck-deck-check.mjs <data>` 20 passed.
@@ -298,8 +304,7 @@ and Flathub could not be reached, so StreamController ran from source in an Ubun
 
 ## 6. Next steps, in order
 
-1. Fix the tests for 0.4.0 and the rename; make `npm test` green again (OpenDeck path must not
-   change).
+1. (done) Fix the tests for 0.4.0 and the rename; make `npm test` green again.
 2. Write the HubDeck settings page changes (section 1, "Not started").
 3. Python unit tests and a Node e2e test of the StreamController path with stand-ins; add them to
    `npm test` if they are quick.

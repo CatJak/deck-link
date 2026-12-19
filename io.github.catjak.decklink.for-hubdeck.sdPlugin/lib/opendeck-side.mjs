@@ -15,7 +15,7 @@ import { join } from "node:path";
 /** The folder of Deck Link's OpenDeck plugin in OpenDeck's plugins folder. */
 export const OPENDECK_HALF = "io.github.catjak.decklink.sdPlugin";
 /** The first version of it that links with this plugin. */
-export const NEEDS = "0.3.0";
+export const NEEDS = "0.4.0";
 /** The environment variable that names OpenDeck's config folder (for tests and unusual setups). */
 export const CONFIG_ENV = "DECKLINK_OPENDECK_FOLDER";
 
