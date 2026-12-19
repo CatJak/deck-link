@@ -73,6 +73,11 @@ run (section 2.3).
   `node test/hubdeck-deck-check.mjs <data> <pictures>` 20 passed, 0 failed (the renamed action
   listed by its manifest name; when the check stopped HubDeck's plugin, StreamController's side
   linked again by itself on the new port). The current link token is in no log and no status file.
+- Step 6 under way (docs). Found while writing them: started without its window, StreamController
+  looks for the plugins to load only on the decks' default pages when any is set, else on all
+  pages (main.py `get_referenced_plugin_ids_from_pages`). The HubDeck page's two lines about it
+  (words.mjs `scChainOf`, pi.js deck note) say so now. `npm test` again: 23 unit tests, 27 + 39
+  end-to-end checks, 29 Python tests, 16 StreamController checks, all pass.
 
 ### What exists
 
@@ -137,8 +142,9 @@ b7c719b and DeckPlugin 14924f3 (GPL-3.0), PluginTemplate cb4f505 (MIT).
   adds its deck with `GLib.idle_add`.
 - Daemon-only (`--daemon-only`; the Flatpak's autostart file runs `flatpak run
   --command=/app/bin/launch.sh com.core447.StreamController --daemon-only`): only plugins whose ids
-  appear in action ids of the pages are loaded at start (main.py `get_referenced_plugin_ids_from_
-  pages`); the rest load when the window is opened (src/app.py "Load remaining plugins"). So
+  appear in action ids of the pages are loaded at start, of the decks' default pages only if any
+  is set in `settings/pages.json` (main.py `get_referenced_plugin_ids_from_pages`); the rest load
+  when the window is opened (src/app.py "Load remaining plugins"). So
   direction B alone works after login only once the window was opened, or if one of the owner's
   pages has a "HubDeck action". Not solved; the page says so. Never write `default-pages`.
 - Actions, events, threads, drawing, `actions.json`: as before (ActionHolder, ActionCore,
