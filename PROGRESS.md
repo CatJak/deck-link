@@ -23,6 +23,17 @@ Nothing of this branch has run in the real StreamController yet. `npm test` pass
   reads the action's name from the manifest. The action's name is in one place now:
   `Actions[0].Name` of the HubDeck half's manifest.json (words.mjs reads it). No OpenDeck
   behaviour changed.
+- Step 2 done (not yet looked at in a real HubDeck): the HubDeck settings page for both apps
+  (`pi/pi.js`, `pi/index.html`, `pi/pi.css`): an "App" row with "OpenDeck" and
+  "StreamController", each saying how its link stands ("linked", "not found", "Deck Link not
+  installed", "not running", "not linked", "· this control"); the page asks both apps for their
+  state, chooses the app by itself (the control's pick; else the only one linked; else the only
+  one installed) until the owner clicks one; tabs, lists, notes and the deck list name the chosen
+  app; a group without a place has no " · "; StreamController copies say "A copy of Row 1 · key 2
+  of the page Main."; a StreamController action's settings are fields (a list for `values`, a
+  tick box for booleans, numbers, JSON for objects, text) with "Save in StreamController"
+  (`configure`). The daemon-only limit is said in the StreamController deck note and in "What
+  Deck Link checks". `npm test` still passes (23, 27, 39).
 
 ### Written, not yet run anywhere
 
@@ -110,15 +121,6 @@ OpenDeck half: `lib/deck.mjs` `#used` skips controls whose params say `app: "str
 
 ### Not started
 
-- The HubDeck settings page (`pi/pi.js`, `pi/index.html`, `pi/pi.css`): the app switch
-  ("OpenDeck" / "StreamController", each with how its link stands), sending `app` with every
-  message and asking `state` of both apps, choosing the app by itself (the control's `app`; else
-  the only one linked; else the only one installed), app names in all texts, a group header
-  without " · " when `place` is empty, `origin()` for StreamController ("A copy of Row 1 · key 2
-  of the page Main."), and a form for StreamController actions' settings from the inspector's
-  `fields` (select for `values`, checkbox for booleans, number, text/JSON) with a Save button that
-  sends `configure`. Until this is done the page still behaves as 0.3 (it talks to OpenDeck only,
-  because a message without `app` goes to the control's app, OpenDeck by default).
 - Tests: Python unit tests (host python3 is 3.13) for hubdeck_lists, hubdeck_keys (fake HubDeck
   over http.server), link.py against `lib/link.mjs`, deck_side.py with a stand-in deck; Node e2e
   for the StreamController path of the HubDeck half (a stand-in StreamController plugin, or
@@ -305,7 +307,7 @@ and Flathub could not be reached, so StreamController ran from source in an Ubun
 ## 6. Next steps, in order
 
 1. (done) Fix the tests for 0.4.0 and the rename; make `npm test` green again.
-2. Write the HubDeck settings page changes (section 1, "Not started").
+2. (done) Write the HubDeck settings page changes.
 3. Python unit tests and a Node e2e test of the StreamController path with stand-ins; add them to
    `npm test` if they are quick.
 4. Rebuild the StreamController run (section 5); install the plugin; fix what breaks at import
