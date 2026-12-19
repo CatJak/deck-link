@@ -1,11 +1,15 @@
 # Handoff
 
-State on 2026-12-19: Deck Link 0.4.0, on `main`. The branch `wip/streamcontroller` on GitHub is
-left over (one commit behind `main`); the owner deletes it.
+State on 2026-12-19: Deck Link 0.4.1, on `main`.
 
 - **0.3.0 passed the owner's test** on their real MasterHUB and Stream Deck on 2026-12-19. In the
   owner's words: "it passed the test it works great".
-- **New in 0.4.0: StreamController, in both directions.** A StreamController key or dial runs a
+- **New in 0.4.1** (see [0.4.1](#041-the-settings-in-streamcontroller-every-kind-of-setting-the-run-switch-the-folders)):
+  the settings of **HubDeck action** in StreamController were reworked after the owner's review
+  ("not flexible at all when it comes to setting values of the hubdeck keys and commands");
+  every kind of setting a HubDeck action has gets a field of its own in both apps; all three
+  plugins say so when HubDeck's `run` switch is off; the repository has one folder per app.
+- **Since 0.4.0: StreamController, in both directions.** A StreamController key or dial runs a
   HubDeck control or any HubDeck action (a third plugin, `io_github_catjak_decklink`, in Python);
   a HubDeck control runs a StreamController action (the HubDeck plugin's action, renamed
   **OpenDeck or StreamController action**, same id, chooses the app). Built and checked against
@@ -13,8 +17,10 @@ left over (one commit behind `main`); the owner deletes it.
 - **The owner's StreamController** is the Flatpak `com.core447.StreamController`, version
   1.5.0-beta.16, which is exactly the plugin's `minimum-app-version` (StreamController accepts it:
   seen in the run).
-- **Next:** the owner tries `docs/TESTING.md` steps 1 to 17 (StreamController, the version and the
-  Flatpak's sandbox first), and steps 18, 20, 31, 32 and 38 to see that OpenDeck still works.
+- **Next:** the owner switches HubDeck's `run` on (step 1), then tries `docs/TESTING.md` steps 1
+  to 17 (StreamController, the version and the Flatpak's sandbox first; steps 5, 6 and 9 have
+  what is new), and steps 18, 20, 22, 26, 31, 32 and 38 to see that OpenDeck still works. The
+  copy commands changed with the folders (step 2).
 - **The owner's Stream Decks are an XL and an MK.2: keys only.** Nothing that starts from a
   dial of a Stream Deck (the steps marked "Stream Deck + only") can be tried on their hardware.
   Those paths ran only against a stand-in deck in OpenDeck and a fake Stream Deck + in
@@ -23,9 +29,9 @@ left over (one commit behind `main`); the owner deletes it.
 
 ## HubDeck's side
 
-HubDeck's `run` is on `feature/run-action` of `github.com/CatJak/hubdeck` at 4b624b9: the main
-project's 0.2.8 (`github.com/Przemotar/hubdeck`, merged in), `run`, and `run` opening the system
-monitor off the deck. It is the branch meant for the pull request to the main project, and the
+HubDeck's `run` is on `feature/run-action` of `github.com/CatJak/hubdeck` at fafc702: the main
+project's 0.2.8 (`github.com/Przemotar/hubdeck`, merged in), `run`, `run` opening the system
+monitor off the deck, and the switch for `run` (below). It is the branch meant for the pull request to the main project, and the
 one to build and test now. No pull request is opened until everything is done (the owner,
 2026-12-17). The fork's `main` is the main project's `main` (28acdaf).
 `personal/multi-hub-linux` is still on 0.2.5 and will be given up once multi-hub is in the main
@@ -37,14 +43,12 @@ and 6 to 8. Step 5 (the second hub) and step 9 (the log) are not for this branch
 `{"action": "core.monitor", "params": {"press": "next"}}` should answer `400` with
 "core.monitor shows its values on its own control".
 
-### A switch for `run`, off by default (2026-12-19, not pushed when this was written)
+### A switch for `run`, off by default (2026-12-19)
 
 The owner asked for `run` to be optional, so it is easier for the main project to take, and chose
 off by default. Built as one commit on top of `feature/run-action` (fafc702, "api: `run` is off
-until the user switches it on in Settings > Plugins"). When this was written it was only in the
-working clone, not on GitHub: the owner had not yet said whether it goes onto
-`feature/run-action` before their test or after. If `git log origin/feature/run-action` does not
-show it, it has to be built again from this description.
+until the user switches it on in Settings > Plugins"); the owner then asked for it to be pushed.
+Deck Link 0.4.1 was built and checked against a build of that commit.
 
 - Setting `apiRun` in HubDeck's `settings.json` (left out while off). Switch: Settings > Plugins,
   under Advanced, "Let other programs run your controls and actions". Takes effect at once.
@@ -56,14 +60,14 @@ show it, it has to be built again from this description.
   twice (by the one who built it, who also ran clippy, and again in review). In a test copy
   under Xvfb the switch was clicked in the real window: off refuses, on runs at once, kept over
   a restart (seen by the builder; the screenshot of the switch was looked at in review).
-- **What it means for Deck Link, not done:** with `run` off, Deck Link 0.4.0's settings pages
-  say nothing; each press fails with HubDeck's message in the log and an alert on the key.
-  To say "switch it on in HubDeck's Settings > Plugins" on the page: `lib/hubdeck.mjs` (`run()`,
-  `hasRun()`: 403 is "off"), `lib/action.mjs` and `pi/pi.js` (`showStatus`), and in the
-  StreamController plugin `decklink/hubdeck.py`, `hubdeck_keys.py`, `hubdeck_action.py`; the
-  stand-in `test/fake-hubdeck.mjs` needs a 403 mode. `check:hubdeck` and `check:hubdeck-deck`
-  need `"apiRun": true` in the test copy's `settings.json` before it starts (there is no API
-  call to switch it on, on purpose).
+- **What it means for Deck Link, done in 0.4.1:** with `run` off, the settings of a **HubDeck
+  action** in OpenDeck and in StreamController say so in a box at the top, with the switch's name
+  and place; a press alerts and logs one line until presses go through again; the HubDeck
+  plugin's page has a note too. Nothing has to be restarted or refreshed after switching on. See
+  [0.4.1](#041-the-settings-in-streamcontroller-every-kind-of-setting-the-run-switch-the-folders).
+  `check:hubdeck` and `check:hubdeck-deck` need `"apiRun": true` in the test copy's
+  `settings.json` before it starts (there is no API call to switch it on, on purpose); they look
+  first and stop with that instruction.
 - **The proposal to the main project** was drafted in conversation (what the switch opens for
   the user: shortcuts and scripts, automation, other decks, holds and turns; Deck Link as one
   example) and put aside by the owner until after their test. It is not in a file.
@@ -84,11 +88,153 @@ Two things 0.2.7 changed that `run` now documents (HubDeck `docs/PLUGINS.md`, "R
 action"): what a Stream Deck plugin sets for a run on no control (a title, a picture, a dial's
 feedback) is not drawn, and a two-state action there stays in its first state.
 
+## 0.4.1: the settings in StreamController, every kind of setting, the `run` switch, the folders
+
+### What the owner said, and what was found
+
+The owner, on 2026-12-19, of the StreamController plugin: "There's a huge discrepancy in the
+quality of the stream controller plugin compared to the others, it is not flexible at all when it
+comes to setting values of the hubdeck keys and commands this is incomplete as far as I'm
+concerned". And of the folders: "the plugin folder names ... are not clear or human readable for
+a regular user". Found in 0.4.0:
+
+1. The list was a scrolled box fixed at 320 px, and the picked action's settings were below it,
+   outside what the window shows without scrolling: they looked as if they were missing.
+2. A setting's help was only a tooltip, a text of several lines had one line, and a kind without
+   a field of its own was JSON in a one-line entry.
+3. In both plugins only 8 of HubDeck's 18 kinds of settings had a real field.
+4. **Pick an action** was drawn across Deck Link's icon on the key and could not be read.
+5. The settings did not learn of anything by themselves: a status showed only on opening or
+   **Refresh**.
+6. A pick under **Already set in HubDeck** has nothing to set, in either plugin. That is as
+   meant (the key does what the control does in HubDeck). HubDeck's lists do carry each control's
+   action and its settings, and its API can change a control (`POST
+   /api/profiles/<id>/controls`), so showing or changing them from the key's settings would be
+   possible; Deck Link does not, because it would change the owner's HubDeck profile from another
+   app's window. A question for the owner, below.
+
+### Built
+
+- **One description of each setting's field for both plugins**: `lib/hubdeck-fields.mjs`
+  (`fieldOf`) and the same in Python, `decklink/hubdeck_fields.py`; a test holds the two
+  together on HubDeck's real catalog. Each of HubDeck's kinds (`ParamKind` in its `actions.rs`)
+  has its field; the README's "The settings of a HubDeck action" has the table. Lists come from
+  HubDeck where its API has them (`/api/catalog`, `/api/profiles`, `/api/apps`, `/api/games`,
+  `/api/spotify/playlists`); a chosen picture goes to HubDeck with `POST /api/images`.
+- **What HubDeck's API does not offer, so it is typed** (with a line under the field that says
+  so, and **Pick…** offering the names the owner's own profiles already use): audio devices,
+  MIDI outputs, the names a connected service knows (OBS, Streamlabs, Home Assistant, Twitch), a
+  city search for a place, and saving a token (a `secret` holds the name HubDeck gave the token;
+  only HubDeck's window can put one into the system's password store). No macro recorder for
+  steps and no thumbnails of HubDeck's pictures either. These are Tauri commands of HubDeck's
+  window only. OpenDeck's page cannot ask for a file's path (a web page gets a file's content,
+  not its path), so **Open**'s target is typed or picked there; StreamController has **Browse…**.
+- **A token is never shown back or logged**: a password field, **Set (not shown)** once set, the
+  value in no page after it is opened again and in no log line (`paramsForLog` names the settings
+  that are set, never their values). Tests check both plugins.
+- **StreamController's settings** (`decklink/hubdeck_action.py`, `hubdeck_form.py`,
+  `form_values.py`): a status box only when something is wrong; **Runs** with HubDeck's picture;
+  the lists open while nothing is picked, as tall as what they list up to the room the window
+  has, folded away once something is picked (**Change…**, **Hide the lists**); the picked
+  action's form right under **Runs** with help under each field; HubDeck's data folder in an
+  expander. Under the Flatpak a chosen file's document-portal path is turned into the real one
+  (the file's attribute `user.document-portal.host-path`; known from the portal's description
+  and tried only in a unit test with a stand-in for the attribute, as the Flatpak did not run
+  here: step 6 of `docs/TESTING.md` settles it. If the attribute cannot be read, the form says
+  so and stores nothing).
+- **Key faces in StreamController**: Deck Link's sign above, **Not set** or the pick's short name
+  under it in a size that can be read on a 72 px key; HubDeck's picture when there is one.
+- **Settings that learn by themselves**: a press that HubDeck refuses, or that finds HubDeck
+  away, tells an open settings page (both plugins), which then asks again until it is well. So
+  `run` switched off or HubDeck quit shows within seconds of a press, and goes by itself.
+- **The `run` switch**: 403 is told apart from a HubDeck without `run` (202) in
+  `lib/hubdeck.mjs` and `decklink/hubdeck.py`; the HubDeck plugin reads `apiRun` from
+  `GET /api/state` (`lib/run-switch.mjs`) for a note on its page and one log line per change.
+  `test/fake-hubdeck.mjs` has the switch; `check:hubdeck` and `check:hubdeck-deck` stop with the
+  instruction when it is off.
+- **The OpenDeck page**: the same fields; **Its settings ↓** in the **Runs** row (OpenDeck's
+  panel is about 255 px tall, and the form is below the list); it asks OpenDeck for the key's
+  settings when it opens (OpenDeck hands a reloaded page the settings it had when it drew the
+  key).
+- **Folders**: `for-opendeck/`, `for-hubdeck/`, `for-streamcontroller/` in the repository, each
+  holding the plugin under the name its app needs. The installed names did not change, because
+  each app ties a key to its plugin through that name (OpenDeck: the folder's name is the id
+  stored in every key, `src-tauri/src/plugins/mod.rs`, `shared.rs`, `store/profiles.rs`;
+  StreamController: `plugins.<folder>.main` and the settings path, `PluginManager.py`,
+  `PluginBase.py`; HubDeck: the id is the manifest's `UUID`, but it installs and serves a plugin
+  as `<id>.sdPlugin`, `sdplugins.rs`, `plugins.rs`). An update is the same copy from the new
+  place; nothing to delete, nothing to pick again.
+- **Version 0.4.1** in the three manifests and `package.json`. The versions the halves ask of
+  each other (`NEEDS`, `SC_NEEDS`, `NEEDS_HUBDECK_HALF`) stay 0.4.0: nothing in the links
+  changed.
+- Nothing was copied from StreamController or its plugins.
+
+### Checked for 0.4.1 (2026-12-19)
+
+- `npm test`: 26 unit tests, 32 end-to-end checks, 40 deck checks, 39 Python tests, 16
+  StreamController checks (stand-ins).
+- A real HubDeck test copy (the 0.2.8 debug build of `feature/run-action` at fafc702, under
+  Xvfb, `apiRun` on): `node test/hubdeck-check.mjs` 24 passed, 0 failed, 5 skipped (one hub);
+  `node test/hubdeck-deck-check.mjs` 20 passed, 0 failed. With `run` off both stop with the
+  instruction (exit 2).
+- **StreamController 1.5.0-beta.16 from source** under Xvfb, with a fake Stream Deck XL and a
+  fake Stream Deck +, against that HubDeck: a script inside StreamController picked each of
+  HubDeck's 82 actions in the open settings of a key and of a dial, as a click on its row does,
+  and set each of the 141 settings through its field: none with a problem, the widest form 382
+  of the 427 px the window gives, no traceback. By mouse: a control picked, a program and a file
+  picked, a key combination recorded, a picture given to HubDeck, a double click on the key that
+  ran it in HubDeck. `run` off and on, HubDeck quit and started: said within seconds of a press,
+  one log line each, recovered without **Refresh**.
+- **OpenDeck 2.14.3** (built from source) with the page in its real panel: 17 actions that
+  between them have every kind of setting, picked and compared with StreamController's form
+  field for field; values stored by OpenDeck; a token not shown back; the `run` box and its
+  going. Presses for the `run` box were made with the plugin's own process against the stand-in
+  OpenDeck and the real HubDeck, not in OpenDeck's window.
+- **HubDeck's own window**: the plugin's page showed the note while `run` was off and dropped it
+  by itself; one log line each way.
+- **Not run**: StreamController's Flatpak (so: the document portal, the sandbox), any real Stream
+  Deck, a real HubDeck deck, OpenDeck from Flathub. The owner's XL and MK.2 have no dials: the
+  dial's settings ran only on the fake Stream Deck +.
+
+### Open points (0.4.1)
+
+Questions for the owner:
+
+- Should a pick under **Already set in HubDeck** show what the control is set to (read only), or
+  let it be changed from the key's settings? HubDeck's API allows both; changing would write to
+  the HubDeck profile.
+- For the main project: lists of audio devices, MIDI outputs and a connected service's names,
+  a city search and saving a token are only in HubDeck's window. A route in HubDeck's local API
+  for each (for example `GET /api/audio/devices`, `GET /api/midi/ports`,
+  `GET /api/named?what=...`, `GET /api/places?q=...`, `POST /api/secrets`; none of these exists)
+  would let these fields be lists here too. Wanted?
+
+Seen and left:
+
+- In OpenDeck, a key whose pick has no picture (HubDeck away) gets its title drawn by OpenDeck
+  across Deck Link's icon; OpenDeck places titles itself. StreamController's face was changed,
+  OpenDeck's not.
+- HubDeck's faces for its own controls (**Pick an action**, **No OpenDeck**) are as they were.
+- Some of HubDeck's help texts speak of its own window ("Search for a city", "Drag the picture
+  in a preview"); they are shown as HubDeck gives them.
+- **Hotkey**'s fields for a turn show on a key too, as HubDeck's catalog lists them.
+- Deck Link's own HubDeck action is listed under **Any HubDeck action** (the loop guard stops it
+  from running in circles).
+- A fader's control is offered to a key when its action takes a press.
+- `run` switched off while a settings page is open is noticed at the next press, on opening or
+  **Refresh**, not by polling. The HubDeck plugin's page does poll (every 4 s while off).
+- OpenDeck's status says "a press of this key" on a dial too.
+- Two StreamController decks that show the same page do not redraw each other's key until the
+  page is loaded again (StreamController's own behaviour).
+- OpenDeck asks `openactionapi.github.io` for something when it starts, also with its update
+  check off (its own behaviour; nothing of Deck Link).
+
 ## 0.4.0: StreamController in both directions
 
 ### Built
 
-- **The StreamController plugin**, `io_github_catjak_decklink/` (the folder name is its id;
+- **The StreamController plugin**, `io_github_catjak_decklink/` (since 0.4.1 in
+  `for-streamcontroller/`; the folder name is its id;
   StreamController imports a plugin as `plugins.<folder>.main`). Python, using only what
   StreamController brings (the standard library, `gi`, Pillow, loguru, StreamController's own
   modules; all in its Flatpak's manifest and `pypi-requirements.yaml`). No pip installs.
@@ -523,12 +669,14 @@ settings, and through StreamController only the page of Deck Link's own deck.
 
 ## Next steps
 
-**0.4.0 on the owner's computer.** `docs/TESTING.md`: steps 1 to 17 (StreamController; step 4
-settles what was only read in the Flatpak's source), then steps 18, 20, 31, 32 and 38 (OpenDeck
-still works). Copy all three plugin folders again (step 2).
+**0.4.1 on the owner's computer.** Switch HubDeck's `run` on first (`docs/TESTING.md`, step 1).
+Then steps 1 to 17 (StreamController; step 4 settles what was only read in the Flatpak's source;
+steps 5, 6 and 9 have the new settings, the fields and the `run` switch), then steps 18, 20, 22,
+26, 31, 32 and 38 (OpenDeck still works). Copy all three plugin folders again, from their new
+places (step 2).
 
-**After that**: the answers to the questions under "Open points (0.4.0)"; then, once everything is
-done, the pull request of HubDeck's `feature/run-action` and Deck Link's `main`.
+**After that**: the answers to the questions under "Open points (0.4.1)" and "Open points
+(0.4.0)"; then, once everything is done, the pull request of HubDeck's `feature/run-action` and Deck Link's `main`.
 
 ## Open points
 

@@ -1,18 +1,33 @@
 # Trying Deck Link with real decks
 
-Deck Link 0.4.0. Version 0.3.0 passed the owner's test with a real Stream Deck in OpenDeck and a
-real HubDeck (MasterHUB) on 2026-12-19. New in 0.4.0 is StreamController, in both directions; it
-has run only from source, with a stand-in deck, against a HubDeck test copy (see the README's
-"Tested on"). StreamController's Flatpak has not run at all.
+Deck Link 0.4.1. Version 0.3.0 passed the owner's test with a real Stream Deck in OpenDeck and a
+real HubDeck (MasterHUB) on 2026-12-19. Since 0.4.0 there is StreamController, in both
+directions; it has run only from source, with stand-in decks, against a HubDeck test copy (see
+the README's "Tested on"). StreamController's Flatpak has not run at all. New in 0.4.1: the
+settings of a **HubDeck action** in StreamController are laid out anew, every kind of setting of
+a HubDeck action has a field of its own in both apps, and all three plugins say so when
+HubDeck's `run` switch is off.
 
 - Steps 1 to 17 try StreamController: a StreamController key running HubDeck (steps 5 to 9),
   HubDeck's controls running StreamController's actions (steps 10 to 16), and both apps with
   HubDeck at once (step 17).
-- Steps 18 to 39 are the OpenDeck steps that 0.3.0 passed. After updating, steps 18, 20, 31, 32
-  and 38 are enough to see that OpenDeck still works; the rest only if something looks wrong.
+- Steps 18 to 39 are the OpenDeck steps that 0.3.0 passed. After updating, steps 18, 20, 22, 26,
+  31, 32 and 38 are enough to see that OpenDeck still works and has what is new; the rest only if
+  something looks wrong.
 - Step 40 says what to send back.
 
 Each step says what should happen; note anything that doesn't.
+
+**Before the first press, HubDeck's `run` switch must be on** (step 1). A fresh HubDeck has it
+off, and then no key of OpenDeck or StreamController runs anything in HubDeck.
+
+Steps 8 and 13 need a Stream Deck + (a deck with dials). With a Stream Deck XL or MK.2, skip step
+8 and do step 13 with HubDeck's dial or a knob as its item 3 says.
+
+Coming from 0.4.0: the plugins are in new folders of the repository (`for-opendeck`,
+`for-hubdeck`, `for-streamcontroller`), so step 2's copy commands changed. The folders they copy
+are named as before and go over the installed ones; nothing has to be deleted and no key has to
+be set again.
 
 The commands are for StreamController's Flatpak (`com.core447.StreamController`). Run from
 source, StreamController keeps its data in the same folder,
@@ -36,7 +51,7 @@ git -C ~/StreamController describe --tags
 (with the folder of your copy of StreamController). If it is older, StreamController turns Deck
 Link's plugin off at step 3: its log says `Plugin io_github_catjak_decklink is not compatible with
 this version of StreamController. Please update StreamController! ... Disabling plugin.`, and under
-it `Deck Link: StreamController ... turned Deck Link 0.4.0 off: Deck Link needs StreamController
+it `Deck Link: StreamController ... turned Deck Link 0.4.1 off: Deck Link needs StreamController
 1.5.0-beta.16 or later.`; a notification says a plugin has been disabled; keys with a **HubDeck
 action** show **Install missing plugin** in StreamController's window (don't press the bin beside
 it: it deletes the action); HubDeck's page says **StreamController: too old for Deck Link**. Then
@@ -52,7 +67,16 @@ HubDeck must be running and be a build with `run`. This asks it to run nothing:
 curl -s -X POST -H "Authorization: Bearer $(cat ~/.local/share/dev.hubdeck.app/api-token)" -d '{}' "http://127.0.0.1:$(cat ~/.local/share/dev.hubdeck.app/api-http-port)/api/run"
 ```
 
-It should answer `{"error":"give a control (a binding stored in a profile) or an action"}`.
+It should answer `{"error":"give a control (a binding stored in a profile) or an action"}`. That
+means HubDeck has `run` and its switch is on.
+
+If it answers that `run` is switched off (the answer names the switch), switch it on: in HubDeck,
+open **Settings > Plugins**, and under **Advanced** switch on **"Let other programs run your
+controls and actions"**. Nothing has to be restarted. Run the command again: it should now answer
+as above. Step 9 switches it off once on purpose, to see what the plugins say.
+
+If it answers `{"ok":true}`, this HubDeck has no `run`: install a build of `feature/run-action`
+(HubDeck 0.2.8) first.
 
 Node must be 22 or later, for Deck Link's HubDeck plugin:
 
@@ -79,20 +103,25 @@ mkdir -p ~/.var/app/com.core447.StreamController/data/plugins
 ```
 
 ```bash
-cp -r ~/deck-link/io_github_catjak_decklink ~/.var/app/com.core447.StreamController/data/plugins/
+cp -r ~/deck-link/for-streamcontroller/io_github_catjak_decklink ~/.var/app/com.core447.StreamController/data/plugins/
 ```
 
-Copy the HubDeck plugin again (0.4.0 is needed for StreamController):
+Copy the HubDeck plugin again (0.4.0 or later is needed for StreamController; 0.4.1 has the note
+about the `run` switch):
 
 ```bash
-cp -r ~/deck-link/io.github.catjak.decklink.for-hubdeck.sdPlugin ~/.local/share/dev.hubdeck.app/plugins/
+mkdir -p ~/.local/share/dev.hubdeck.app/plugins
 ```
 
-If you use OpenDeck too, copy its plugin again (the HubDeck plugin 0.4.0 links only with the
-OpenDeck plugin 0.4.0):
+```bash
+cp -r ~/deck-link/for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin ~/.local/share/dev.hubdeck.app/plugins/
+```
+
+If you use OpenDeck too, copy its plugin again (the HubDeck plugin links only with an OpenDeck
+plugin 0.4.0 or later; keep the three at one version):
 
 ```bash
-cp -r ~/deck-link/io.github.catjak.decklink.sdPlugin ~/.config/opendeck/plugins/
+cp -r ~/deck-link/for-opendeck/io.github.catjak.decklink.sdPlugin ~/.config/opendeck/plugins/
 ```
 
 Turn on the debug lines for this test (an empty file named `debug.txt` in each plugin's folder):
@@ -124,7 +153,7 @@ grep "Deck Link" ~/.var/app/com.core447.StreamController/data/logs/logs.log | ta
 
 It should show, from this start:
 
-- `Deck Link: Deck Link 0.4.0 loaded (StreamController 1.5.0-beta.16).`
+- `Deck Link: Deck Link 0.4.1 loaded (StreamController 1.5.0-beta.16).`
 - `Deck Link: HubDeck's Deck Link plugin found in ~/.local/share/dev.hubdeck.app/plugins/...`
 - `Deck Link: added the deck "HubDeck (Deck Link)" to StreamController (4 x 8 keys, 4 dials); ...`
 - `Deck Link: linked to HubDeck's Deck Link plugin (port ...).`
@@ -200,23 +229,58 @@ python3 -c "import json,os,time; d=json.load(open(os.path.expanduser('~/.var/app
 
 1. In StreamController's window, choose your Stream Deck at the top, click a key, **Add Action**,
    and pick **HubDeck action** under **Deck Link**.
-2. Its settings show below it. The top should not show a red message.
-3. On **Already set in HubDeck**, pick a key of the profile HubDeck shows that goes to a page
+2. The key on the Stream Deck shows Deck Link's sign with **Not set** under it. Note whether both
+   can be read on the real key.
+3. Its settings show below it. The top should not show a red message. Under it **Runs** says
+   **Nothing yet: pick it below.**, and the lists are open right under that: **Find**,
+   **Refresh**, and the tabs **Already set in HubDeck** and **Any HubDeck action**.
+4. On **Already set in HubDeck**, pick a key of the profile HubDeck shows that goes to a page
    (its action is **Go to page**). The log says `... set to ...` once.
-4. The key on the Stream Deck should now show the same picture as that key in HubDeck.
-5. Press it. HubDeck's deck should turn to that page. The log shows two `run` lines, `down` and
+5. The lists fold away. **Runs** names the control, where it is, and shows HubDeck's picture of
+   it. There is nothing to set for it here: the key does what the control does in HubDeck.
+   **Change…** in that row opens the lists again, at the control that is picked; **Hide the
+   lists** folds them away.
+6. The key on the Stream Deck should now show the same picture as that key in HubDeck.
+7. Press it. HubDeck's deck should turn to that page. The log shows two `run` lines, `down` and
    `up`.
 
-Note how the picture looks on the real key.
+Note how the picture looks on the real key, and whether anything of the settings is cut off or
+hard to find at the size your StreamController window has.
 
-## 6. Any HubDeck action, Find and Refresh
+## 6. Any HubDeck action, its settings, Find and Refresh
 
 1. Put **HubDeck action** on another key and click it.
 2. On **Any HubDeck action**, type `multimedia` in **Find** and pick **Multimedia**.
-3. Its settings show right below the list: leave **Command** on **Play / pause**.
+3. The lists fold away and **Multimedia: its settings** stands right under **Runs**, with
+   HubDeck's help under each field. Leave **Command** on **Play / pause**.
 4. Start some music, then press the key. The music should pause; press again to play.
-5. Change the label of a HubDeck control in HubDeck, then press **Refresh** in the settings: the
-   list shows the new label.
+5. Press **Change…**, change the label of a HubDeck control in HubDeck, then press **Refresh**:
+   the list shows the new label.
+
+Then the fields, each on a key of its own or one after the other on this one (**Change…**, pick,
+look). What is set is stored at once; click another key and this one again to see that it was
+kept. Note any field that is cut off, hard to use or says something that is not so:
+
+6. **Open** (group **System**): **Pick…** beside **What to open** lists the programs installed
+   on this computer; pick one. **Browse…** opens the system's file chooser; choose a file. The
+   field should then hold the file's real path (under your home folder), not one under
+   `/run/user/.../doc/`. Press the key: the file opens.
+7. **Hotkey**: press **Record** and then a key combination, for example Ctrl+Shift+M; the field
+   should say `Ctrl+Shift+M`. **Special key…** offers HubDeck's special keys.
+8. **Volume**: **Step** is a number field with arrows that keeps to HubDeck's range.
+9. **Audio device** (or an OBS action, if you use OBS with HubDeck): the device's name is typed,
+   and the line under the field says that HubDeck gives other programs no list of them. If one
+   of your HubDeck controls already uses such a name, **Pick…** offers it.
+10. **Multi action**: **Add a step**, pick an action for it, set that action's own settings, a
+    wait and a condition; add a second step and move it up. Press the key: the steps run in
+    order.
+11. **Dial pet** (it has a picture): **Choose a picture…** and pick a picture file. The field
+    then holds the name HubDeck gave the picture, and three numbers for its fit appear.
+12. **Live value** with **From** on **A web address**: **Token** is a password field, and what
+    you type shows as dots. Type a word you will recognise, click another key and this one
+    again: the field is empty and says **Set (not shown)**. That word should be in no log (step
+    40 has the commands that collect them; `grep` them for it). **Clear** takes it away again.
+    With **From** on **The weather**, **Place** is typed as `Name|latitude|longitude`.
 
 ## 7. Push to talk
 
@@ -231,15 +295,33 @@ Note how the picture looks on the real key.
 3. Turn the dial: the computer's volume should change. Push it: it should do what a push of
    that dial does in HubDeck. The dial's part of the screen shows HubDeck's picture.
 
-## 9. HubDeck stopped and started again
+## 9. HubDeck's `run` switched off, and HubDeck stopped and started again
 
-1. Quit HubDeck.
-2. Press the key of step 5. It should show a warning sign for a moment; the log says once that
-   HubDeck is not running, not at every press. The keys show their names on Deck Link's icon,
-   never `Key 1` or the like.
-3. Click the key: its settings say `HubDeck is not running. Start it, then press Refresh.`
-4. Start HubDeck. Within a few seconds the log says `HubDeck answers again` (at the next press,
-   or by itself), and `linked to HubDeck's Deck Link plugin`. Press the key: it works.
+1. With the settings of the key of step 5 open in StreamController's window: in HubDeck, open
+   **Settings > Plugins** and, under **Advanced**, switch **"Let other programs run your controls
+   and actions"** off.
+2. Press the key of step 5 three times. It should show a warning sign each time and HubDeck
+   should not turn its page. The log has one line about it, not three: `HubDeck takes no
+   presses: HubDeck's switch "Let other programs run your controls and actions" is off. ...`
+3. Within a few seconds the top of the key's settings says, in a box, that HubDeck does not let
+   other programs run anything yet, and names the switch and **Settings > Plugins, under
+   Advanced**. The lists and what the key runs are still there.
+4. In HubDeck, click a control set to **OpenDeck or StreamController action**, if you have one
+   already (else come back to this after step 10): its settings page has a note about the switch
+   above its lists, and HubDeck's log has one line that the switch is off (the command of step
+   3).
+5. Switch it on again. Within a few seconds, without a press or **Refresh**, the box in
+   StreamController and the note in HubDeck are gone. Press the key: it works, and the log says
+   ``HubDeck's `run` is switched on: presses go through again.`` once.
+6. Quit HubDeck.
+7. Press the key of step 5. It should show a warning sign for a moment; the log says once that
+   HubDeck is not running, not at every press. The keys show Deck Link's sign with their names
+   under it, never `Key 1` or the like. Note whether the names can be read on the real keys.
+8. Click the key: its settings say `HubDeck is not running. Start it, then press Refresh.`
+   **Runs** still names what was picked.
+9. Start HubDeck. Within a few seconds the log says `HubDeck answers again` (at the next press,
+   or by itself), and `linked to HubDeck's Deck Link plugin`. The keys show HubDeck's pictures
+   again and the settings their lists, without **Refresh**. Press the key: it works.
 
 ## 10. HubDeck's settings page with StreamController
 
@@ -359,8 +441,9 @@ Only if you use both.
 
 ## 18. OpenDeck: check what is needed
 
-From here on, the steps are OpenDeck's. 0.3.0 passed them; after the update to 0.4.0, steps 18, 20,
-31, 32 and 38 are enough to see that OpenDeck still works with HubDeck. The paths are for OpenDeck
+From here on, the steps are OpenDeck's. 0.3.0 passed them; after the update to 0.4.1, steps 18, 20,
+22, 26, 31, 32 and 38 are enough to see that OpenDeck still works with HubDeck and has what is
+new. The paths are for OpenDeck
 installed natively. With OpenDeck from Flathub, use
 `~/.var/app/me.amankhanna.opendeck/config/opendeck/` for `~/.config/opendeck/` and
 `~/.var/app/me.amankhanna.opendeck/data/opendeck/` for `~/.local/share/opendeck/`.
@@ -378,8 +461,10 @@ curl -s -X POST -H "Authorization: Bearer $(cat ~/.local/share/dev.hubdeck.app/a
 ```
 
 It should answer `{"error":"give a control (a binding stored in a profile) or an action"}`. If it
-answers `{"ok":true}`, this HubDeck has no `run`: install a build of `feature/run-action` (HubDeck
-0.2.8) first.
+answers that `run` is switched off, switch it on as in step 1 (HubDeck's **Settings > Plugins**,
+under **Advanced**, **"Let other programs run your controls and actions"**). If it answers
+`{"ok":true}`, this HubDeck has no `run`: install a build of `feature/run-action` (HubDeck 0.2.8)
+first.
 
 Note OpenDeck's version: **Settings** in OpenDeck shows it.
 
@@ -394,7 +479,7 @@ git clone https://github.com/CatJak/deck-link ~/deck-link
 Copy the plugin into OpenDeck's plugins folder:
 
 ```bash
-cp -r ~/deck-link/io.github.catjak.decklink.sdPlugin ~/.config/opendeck/plugins/
+cp -r ~/deck-link/for-opendeck/io.github.catjak.decklink.sdPlugin ~/.config/opendeck/plugins/
 ```
 
 Turn on the plugin's debug lines for this test (an empty file named `debug.txt` in its folder):
@@ -412,7 +497,7 @@ again.
 head -n 5 ~/.local/share/opendeck/logs/plugins/io.github.catjak.decklink.sdPlugin.log
 ```
 
-The first line should be `Deck Link 0.4.0 starting (Node v22...`. In OpenDeck, the list on the
+The first line should be `Deck Link 0.4.1 starting (Node v22...`. In OpenDeck, the list on the
 right should have a group **Deck Link** with **HubDeck action**. While HubDeck's Deck Link plugin
 is not installed (step 2 and step 31 install it), the log also says so once (or that HubDeck
 still has Deck Link 0.2's plugin): that is expected.
@@ -439,8 +524,14 @@ Note how the picture looks on the real key: HubDeck draws it at 72 x 72 and Open
 
 1. Put **HubDeck action** on another key and click it.
 2. On **Any HubDeck action**, type `multimedia` in **Find** and pick **Multimedia**.
-3. Under **Multimedia: its settings**, leave **Command** on **Play / pause**.
+3. Under **Multimedia: its settings**, leave **Command** on **Play / pause**. The settings are
+   below the list; **Its settings ↓** in the **Runs** row at the top goes there.
 4. Start some music, then press the key. The music should pause; press again to play.
+5. The fields are the same as in StreamController (step 6, items 6 to 12), with one difference:
+   **Open** has no **Browse…** here, because OpenDeck's page cannot ask the system for a file's
+   path; a path is typed or a program picked with **Pick…**. If you tried them in
+   StreamController, try two or three here (**Hotkey** with **Record**, **Multi action**, **Dial
+   pet** with **Choose a picture…**) and note any that differ.
 
 ## 23. Push to talk
 
@@ -462,14 +553,24 @@ Note how the picture looks on the real key: HubDeck draws it at 72 x 72 and Open
 2. Press it. The key should show OpenDeck's alert for a moment, and the log a line ending in
    HubDeck's reason (`core.timer shows on its own control: ...`).
 
-## 26. HubDeck stopped and started again
+## 26. HubDeck's `run` switched off, and HubDeck stopped and started again
 
-1. Quit HubDeck.
-2. Press a Deck Link key. It should show the alert; the log says `HubDeck is not running` once,
+1. With a Deck Link key's settings open in OpenDeck: in HubDeck, open **Settings > Plugins** and,
+   under **Advanced**, switch **"Let other programs run your controls and actions"** off.
+2. Press the key three times. It should show OpenDeck's alert each time and nothing should run in
+   HubDeck. The log has one line about it, not three: `HubDeck takes no presses: HubDeck's switch
+   "Let other programs run your controls and actions" is off. ...`
+3. The top of the key's settings says, in a box, that HubDeck does not let other programs run
+   anything yet, and names the switch and where it is. The lists are still there.
+4. Switch it on again. Within a few seconds, without a press or **Refresh**, the box is gone.
+   Press the key: it works, and the log says ``HubDeck's `run` is switched on: presses go through
+   again.`` once.
+5. Quit HubDeck.
+6. Press a Deck Link key. It should show the alert; the log says `HubDeck is not running` once,
    not at every press.
-3. Click the key: its settings say "HubDeck is not running".
-4. Start HubDeck.
-5. Press the key: it should work, with no alert, and the log says `HubDeck answers again`.
+7. Click the key: its settings say "HubDeck is not running".
+8. Start HubDeck.
+9. Press the key: it should work, with no alert, and the log says `HubDeck answers again`.
    Press **Refresh** in its settings: the lists come back.
 
 ## 27. OpenDeck before HubDeck (as at login)
@@ -500,7 +601,7 @@ label.
 ## 31. OpenDeck: install the HubDeck plugin
 
 From here on, HubDeck's controls run OpenDeck's actions. OpenDeck's Deck Link plugin must be the
-one of this version (step 19 copied it; its log's first line says `Deck Link 0.4.0 starting`).
+one of this version (step 19 copied it; its log's first line says `Deck Link 0.4.1 starting`).
 
 If Deck Link 0.2's HubDeck plugin is installed, delete it first. This version does not use it:
 
@@ -515,7 +616,7 @@ mkdir -p ~/.local/share/dev.hubdeck.app/plugins
 ```
 
 ```bash
-cp -r ~/deck-link/io.github.catjak.decklink.for-hubdeck.sdPlugin ~/.local/share/dev.hubdeck.app/plugins/
+cp -r ~/deck-link/for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin ~/.local/share/dev.hubdeck.app/plugins/
 ```
 
 ```bash
@@ -528,13 +629,13 @@ Quit HubDeck and start it again. Then:
 grep "io.github.catjak.decklink" ~/.local/share/dev.hubdeck.app/logs/hubdeck.log | tail -n 8
 ```
 
-It should show `Stream Deck plugin io.github.catjak.decklink.for-hubdeck 0.4.0 started`,
+It should show `Stream Deck plugin io.github.catjak.decklink.for-hubdeck 0.4.1 started`,
 `plugin io.github.catjak.decklink.for-hubdeck connected`, then
-`plugin io.github.catjak.decklink.for-hubdeck: Deck Link 0.4.0 started (Node v22...)`, and, as
+`plugin io.github.catjak.decklink.for-hubdeck: Deck Link 0.4.1 started (Node v22...)`, and, as
 OpenDeck is running, `OpenDeck's Deck Link plugin linked.` a few seconds later. A line about
 `Deck Link 0.2's HubDeck plugin is still installed` means the old folder is still there.
 
-OpenDeck needs no restart if it runs the 0.4.0 plugin already. Its Deck Link log (the terminal of
+OpenDeck needs no restart if it runs the 0.4.1 plugin already. Its Deck Link log (the terminal of
 step 20) should say, within a few seconds: `HubDeck's Deck Link plugin found in ...`,
 `added the deck "HubDeck (Deck Link)" to OpenDeck (3 x 8 keys, 4 dials, id vd-hubdeck).` and
 `linked to HubDeck's Deck Link plugin`.
