@@ -49,7 +49,7 @@ export class HubDeckError extends Error {
 
 /** The switch for `run` in HubDeck's window, as HubDeck names it (HubDeck: app/src/i18n.ts, `plugins.run`), and where it is. */
 export const RUN_SWITCH = "Let other programs run your controls and actions";
-export const RUN_SWITCH_PLACE = "Settings > Plugins";
+export const RUN_SWITCH_PLACE = "Settings > Plugins, under Advanced";
 export const RUN_OFF = `HubDeck's switch "${RUN_SWITCH}" is off. Switch it on in HubDeck's ${RUN_SWITCH_PLACE}; nothing has to be restarted.`;
 export const NO_RUN = "This HubDeck has no `run` (it took the request and did nothing): it needs a build with `run`.";
 

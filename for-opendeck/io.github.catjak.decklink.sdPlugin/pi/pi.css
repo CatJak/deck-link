@@ -114,6 +114,12 @@ button:hover {
   color: var(--warn);
 }
 
+.picked .to-form {
+  margin-left: 4px;
+  padding: 1px 7px;
+  font-size: 8.5pt;
+}
+
 .status {
   margin: 0 0 8px;
   padding: 6px 8px;
@@ -300,7 +306,7 @@ button:hover {
 }
 
 .with-pick > select.pick {
-  flex: 0 1 8.5em;
+  flex: 0 1 10.5em;
   width: auto;
   color: var(--dim);
 }

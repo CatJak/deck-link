@@ -177,6 +177,11 @@
       const found = findAction(s.action);
       box.append(`${found ? found.item.name : s.label || s.action} `, el("span", { class: "note", text: `(${found ? found.group.title : s.action})` }));
       if (page.lists && page.lists.ok && !found) box.append(el("div", { class: "gone", text: "HubDeck has no such action any more (a plugin removed?)." }));
+      if (found && (found.item.fields || []).length) {
+        // the settings stand under the lists, out of sight in a short panel: one click goes there
+        // (the page's own scroll: scrollIntoView would move the app's window around it too)
+        box.append(" ", el("button", { type: "button", class: "to-form", text: "Its settings ↓", onclick: () => window.scrollTo({ top: $("form").offsetTop - 6, behavior: "smooth" }) }));
+      }
     } else {
       box.textContent = "Nothing yet: pick it below.";
     }
@@ -252,7 +257,7 @@
       }
       const h = lists.bindings.hidden || {};
       const parts = [];
-      if (h.nothing) parts.push(`${h.nothing} control${h.nothing === 1 ? "" : "s"} that run nothing`);
+      if (h.nothing) parts.push(h.nothing === 1 ? "1 control that runs nothing" : `${h.nothing} controls that run nothing`);
       if (h.unknown) parts.push(`${h.unknown} whose action HubDeck doesn't have (a plugin not installed?)`);
       if (h.drafts) parts.push(`${h.drafts} draft profile${h.drafts === 1 ? "" : "s"}`);
       note.textContent = parts.length ? `Not listed: ${parts.join(", ")}.` : "";
@@ -458,12 +463,15 @@
   function pictureField(id, value, set) {
     const input = el("input", { id, type: "text", spellcheck: "false", autocomplete: "off", placeholder: "None" });
     input.value = value == null ? "" : String(value);
-    input.addEventListener("input", () => set(input.value, true));
     const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.png,.jpg,.jpeg,.gif,.webp,.svg", hidden: true });
     const choose = el("button", { type: "button", text: "Choose a picture…" });
     const remove = el("button", { type: "button", text: "Remove" });
     const said = el("div", { class: "hint" });
     remove.hidden = !input.value;
+    input.addEventListener("input", () => {
+      remove.hidden = !input.value;
+      set(input.value, true);
+    });
     choose.addEventListener("click", () => file.click());
     remove.addEventListener("click", () => {
       input.value = "";
@@ -758,6 +766,9 @@
       const done = page.pictures[m.payload.id];
       delete page.pictures[m.payload.id];
       if (done) done(m.payload);
+    } else if (m.event === "sendToPropertyInspector" && m.payload && m.payload.type === "away") {
+      // a press found HubDeck gone while this page was open
+      if (page.lists && page.lists.ok) askLists(false);
     } else if (m.event === "sendToPropertyInspector" && m.payload && m.payload.type === "run") {
       if (page.lists && page.lists.ok && m.payload.run && m.payload.run !== page.lists.run) {
         page.lists = { ...page.lists, run: m.payload.run, hasRun: m.payload.run !== "none" };
@@ -828,6 +839,9 @@
     socket.addEventListener("open", () => {
       socket.send(JSON.stringify({ event: registerEvent, uuid }));
       send({ event: "getGlobalSettings", context: uuid });
+      // what the app holds now: the settings handed over with the page can be older (OpenDeck
+      // keeps the ones it had when it drew the key)
+      send({ event: "getSettings", context: uuid });
       askLists(false);
     });
     socket.addEventListener("message", onMessage);
