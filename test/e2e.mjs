@@ -261,6 +261,7 @@ try {
     await od.until(() => od.alerts[action] === 3, "three alerts");
     const lines = od.pluginLog.slice(logged).filter((l) => !l.includes("debug:"));
     assert.equal(lines.filter((l) => /not running/.test(l)).length, 1, `one line, not one per press: ${lines.join(" | ")}`);
+    assert.ok(od.toPI[action].some((m) => m.type === "away"), "an open settings page of the key is told, so that it asks again and says so");
     const lists = await listsFor(binding, { type: "lists", fresh: true });
     assert.equal(lists.ok, false);
     assert.equal(lists.problem, "not-running");
@@ -349,7 +350,8 @@ try {
     assert.equal(hub.runs.length, runs, "nothing ran");
     const said = od.pluginLog.slice(logged).filter((l) => /Let other programs run your controls and actions/.test(l));
     assert.equal(said.length, 1, "one line for four presses");
-    assert.match(said[0], /is off\. Switch it on in HubDeck's Settings > Plugins/);
+    assert.match(said[0], /is off\. Switch it on in HubDeck's Settings > Plugins, under Advanced/);
+    assert.deepEqual(od.toPI[action].at(-1), { type: "run", run: "off" }, "an open settings page of the key is told without asking");
     assert.doesNotMatch(logSince(logged), /has no `run`/, "not taken for a HubDeck without `run`");
     const lists = await listsFor(binding, { type: "lists", fresh: true });
     assert.equal(lists.ok, true);

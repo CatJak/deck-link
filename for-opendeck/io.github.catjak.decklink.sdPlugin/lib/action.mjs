@@ -266,10 +266,18 @@ export class HubDeckKeys {
       this.#od.showAlert(context);
       if (e?.kind === "run-off" || e?.kind === "no-run") {
         this.#runsStand(e.kind, e.message);
+        // an open settings page of this key says so too, without being asked
+        const run = e.kind === "run-off" ? "off" : "none";
+        if (this.#lists) this.#lists = { ...this.#lists, run, hasRun: run !== "none" };
+        this.#od.sendToPropertyInspector(context, { type: "run", run });
         return false;
       }
       // HubDeck down is logged once by the HubDeck client, not at every press
-      if (!UNREACHABLE.has(e?.kind)) {
+      if (UNREACHABLE.has(e?.kind)) {
+        // an open settings page of this key asks for the lists again, and says so
+        this.#lists = null;
+        this.#od.sendToPropertyInspector(context, { type: "away" });
+      } else {
         const line = `${keyName(context)}: ${describe(pick)} (${kind}) failed: ${e?.message ?? e}`;
         this.#log(line);
         this.#od.logMessage(line);
