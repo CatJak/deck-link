@@ -1,16 +1,20 @@
 # Deck Link
 
-Deck Link connects [OpenDeck](https://github.com/nekename/OpenDeck) and
-[HubDeck](https://github.com/CatJak/hubdeck) on one computer. It is two plugins, one for each app:
+Deck Link connects [HubDeck](https://github.com/CatJak/hubdeck) with
+[OpenDeck](https://github.com/nekename/OpenDeck) and with
+[StreamController](https://github.com/StreamController/StreamController) on one computer, both
+ways. It is three plugins, one for each app:
 
 - **In OpenDeck**: put **HubDeck action** on a Stream Deck key, pick in its settings what it runs,
   and a press does what that HubDeck control or action does. The key shows HubDeck's own picture
   of it.
-- **In HubDeck**: set a control to **OpenDeck action**, pick in its settings a key that is already
-  set in OpenDeck or any action of OpenDeck's plugins, and a press runs it in OpenDeck. The
-  control shows OpenDeck's picture of it.
+- **In StreamController**: the same, with **HubDeck action** on a key or dial. See
+  [StreamController](#streamcontroller).
+- **In HubDeck**: set a control to **OpenDeck or StreamController action**, choose the app, pick in
+  its settings a key that is already set there or any action of its plugins, and a press runs it
+  in that app. The control shows that app's picture of it.
 
-What works now (version 0.3.0):
+What works now (version 0.4.0):
 
 - A key runs either a control already set in one of HubDeck's profiles (a key, a page key, a
   hold or double press, a key of hub 2) or any action from HubDeck's list, with its settings.
@@ -20,14 +24,13 @@ What works now (version 0.3.0):
 - The key shows HubDeck's picture of what it runs.
 - When HubDeck isn't running, a press shows OpenDeck's alert on the key and the key shows the
   plugin's icon with a title. When HubDeck starts again, the pictures come back by themselves.
-- The other way: a HubDeck control set to **OpenDeck action** runs a key or dial that is set in
-  one of OpenDeck's profiles (picked from a list with its name, what it does and its picture), or
-  a new action of any plugin installed in OpenDeck, set up in HubDeck's own settings panel. See
+- The other way: a HubDeck control set to **OpenDeck or StreamController action** runs a key or
+  dial that is set in one of OpenDeck's profiles (picked from a list with its name, what it does
+  and its picture), or a new action of any plugin installed in OpenDeck, set up in HubDeck's own
+  settings panel. See
   [HubDeck's controls running OpenDeck's actions](#hubdecks-controls-running-opendecks-actions).
-
-Planned, not built yet:
-
-- The same for [StreamController](https://github.com/StreamController/StreamController).
+- New in 0.4.0: all of this with StreamController too, in both directions. See
+  [StreamController](#streamcontroller).
 
 ## Contents
 
@@ -38,22 +41,26 @@ Planned, not built yet:
 - [Limits](#limits)
 - [If something doesn't work](#if-something-doesnt-work)
 - [HubDeck's controls running OpenDeck's actions](#hubdecks-controls-running-opendecks-actions)
+- [StreamController](#streamcontroller)
 - [Development](#development)
+- [Licences and credits](#licences-and-credits)
 - [License](#license)
 
 ## Install
 
-Deck Link is two folders. Each goes into its own app's plugins folder, and neither needs a build
+Deck Link is three folders. Each goes into its own app's plugins folder, and none needs a build
 step:
 
 | Folder | Goes into | Gives |
 | --- | --- | --- |
 | `io.github.catjak.decklink.sdPlugin` | OpenDeck's plugins folder | **HubDeck action** in OpenDeck |
-| `io.github.catjak.decklink.for-hubdeck.sdPlugin` | HubDeck's plugins folder | **OpenDeck action** in HubDeck |
+| `io.github.catjak.decklink.for-hubdeck.sdPlugin` | HubDeck's plugins folder | **OpenDeck or StreamController action** in HubDeck |
+| `io_github_catjak_decklink` | StreamController's plugins folder | **HubDeck action** in StreamController |
 
 This part installs the first one. The second is under
-[Install the HubDeck plugin](#install-the-hubdeck-plugin). A folder put into the wrong app says
-so in that app's log and on its key (**For OpenDeck** or **For HubDeck**).
+[Install the HubDeck plugin](#install-the-hubdeck-plugin), the third under
+[Install the StreamController plugin](#install-the-streamcontroller-plugin). A folder put into the
+wrong app says so in that app's log and on its key (**For OpenDeck** or **For HubDeck**).
 
 Get it:
 
@@ -136,10 +143,14 @@ Under Flatpak the sandbox may not see the folder the link points to. Copy there 
   with `feature/run-action` (0.2.8).
 - **HubDeck running on the same computer, as the same user.** Deck Link talks to it only on
   `127.0.0.1`, with the token HubDeck keeps in its data folder.
+- For the StreamController plugin: **StreamController 1.5.0-beta.16 or later**; see
+  [StreamController](#streamcontroller).
 
 ## Tested on
 
-**Not yet with a real Stream Deck.** [docs/TESTING.md](docs/TESTING.md) has the steps for that.
+**Version 0.3.0 passed the owner's test with a real Stream Deck and a real HubDeck (MasterHUB) on
+2026-12-19**, OpenDeck in both directions. The StreamController half (0.4.0) has not met a real
+deck yet; [docs/TESTING.md](docs/TESTING.md) has the steps.
 
 What was tried, on one Linux computer (Ubuntu 24.04, Node 22.23.5), with no screen (Xvfb):
 
@@ -161,26 +172,45 @@ What was tried, on one Linux computer (Ubuntu 24.04, Node 22.23.5), with no scre
 - HubDeck's controls running OpenDeck's actions (0.3.0): the same OpenDeck 2.14.3 and a HubDeck
   0.2.8 test copy from `feature/run-action` (commit 4b624b9, one hub of virtual modules), running
   at the same time. The HubDeck plugin was installed by copying its folder into the test copy's
-  plugins folder; HubDeck started it and listed **OpenDeck action**. A key was set to it in
-  HubDeck's own window, and its settings page was used in HubDeck's panel at both widths the
+  plugins folder; HubDeck started it and listed **OpenDeck action** (the name in 0.3.0). A key was
+  set to it in HubDeck's own window, and its settings page was used in HubDeck's panel at both widths the
   panel has (344 and 312 px; the page gets 305 and 273 px): every message at the top, both lists
   with OpenDeck's pictures, **Find**, a pick from each list, the picked action's own settings typed
   into there. HubDeck's keys, pressed through the test copy's test input, then ran a copy of a
   **Run Command** key of the stand-in deck (it wrote a file at the push and another at the
   release), a copy of a **Toggle Action** shared by two HubDeck keys (its two actions in turn), a
   key of a profile OpenDeck was not showing, and a new **Run Command** made from HubDeck; the dial
-  turned a copy of a dial, and a knob turned and pushed it. OpenDeck's pictures came to HubDeck's key screen.
-  A key that would press itself was not run. HubDeck quit and started again, OpenDeck quit and
+  turned a copy of a dial, and a knob turned and pushed it. OpenDeck's pictures came to HubDeck's
+  key screen. A key that would press itself was not run. HubDeck quit and started again, OpenDeck quit and
   started again (once with its window hidden), and HubDeck's plugin was stopped by hand: each
   time the two linked again by themselves. Each folder was also put into the wrong app once.
 
-Not tried: a real Stream Deck or Stream Deck +, a real HubDeck deck (the test copy's key screen
-was read back through its API, and its presses came from its test input), a Multi Action,
-OpenDeck from Flathub, other distributions, macOS and Windows (both plugins are written for them,
-but have never run there), OpenDeck versions other than 2.14.3.
+- StreamController (0.4.0): **StreamController 1.5.0-beta.16 from source** (the tag
+  `1.5.0-beta.16`; before it the commit 0f43996, which differs only in parts Deck Link does not
+  use), in an Ubuntu 26.04 root under Xvfb, with one stand-in **Stream Deck +** of its own (its
+  developer setting for fake decks), OSPlugin and DeckPlugin installed, against a HubDeck 0.2.8
+  test copy as above. Its data folder was `~/.var/app/com.core447.StreamController/data`, as for
+  the Flatpak. The plugin was installed by copying its folder; everything was set up through
+  StreamController's own window and HubDeck's. StreamController's keys and dial ran HubDeck
+  controls and actions (a page key, a counter, Volume turned and pushed) with HubDeck's pictures;
+  HubDeck's keys and knobs ran StreamController's **Easy Run Command** (a copy of a key, and a new
+  one set up from HubDeck's page) and a dial of Deck Link's deck; every state of both settings
+  pages was seen (not installed, too old, not running, not loaded, not found, turned off,
+  linked); each app quit and came back in both orders, and HubDeck's plugin was replaced by an
+  older and then the newer version, each time linking again by itself. OpenDeck's checks against
+  the same HubDeck passed again with StreamController linked at the same time.
 
-The plugin's own tests (`npm test`) run it against stand-ins for OpenDeck and HubDeck. They show
-that the plugin does what it is meant to do, not that it works on your system.
+Not tried: a real Stream Deck or Stream Deck + under StreamController, a real HubDeck deck with
+StreamController (the test copy's key screen was read back through its API, and its presses came
+from its test input), **StreamController's Flatpak** (Flathub could not be reached; the paths
+and rights were checked in its source, and [docs/TESTING.md](docs/TESTING.md) has the commands
+that settle them), StreamController started at login without its window, a Multi Action,
+OpenDeck from Flathub, other distributions, macOS and Windows (the Node plugins are written for
+them, but have never run there), OpenDeck versions other than 2.14.3.
+
+The plugins' own tests (`npm test`) run them against stand-ins for OpenDeck, StreamController and
+HubDeck. They show that the plugins do what they are meant to do, not that they work on your
+system.
 
 ## Using it
 
@@ -278,9 +308,9 @@ plugins: the one for OpenDeck (above) and the one for HubDeck, the folder
 `io.github.catjak.decklink.for-hubdeck.sdPlugin`. The two find each other by themselves,
 whichever app starts first, and again after either restarts.
 
-In HubDeck, a control set to **OpenDeck action** has a settings page like the one of **HubDeck
-action** in OpenDeck: a message at the top that says whether the two are linked, what the control
-runs, **Find**, **Refresh**, and two lists to pick from.
+In HubDeck, a control set to **OpenDeck or StreamController action** has a settings page like
+the one of **HubDeck action** in OpenDeck: a message at the top that says whether the two are
+linked, what the control runs, **Find**, **Refresh**, and two lists to pick from.
 
 ### Install the HubDeck plugin
 
@@ -314,22 +344,30 @@ rm -r ~/.local/share/dev.hubdeck.app/plugins/io.github.catjak.decklink.hubdeckPl
 ```
 
 Then quit and start HubDeck. HubDeck starts the plugin with `node`, so Node 22 or later must be
-where HubDeck finds it. In HubDeck, **OpenDeck action** appears in a group called **Deck Link**
-(click a control, **Change**, **Deck Link**).
+where HubDeck finds it. In HubDeck, **OpenDeck or StreamController action** appears in a group
+called **Deck Link** (click a control, **Change**, **Deck Link**).
 
-OpenDeck's Deck Link plugin must be 0.3.0 too: copy it again as under [Install](#install) and
-restart OpenDeck.
+OpenDeck's Deck Link plugin must be 0.4.0 too: copy it again as under [Install](#install) and
+restart OpenDeck. The same for StreamController's (see
+[Install the StreamController plugin](#install-the-streamcontroller-plugin)).
+
+The action was called **OpenDeck action** up to 0.3.0. It has the same id, so controls set to it
+keep working.
 
 To update, pull, copy both folders again and restart both apps.
 
 While the old 0.2 folder is still in HubDeck's plugins folder, both plugins say so in their logs
 and the settings page shows it in a red box. Controls that were set to its **OpenDeck key** or
-**OpenDeck dial** do nothing any more: set them to **OpenDeck action** and pick again.
+**OpenDeck dial** do nothing any more: set them to **OpenDeck or StreamController action** and
+pick again.
 
 ### Using it
 
-1. In HubDeck, click a control, press **Change** and pick **OpenDeck action** (group **Deck
-   Link**). Its settings show in HubDeck's panel on the right.
+1. In HubDeck, click a control, press **Change** and pick **OpenDeck or StreamController action**
+   (group **Deck Link**). Its settings show in HubDeck's panel on the right. **App** at the top
+   chooses OpenDeck or StreamController, and says how the link to each stands; with only one of
+   them linked, the page chooses it by itself. This part is about OpenDeck; StreamController's is
+   under [StreamController](#streamcontroller).
 2. The top says **Linked to OpenDeck** when both plugins talk. Otherwise it says what is missing
    and what to do (the table below).
 3. Pick what the control runs:
@@ -394,8 +432,8 @@ with a tick or a cross: HubDeck started the plugin, the OpenDeck plugin is insta
 runs and started it, the two are linked, what this control runs, and its last press.
 
 A **HubDeck action** is refused on Deck Link's own deck when it would press that deck again (it
-runs a HubDeck control set to **OpenDeck action**): it would go round in circles. Its key shows
-OpenDeck's alert and Deck Link's log in OpenDeck says why, once. Keys of your Stream Deck that run
+runs a HubDeck control set to **OpenDeck or StreamController action**): it would go round in
+circles. Its key shows OpenDeck's alert and Deck Link's log in OpenDeck says why, once. Keys of your Stream Deck that run
 a HubDeck action are not offered in HubDeck's list for the same reason.
 
 ### Limits of this half
@@ -436,8 +474,8 @@ a HubDeck action are not offered in HubDeck's list for the same reason.
    grep "io.github.catjak.decklink" ~/.local/share/dev.hubdeck.app/logs/hubdeck.log | tail -n 30
    ```
 
-   `Stream Deck plugin io.github.catjak.decklink.for-hubdeck 0.3.0 started` means HubDeck started
-   it; `Deck Link 0.3.0 started (Node v22...)` that it joined HubDeck; `OpenDeck's Deck Link plugin
+   `Stream Deck plugin io.github.catjak.decklink.for-hubdeck 0.4.0 started` means HubDeck started
+   it; `Deck Link 0.4.0 started (Node v22...)` that it joined HubDeck; `OpenDeck's Deck Link plugin
    linked.` that both halves talk. Each control that is set logs once what it was set to, and once
    that its first press went through to OpenDeck. A press that cannot go through is logged with
    the reason, once, not at every press.
@@ -464,11 +502,268 @@ any program on the computer. OpenDeck's plugin reads it to connect. The token ne
 connection or into a log; each side proves it read the same file. A new one is made at each start
 of the plugin.
 
+## StreamController
+
+Deck Link's third plugin, the folder `io_github_catjak_decklink`, does in
+[StreamController](https://github.com/StreamController/StreamController) what the first does in
+OpenDeck, and with Deck Link's HubDeck plugin it also lets HubDeck's controls run
+StreamController's actions:
+
+- **A StreamController key or dial runs HubDeck.** Put **HubDeck action** on it and pick a
+  HubDeck control or any HubDeck action. The key shows HubDeck's picture of it; a press sends a
+  push and a release, a dial's turn sends turns.
+- **A HubDeck control runs StreamController.** Set it to **OpenDeck or StreamController action**
+  in HubDeck, choose **StreamController** under **App**, and pick a key that is already set in
+  StreamController or any action of its plugins.
+
+OpenDeck and StreamController can be used at the same time, or only one of them. The plugin is
+written in Python and uses only what StreamController brings with it; it needs no Node and no
+extra packages.
+
+### What you need
+
+- **StreamController 1.5.0-beta.16 or later.** As a Flatpak (`com.core447.StreamController`,
+  from Flathub) or run from source. The Flatpak's version:
+
+  ```bash
+  flatpak info com.core447.StreamController
+  ```
+
+  The line `Version:` must say 1.5.0-beta.16 or later. An older StreamController turns the plugin
+  off when it starts: see [If StreamController is too old](#if-streamcontroller-is-too-old).
+- **HubDeck with `run`**, on the same computer and as the same user, as under
+  [What you need](#what-you-need).
+- For HubDeck's controls running StreamController's actions: **Deck Link's HubDeck plugin 0.4.0**
+  in HubDeck (see [Install the HubDeck plugin](#install-the-hubdeck-plugin)).
+
+### Install the StreamController plugin
+
+StreamController keeps its plugins in `~/.var/app/com.core447.StreamController/data/plugins/`,
+the Flatpak and a copy run from source alike. Deck Link is not in StreamController's store; copy
+the folder there:
+
+```bash
+mkdir -p ~/.var/app/com.core447.StreamController/data/plugins
+```
+
+```bash
+cp -r ~/deck-link/io_github_catjak_decklink ~/.var/app/com.core447.StreamController/data/plugins/
+```
+
+Then quit StreamController and start it again. It loads plugins when it starts, so a plugin put
+in while it runs is not seen until then. Closing its window may leave it running in the
+background: quit it with **Quit** in its main menu (top right), or with:
+
+```bash
+flatpak kill com.core447.StreamController
+```
+
+and start it again:
+
+```bash
+flatpak run com.core447.StreamController
+```
+
+From source, stop it and start `main.py` again as you usually do. If StreamController's data
+folder was moved (its settings `data-path`, or `--data` on the command line), use that folder's
+`plugins/` instead.
+
+To update: pull, copy the folder again, quit and start StreamController.
+
+The Flatpak needs no extra rights for Deck Link: StreamController's Flatpak may read your home
+folder and use the network, which covers HubDeck's folder `~/.local/share/dev.hubdeck.app` and
+`127.0.0.1`. Only if those rights were taken away (with `flatpak override` or a tool such as
+Flatseal), the plugin says so in its settings and in StreamController's log, with the command that
+gives the right back. They are:
+
+```bash
+flatpak override --user --share=network com.core447.StreamController
+```
+
+```bash
+flatpak override --user --filesystem=~/.local/share/dev.hubdeck.app:ro com.core447.StreamController
+```
+
+To see what overrides there are:
+
+```bash
+flatpak override --user --show com.core447.StreamController
+```
+
+### Using it in StreamController
+
+1. In StreamController's window, click a key or a dial, **Add Action**, then **HubDeck action**
+   under **Deck Link**.
+2. Its settings show below it: what it runs, **Find**, **Refresh**, and the tabs **Already set in
+   HubDeck** and **Any HubDeck action**, as in OpenDeck (see [Using it](#using-it)). A pick from
+   **Any HubDeck action** shows that action's settings right below the list.
+3. Press the key. A dial turns and pushes what it runs.
+
+At the bottom, **HubDeck's data folder** is empty for the usual place
+(`~/.local/share/dev.hubdeck.app`); set it only for a HubDeck that keeps its data elsewhere.
+
+What a key shows:
+
+| It shows | Why |
+| --- | --- |
+| HubDeck's picture | What it runs, as HubDeck draws it. |
+| **Pick an action** on Deck Link's icon | Nothing picked yet. |
+| A short name on Deck Link's icon | HubDeck did not give a picture (it is not running, or its folder was not found). The settings say why. |
+| A warning sign for a moment | A press that did not go through. The log says why, once. |
+
+### HubDeck's controls running StreamController's actions
+
+In HubDeck, set a control to **OpenDeck or StreamController action** (click it, **Change**,
+**Deck Link**). On its settings page, **App** at the top says how the link to each app stands;
+click **StreamController**. With only StreamController linked, the page chooses it by itself.
+Then, as for OpenDeck (see [Using it](#using-it-1)):
+
+- **Already set in StreamController**: the keys and dials of StreamController's pages, by page,
+  with their pictures. A pick runs a **copy** of that key; **Update from the original** copies it
+  again after you change the key in StreamController.
+- **Any StreamController action**: the actions of StreamController's plugins, by plugin. One
+  click makes a new one for this control. Its settings show as fields under the lists, with
+  **Save in StreamController**; what an action does not describe is set in StreamController's
+  window, on the deck below.
+
+The copies and new actions live on a deck Deck Link adds to StreamController, **HubDeck (Deck
+Link)**: 4 rows of 8 keys and 4 dials, filled by Deck Link. It shows in StreamController's window
+like a Stream Deck; you never have to open it. A key there that no HubDeck control uses any more
+is taken off at a later pick, not within its first minute.
+
+A HubDeck key's press is held in StreamController until you let go; a dial's or a knob's turn goes
+to StreamController as a turn, a push as a push. A control that cannot reach StreamController
+shows **Not linked** (instead of **No OpenDeck**), **Pick an action** or **Pick again**.
+
+A **HubDeck action** on Deck Link's deck that would press that deck again (it runs a HubDeck
+control set to **OpenDeck or StreamController action**) is not run: the key shows the warning
+sign and the log says why, once. For the same reason, keys that run a **HubDeck action** are not
+offered under **Already set in StreamController** (a line under the list counts them), and
+**HubDeck action** is not under **Any StreamController action**.
+
+### Limits with StreamController
+
+- **StreamController started at login runs without its window** (its autostart uses
+  `--daemon-only`) **and loads only the plugins its pages use** (only a deck's default page
+  counts, where one is set in its page manager). Keys with a **HubDeck action** work then, because
+  a page uses Deck Link. HubDeck's controls reach StreamController only once its window has been
+  opened once, or if one of your pages has a **HubDeck action**. HubDeck's page says so. Read in
+  StreamController's source, not tried.
+- **Deck Link's deck shows in StreamController's window and in its list of decks.** Leave it on
+  its own page: asked to show another page, it stays on Deck Link's page, and the log says so
+  once. A copied **Change Page** action changes the page of the deck it names; set it to your own
+  Stream Deck in its settings.
+- **A copy, not the key itself**, as with OpenDeck. A copy does not follow its original until
+  **Update from the original**; a two-state action keeps its own state.
+- **The list Any StreamController action has no pictures.** StreamController gives no icon per
+  action to a plugin. **Already set in StreamController** shows a key's picture as
+  StreamController draws it now if its page is on a deck, else the key's own image, else none.
+- **What an action does with a turn is up to its plugin.** DeckPlugin's **Adjust Brightness**,
+  for one, does nothing on a turn (its plugin acts only on a press).
+- **While the computer's screen is locked**, StreamController ignores presses on all its decks,
+  Deck Link's too (its setting for the lock screen, on by default; read in StreamController's
+  source, not tried).
+- **The picture on a StreamController key doesn't follow HubDeck live**, as with OpenDeck: a
+  counter shows the look HubDeck gives its key, not the count.
+- **[streamcontroller-opendeck](https://github.com/nekename/streamcontroller-opendeck)**, a
+  separate plugin that shows StreamController's decks in OpenDeck, would show Deck Link's deck in
+  OpenDeck too, as one more deck. Nothing of Deck Link depends on it.
+
+### If StreamController is too old
+
+StreamController checks a plugin's `minimum-app-version` when it starts. Deck Link asks for
+1.5.0-beta.16. StreamController compares only the numbers before `-beta`, so 1.5.0-beta.16 itself
+and any later version load it.
+
+An older one, say 1.4.x, turns the plugin off:
+
+- StreamController's log says: `Plugin io_github_catjak_decklink is not compatible with this
+  version of StreamController. Please update StreamController! ... Disabling plugin.`, and Deck
+  Link's own line under it: `Deck Link: StreamController ... turned Deck Link 0.4.0 off: Deck Link
+  needs StreamController 1.5.0-beta.16 or later. Update StreamController, then quit it and start it
+  again.`
+- A notification says that a plugin has been disabled because it is no longer compatible, with
+  **Update All**. That updates plugins from the store, not StreamController, and Deck Link is not
+  in the store.
+- In StreamController's window, a key with a **HubDeck action** shows **Install missing plugin**
+  where its action was. That asks the store too, and says **Install failed**. Don't press the bin beside it: it
+  deletes the action from the key.
+- HubDeck's page says **StreamController: too old for Deck Link**, with the commands.
+
+Update StreamController, quit it and start it again:
+
+```bash
+flatpak update com.core447.StreamController
+```
+
+```bash
+flatpak kill com.core447.StreamController
+```
+
+```bash
+flatpak run com.core447.StreamController
+```
+
+An older 1.5.0 beta loads the plugin (it counts as 1.5.0), but was not checked: Deck Link's deck
+needs StreamController's deck emulation of 1.5.0-beta.16. The plugin then logs that
+StreamController is older than it was made for, and HubDeck's page adds a line.
+
+### If something doesn't work with StreamController
+
+1. Read StreamController's log. Deck Link's lines start with `Deck Link:`:
+
+   ```bash
+   grep "Deck Link" ~/.var/app/com.core447.StreamController/data/logs/logs.log | tail -n 30
+   ```
+
+   `Deck Link 0.4.0 loaded (StreamController 1.5.0-beta.16).` means StreamController loaded it.
+   `HubDeck found in ... (port ...)` that it reaches HubDeck. `linked to HubDeck's Deck Link plugin`
+   that HubDeck's controls can run StreamController's actions. `added the deck "HubDeck (Deck
+   Link)"` that the deck is there. Each change is logged once, not at every press.
+   StreamController writes your home folder as `~` in its log.
+2. Look at the top of a **HubDeck action**'s settings in StreamController:
+
+   | It says | What to do |
+   | --- | --- |
+   | HubDeck's data folder was not found | Start HubDeck once. If its data is somewhere else, set **HubDeck's data folder**. Under the Flatpak, see the command it names. |
+   | HubDeck is not running | Start HubDeck, then press **Refresh**. |
+   | HubDeck refused Deck Link's token | The folder in use belongs to another HubDeck: check **HubDeck's data folder**. |
+   | This HubDeck cannot run actions for other decks | HubDeck is a build without `run`: see [What you need](#what-you-need). |
+
+3. Look at **App** and the top of the settings page in HubDeck:
+
+   | It says | What to do |
+   | --- | --- |
+   | Linked to StreamController ... | Nothing: pick. |
+   | StreamController was not found on this computer | Install StreamController and this plugin, start StreamController. |
+   | Deck Link's StreamController plugin is not installed | Copy the folder as above, restart StreamController. |
+   | Deck Link's StreamController plugin is version ..., too old | Copy the folder of this version over it, restart StreamController. |
+   | StreamController ... turned Deck Link's plugin off | StreamController is too old: see [above](#if-streamcontroller-is-too-old). If the page says it is a newer major version, Deck Link is too old for it. |
+   | StreamController is running, but it has not loaded Deck Link's plugin | Open StreamController's window once. If the plugin was copied in while StreamController ran, quit and start it. |
+   | StreamController's Deck Link plugin is running but has not linked with HubDeck yet | Wait a few seconds. If it stays, the line under it says where that plugin looked for HubDeck's. |
+   | StreamController is not running | Start StreamController. |
+
+   **What Deck Link checks** at the bottom lists each step with a tick or a cross.
+4. For more detail, put a file named `debug.txt` in the plugin's folder; it is noticed within a
+   few seconds. Delete it to turn the lines off:
+
+   ```bash
+   touch ~/.var/app/com.core447.StreamController/data/plugins/io_github_catjak_decklink/debug.txt
+   ```
+
+The plugin reads HubDeck's token and the link file `deck-link/streamcontroller/link.json` in
+HubDeck's data folder. Neither token is written to StreamController's log, to a key's settings, to
+its status file or to a page.
+
 ## Development
 
-Both plugins are plain Node (22 or later, no npm packages), and their settings pages plain HTML,
-CSS and JavaScript. Both are Stream Deck-format plugins: OpenDeck runs that format, and HubDeck
-runs it too (HubDeck's `app/src-tauri/src/engine/sdplugins.rs`).
+The OpenDeck and HubDeck plugins are plain Node (22 or later, no npm packages), and their
+settings pages plain HTML, CSS and JavaScript. Both are Stream Deck-format plugins: OpenDeck runs
+that format, and HubDeck runs it too (HubDeck's `app/src-tauri/src/engine/sdplugins.rs`). The
+StreamController plugin is Python, as StreamController's plugins are, and uses only what
+StreamController brings: Python's standard library, GTK 4 and libadwaita through `gi`, Pillow,
+loguru and StreamController's own modules (all in its Flatpak, `com.core447.StreamController.yml`
+and `pypi-requirements.yaml` in its source).
 
 The OpenDeck plugin, `io.github.catjak.decklink.sdPlugin`:
 
@@ -495,7 +790,7 @@ The OpenDeck plugin, `io.github.catjak.decklink.sdPlugin`:
 
 The HubDeck plugin, `io.github.catjak.decklink.for-hubdeck.sdPlugin`:
 
-- `manifest.json`: one action, **OpenDeck action**, for keys and dials.
+- `manifest.json`: one action, **OpenDeck or StreamController action**, for keys and dials.
 - `plugin.mjs`: what HubDeck starts. It joins HubDeck's WebSocket and the link.
 - `lib/host.mjs`: HubDeck's side (the messages of a Stream Deck-format plugin).
 - `lib/controls.mjs`: HubDeck's controls set to the action: their presses and turns, their
@@ -514,6 +809,31 @@ The HubDeck plugin, `io.github.catjak.decklink.for-hubdeck.sdPlugin`:
   web server and connected to OpenDeck as OpenDeck's window would. A control's settings hold
   where the action is on Deck Link's deck and what it is (`{control, index, action, name, plugin,
   title, from}`); never a token.
+
+The StreamController plugin, `io_github_catjak_decklink` (the folder's name is also its id:
+StreamController imports a plugin as `plugins.<folder>.main`):
+
+- `manifest.json`: id, version, `minimum-app-version` and `app-version` (`1.5.0-beta.16`);
+  `attribution.json`; `locales/en_US.json`; `assets/` (Deck Link's own icons).
+- `main.py`: the plugin (`PluginBase`): registers **HubDeck action**, starts the link and the deck,
+  logs as `Deck Link: ...` in StreamController's log, and stops on StreamController's quit.
+- `decklink/hubdeck.py`, `hubdeck_lists.py`, `hubdeck_keys.py`: the same as the OpenDeck plugin's
+  `lib/hubdeck.mjs`, `lib/hubdeck-lists.mjs` and the presses of `lib/action.mjs`, in Python.
+- `decklink/hubdeck_action.py`: **HubDeck action** (`ActionCore`), its events and its settings
+  (GTK).
+- `decklink/link.py`: the link to the HubDeck plugin, the same protocol as `lib/link.mjs`, with
+  its own proof word (`streamcontroller`).
+- `decklink/deck_side.py`: the deck's side of the link (as `lib/deck.mjs`), the status file and
+  the version checks; `decklink/sc_deck.py`: the deck **HubDeck (Deck Link)** in StreamController
+  (a Stream Deck + without hardware, 4 x 8 keys and 4 dials, whose page is kept in
+  `<data>/settings/plugins/io_github_catjak_decklink/`); `decklink/flatpak.py`: what the
+  Flatpak's sandbox allows (`/.flatpak-info`).
+
+The HubDeck plugin keeps one link per app: `deck-link/link.json` for OpenDeck and
+`deck-link/streamcontroller/link.json` for StreamController, in HubDeck's data folder. Its
+`lib/streamcontroller-side.mjs` reads what can be seen of StreamController while the two are not
+linked (the plugin's folder and its `status.json`, StreamController's process name), and
+`lib/apps.mjs` sends each control's events to the app it is set to.
 
 A press of a **HubDeck action** sends HubDeck `POST /api/run` with `{profile, control}` or
 `{action, params}`, and `"kind": "down"` on the push and `"kind": "up"` on the release; a dial's
@@ -535,8 +855,10 @@ away (`deregisterDevice`; OpenDeck saves it), writes the deck's profile file wit
 in it, and registers the deck again under its next id (`vd-hubdeck-2`, `-3`, ...), because
 OpenDeck's window reads a deck's profile only the first time it sees an id.
 
-Both plugins write a small `status.json` into their own folder while they run (version, process
-id, what they found of the other), which the other reads to say what is missing.
+All plugins write a small `status.json` into their own folder while they run (version, process
+id, what they found of the other), which the other reads to say what is missing. The
+StreamController plugin's has the time instead of trusting its process id, which means nothing
+outside a Flatpak's sandbox.
 
 Settings for tests and unusual setups, as environment variables of OpenDeck:
 `DECKLINK_HUBDECK_FOLDER` names HubDeck's data folder, `DECKLINK_DEBUG=1` turns the debug lines
@@ -546,8 +868,10 @@ is down (3000 by default), and `DECKLINK_YOUNG_MS` how long a key made for HubDe
 no control uses it yet (60000 by default). As environment variables of HubDeck:
 `DECKLINK_OPENDECK_FOLDER` names OpenDeck's config folder (both plugins take it),
 `DECKLINK_DEBUG=1` as above, `DECKLINK_SETTLE_MS` how long OpenDeck may take to start its plugin
-before the settings page calls that a problem (12000 by default), and `DECKLINK_PROC` the folder
-read in place of `/proc` to see whether OpenDeck runs.
+before the settings page calls that a problem (12000 by default), `DECKLINK_PROC` the folder
+read in place of `/proc` to see whether OpenDeck or StreamController runs, and
+`DECKLINK_STREAMCONTROLLER_FOLDER` StreamController's data folder. As an environment variable of
+StreamController: `DECKLINK_DEBUG=1`.
 
 The tests start the OpenDeck plugin as OpenDeck does, against a stand-in OpenDeck and a stand-in
 HubDeck that answers as a real HubDeck test copy did (`test/fixtures`). For HubDeck's half they
@@ -563,6 +887,15 @@ npm install
 npm test
 ```
 
+`npm test` also runs the StreamController plugin's tests (`test/sc/test_plugin.py`, standard
+library only) and `test/e2e-sc.mjs`, which runs the HubDeck plugin against the StreamController
+plugin's link and deck side, without StreamController. They need `python3` (3.10 or later); without
+it they are skipped and say so. The Python tests alone:
+
+```bash
+python3 -m unittest discover -s test/sc
+```
+
 A second check runs the plugin against a real HubDeck test copy, started with
 `HUBDECK_AUTOMATION=<folder>`. It changes that HubDeck's profiles, so it refuses a HubDeck that
 is not a test copy. Give it the test copy's data folder:
@@ -575,13 +908,32 @@ A HubDeck with one hub skips the checks of hub 2 and says so.
 
 A third check runs HubDeck's half against a real HubDeck test copy: it installs the HubDeck plugin
 there (asking for a restart of HubDeck the first time), sets up a profile of HubDeck's controls
-set to **OpenDeck action**, and runs the OpenDeck plugin against the stand-in OpenDeck. The
-pictures on HubDeck's keys are read back with `GET /api/deck/keys`; a second folder, if given,
+set to **OpenDeck or StreamController action**, and runs the OpenDeck plugin against the stand-in
+OpenDeck. The pictures on HubDeck's keys are read back with `GET /api/deck/keys`; a second folder, if given,
 keeps them:
 
 ```bash
 npm run check:hubdeck-deck -- /path/to/test-copy-data /path/to/pictures
 ```
+
+## Licences and credits
+
+Deck Link is CatJak's own work, under the licence below. No code, pictures or text were copied
+into it from other projects. These were read to learn how the apps behave, and are named in
+comments where Deck Link follows what they do:
+
+| Project | Licence | Holder | Used how |
+| --- | --- | --- | --- |
+| [StreamController](https://github.com/StreamController/StreamController) | GPL-3.0-or-later | Core447 | Its source read for the plugin API, the deck emulation, the version check and the Flatpak manifest; run from source in the tests. |
+| [OSPlugin](https://github.com/StreamController/OSPlugin) and [DeckPlugin](https://github.com/StreamController/DeckPlugin) | GPL-3.0 | Core447 | Installed in StreamController for the tests (their actions were picked from HubDeck); read for what their actions do. Not part of Deck Link. |
+| [PluginTemplate](https://github.com/StreamController/PluginTemplate) | MIT | Core447 | Read for the layout of a StreamController plugin. |
+| [streamcontroller-opendeck](https://github.com/nekename/streamcontroller-opendeck) | GPL-3.0 | nekename | Read to see how it and Deck Link would meet (see [Limits with StreamController](#limits-with-streamcontroller)). |
+| [OpenDeck](https://github.com/nekename/OpenDeck) | GPL-3.0 | nekename | Its source read for the plugin API and its files; run from source in the tests. |
+| [HubDeck](https://github.com/CatJak/hubdeck) | MIT or Apache-2.0 | The HubDeck contributors | Its source read for its API, its plugin host and its files; run as a test copy in the tests. |
+
+The icons in the three plugin folders were made for Deck Link. The names Deck Link uses for its
+plugins, actions and deck are its own. StreamController's plugin has the same in its
+`attribution.json`.
 
 ## License
 

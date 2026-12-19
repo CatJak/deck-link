@@ -78,6 +78,15 @@ run (section 2.3).
   pages (main.py `get_referenced_plugin_ids_from_pages`). The HubDeck page's two lines about it
   (words.mjs `scChainOf`, pi.js deck note) say so now. `npm test` again: 23 unit tests, 27 + 39
   end-to-end checks, 29 Python tests, 16 StreamController checks, all pass.
+- Step 6, README and docs/TESTING.md done. README: the three plugins, a section "StreamController"
+  (what you need with `flatpak info`, install into the Flatpak's plugins folder with `flatpak
+  kill` / `flatpak run`, the two `flatpak override` commands, using it, HubDeck's controls running
+  StreamController's actions, limits, what a too old StreamController looks like, what to do when
+  something doesn't work), "Tested on" for 0.4.0, the plugin's files under Development, and
+  "Licences and credits" (nothing copied; what was read, with licences and holders). The action's
+  old name stays where it describes 0.3.0. docs/TESTING.md: steps 1 to 17 for StreamController,
+  the version check first and the Flatpak checks of 2.3 as step 4; OpenDeck's steps follow as 18
+  to 39, with the ones that show OpenDeck still works named; step 40 what to send back.
 
 ### What exists
 
