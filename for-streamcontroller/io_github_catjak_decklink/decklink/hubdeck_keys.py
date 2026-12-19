@@ -67,6 +67,11 @@ class HubDeckService:
         else:
             self._log("HubDeck takes presses again.")
 
+    def refused(self):
+        """What the last press learned, without asking HubDeck: "off", "none", or None while runs go through."""
+        with self._lock:
+            return {"run-off": "off", "no-run": "none"}.get(self._no_runs)
+
     def run_state(self):
         """"on", "off" or "none" (hubdeck.py `run_state`); the lists kept for a moment learn it too."""
         state = self.hd.run_state()

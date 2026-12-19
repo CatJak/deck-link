@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from standin import CHANGE_PAGE, DESK, OWN_ACTION, ROOT, RUN_COMMAND, TINY_PNG, VOLUME, FakeHubDeck, StandInDeck, fixture  # noqa: E402
 
 from decklink import flatpak  # noqa: E402
+from decklink.form_values import decimals_of, defaults_of, host_path, hotkey_name, hotkey_of, number_of  # noqa: E402
 from decklink.deck_side import HUBDECK_ACTION, NEEDS_HUBDECK_HALF, DeckSide, app_at_least, disabled_status, find_hubdeck_plugin, is_deck_link_action, version_tuple, write_json  # noqa: E402
 from decklink.hubdeck import RUN_SWITCH, UNREACHABLE, HubDeck, HubDeckError, default_folders  # noqa: E402
 from decklink.hubdeck_fields import field_of, fields_of, nested_actions, params_for_log, pick_lists, shown_now, used_names  # noqa: E402
@@ -44,6 +45,57 @@ def until(check, what, timeout=5.0):
 def node(script, *args, **kwargs):
     return subprocess.run(["node", "--input-type=module", "-e", script, *args], capture_output=True, text=True, timeout=30, check=True, **kwargs)
 
+
+class FormValues(unittest.TestCase):
+    """What StreamController's form works out without GTK (decklink/form_values.py)."""
+
+    def test_a_pressed_combination_as_hubdeck_writes_it(self):
+        # GDK's name of the key, and which modifiers are down (HubDeck: engine/hotkey.rs `parse`)
+        self.assertEqual(hotkey_of("F13", ctrl=True, shift=True), "Ctrl+Shift+F13")
+        self.assertEqual(hotkey_of("a", alt=True), "Alt+A")
+        self.assertEqual(hotkey_of("7"), "7")
+        self.assertEqual(hotkey_of("Page_Up", win=True), "Win+PageUp")
+        self.assertEqual(hotkey_of("Return", ctrl=True, alt=True, shift=True, win=True), "Ctrl+Alt+Shift+Win+Enter")
+        self.assertEqual(hotkey_of("ISO_Left_Tab", shift=True), "Shift+Tab")
+        self.assertEqual(hotkey_of("space"), "Space")
+        # only modifiers down, or a key HubDeck has no name for: nothing yet
+        for key in ("Control_L", "Shift_R", "Super_L", "Alt_L", "F25", "F0", "ä", "plus", "", None):
+            self.assertIsNone(hotkey_of(key, ctrl=True), key)
+        self.assertEqual(hotkey_name("F24"), "F24")
+        self.assertIsNone(hotkey_name("Fx"))
+
+    def test_a_chosen_file_by_the_path_hubdeck_knows(self):
+        asked = []
+
+        def portal(path, name):
+            asked.append((path, name))
+            return b"/home/me/Pictures/pet.png\0"
+
+        # a path outside the Flatpak's document portal is the file's own
+        self.assertEqual(host_path("/home/me/notes.txt", portal), "/home/me/notes.txt")
+        self.assertEqual(asked, [])
+        # one inside it: the real path is in an attribute of the file
+        self.assertEqual(host_path("/run/user/1000/doc/3f2a9c1d/pet.png", portal), "/home/me/Pictures/pet.png")
+        self.assertEqual(asked, [("/run/user/1000/doc/3f2a9c1d/pet.png", "user.document-portal.host-path")])
+
+        def no_attribute(path, name):
+            raise OSError(61, "No data available")
+
+        self.assertIsNone(host_path("/run/user/1000/doc/3f2a9c1d/pet.png", no_attribute), "said to the user rather than stored as a path HubDeck cannot open")
+        self.assertIsNone(host_path("/run/user/1000/doc/3f2a9c1d/pet.png", lambda p, n: b""))
+        self.assertIsNone(host_path("", portal))
+        self.assertIsNone(host_path(None, portal))
+
+    def test_numbers_and_first_settings_as_they_are_stored(self):
+        self.assertEqual([number_of(5.0, 0), number_of(2.50, 2), number_of(0.125, 3), number_of(-1.0, 2)], [5, 2.5, 0.125, -1])
+        self.assertIsInstance(number_of(5.0, 2), int)
+        self.assertEqual([decimals_of(1), decimals_of(5), decimals_of(0.5), decimals_of(0.05), decimals_of(0.0001)], [0, 0, 1, 2, 3])
+        item = {"params": [{"key": "a", "default": 2}, {"key": "steps", "default": [{"action": "x"}]}, {"key": "b"}, {"nokey": 1}, "junk"]}
+        first = defaults_of(item)
+        self.assertEqual(first, {"a": 2, "steps": [{"action": "x"}], "b": ""})
+        first["steps"].append(1)
+        self.assertEqual(item["params"][1]["default"], [{"action": "x"}], "a copy: editing a key's steps does not change the catalog's")
+        self.assertEqual(defaults_of(None), {})
 
 class Lines:
     """A log that keeps its lines."""
@@ -287,6 +339,20 @@ class HubDeckClientTest(unittest.TestCase):
         self.api.mode = "run"
         self.hd.run({"profile": DESK["id"], "control": "keys.1", "kind": "down"})
 
+    def test_whether_hubdeck_answered_last(self):
+        fresh = HubDeck(folder=self.api.folder)
+        self.assertFalse(fresh.away(), "nothing is known before the first request")
+        self.assertEqual(self.hd.run_state(), "on")
+        self.assertFalse(self.hd.away())
+        self.api.stop()
+        with self.assertRaises(HubDeckError) as e:
+            self.hd.catalog()
+        self.assertIn(e.exception.kind, UNREACHABLE)
+        self.assertTrue(self.hd.away(), "open settings ask for the lists again and say so")
+        self.api.start()
+        self.hd.catalog()
+        self.assertFalse(self.hd.away())
+
     def test_programs_games_and_pictures(self):
         self.assertEqual([i["name"] for i in self.hd.apps()["installed"]], ["LibreOffice Writer", "UXTerm"])
         self.assertEqual(self.hd.games()[0]["target"], "steam://rungameid/730")
@@ -415,11 +481,15 @@ class KeyRunsTest(unittest.TestCase):
         self.assertEqual(len(self.alerts), 6)
         self.assertEqual(self.log.count("HubDeck takes no presses"), 1, self.log.lines)
         self.assertEqual(self.log.count(RUN_SWITCH), 1, self.log.lines)
+        self.assertIn("Settings > Plugins, under Advanced", "\n".join(self.log.lines))
+        # open settings learn it from the refused press, without asking HubDeck
+        self.assertEqual(self.service.refused(), "off")
         self.assertEqual(self.service.lists(fresh=True)["run"], "off")
         self.assertEqual(self.service.run_state(), "off")
         # switched on in HubDeck: the next press goes through and it is said once
         self.api.mode = "run"
         self.assertEqual(self.service.run_state(), "on")
+        self.assertIsNone(self.service.refused())
         self.assertEqual(self.service.lists()["run"], "on")
         self.runs.down()
         self.runs.up()

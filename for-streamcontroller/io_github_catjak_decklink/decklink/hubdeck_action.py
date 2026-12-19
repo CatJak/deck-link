@@ -3,8 +3,10 @@
 # StreamController (src/backend/PluginManager/ActionCore.py: events through EventAssigners, the
 # picture with set_media, the settings below the action in StreamController's window with
 # get_custom_config_area, the action's settings in its page with get_settings/set_settings) and
-# draws the settings: what it runs, Find and Refresh, "Already set in HubDeck" and "Any HubDeck
-# action" with HubDeck's pictures, the picked action's own settings, and HubDeck's data folder.
+# draws the settings: what it runs, straight under it the picked action's own settings (the fields
+# are hubdeck_form.py's), then the lists to pick from ("Already set in HubDeck" and "Any HubDeck
+# action" with HubDeck's pictures, Find and Refresh), which fold away once something is picked,
+# and HubDeck's data folder.
 #
 # StreamController calls an action's handlers on threads of their own and builds its settings on
 # GTK's main thread; everything here that waits for HubDeck runs on another thread and comes back
@@ -18,7 +20,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, GLib, Gtk, Pango
+from gi.repository import Gdk, GLib, Gtk
 from PIL import Image
 import io
 
@@ -27,20 +29,31 @@ from src.backend.PluginManager.ActionCore import ActionCore
 from src.backend.PluginManager.EventAssigner import EventAssigner
 
 from .flatpak import hint as flatpak_hint
-from .hubdeck import UNREACHABLE, HubDeckError
+from .form_values import defaults_of
+from .hubdeck import RUN_SWITCH, RUN_SWITCH_PLACE, UNREACHABLE, HubDeckError
+from .hubdeck_form import Form, label
 from .hubdeck_keys import KeyRuns, describe
 from .hubdeck_lists import pick_of, short_title
 from .sc_deck import SERIAL
 
 PROBLEMS = {
-    "no-folder": "HubDeck's data folder was not found. Start HubDeck once on this computer, or set its folder at the bottom of these settings, then press Refresh.",
-    "not-running": "HubDeck is not running. Start it, then press Refresh.",
-    "timeout": "HubDeck did not answer in time. Press Refresh to ask again.",
-    "token": "HubDeck refused Deck Link's token: the data folder in use may belong to another HubDeck. Check the folder at the bottom of these settings, then press Refresh.",
-    "bad-answer": "Something that is not HubDeck answers on HubDeck's port. Restart HubDeck, then press Refresh.",
+    "no-folder": "HubDeck's data folder was not found. Start HubDeck once on this computer, or set its folder at the bottom of these settings. Deck Link asks again by itself.",
+    "not-running": "HubDeck is not running. Start it: these settings notice by themselves.",
+    "timeout": "HubDeck did not answer in time. Deck Link asks again by itself.",
+    "token": "HubDeck refused Deck Link's token: the data folder in use may belong to another HubDeck. Check the folder at the bottom of these settings.",
+    "bad-answer": "Something that is not HubDeck answers on HubDeck's port. Restart HubDeck.",
 }
-TEXT_HINTS = {"target": "A file, a folder, a program or a URL", "hotkey": "e.g. Ctrl+Shift+F13", "app": "A program's name, e.g. spotify"}
-KNOWN_TYPES = ("select", "number", "text", "target", "hotkey", "app", "profile", "page")
+# While something is in the way (HubDeck away, `run` switched off), how often the settings ask again.
+WATCH_S = 4
+# The lists to pick from: the height they always get, the height of a row, and what else of
+# StreamController's sidebar stands above and below them while nothing is picked.
+LIST_HEIGHT = 240
+LIST_ROW = 44
+LIST_AROUND = 560
+# What a key says while nothing is picked for it.
+NOT_SET = "Not set"
+# The size of the words on a key without HubDeck's picture.
+FACE_FONT = 18
 
 
 def texture_of(png_base64):
@@ -60,18 +73,6 @@ def picture_widget(size):
         pass
     picture.add_css_class("card")
     return picture
-
-
-def label(text="", css=None, wrap=True, xalign=0.0, ellipsize=False):
-    widget = Gtk.Label(label=text, xalign=xalign)
-    if wrap:
-        widget.set_wrap(True)
-        widget.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-    if ellipsize:
-        widget.set_ellipsize(Pango.EllipsizeMode.END)
-    for c in (css or []):
-        widget.add_css_class(c)
-    return widget
 
 
 class HubDeckAction(ActionCore):
@@ -154,7 +155,7 @@ class HubDeckAction(ActionCore):
         image = None
         text = ""
         if not pick:
-            text = "Pick an\naction"
+            text = NOT_SET
         else:
             try:
                 image = Image.open(io.BytesIO(base64.b64decode(self.plugin_base.service.png(pick))))
@@ -170,10 +171,13 @@ class HubDeckAction(ActionCore):
         try:
             if image is not None:
                 self.set_media(image=image)
-                self.set_center_label("")
+                self.set_bottom_label("")
             else:
-                self.set_media(media_path=self.plugin_base.get_asset_path("key.png"), size=0.75)
-                self.set_center_label(text, font_size=12)
+                # Deck Link's sign in the upper half and the words under it, not over it, so that
+                # both can be read on a key
+                self.set_media(media_path=self.plugin_base.get_asset_path("key.png"), size=0.5, valign=-0.8)
+                self.set_bottom_label(text, font_size=FACE_FONT)
+            self.set_center_label("")
         except Exception as e:  # noqa: BLE001 - the key went away meanwhile
             self.plugin_base.debug(f"drawing {self._name()}: {e!r}")
 
@@ -184,7 +188,12 @@ class HubDeckAction(ActionCore):
 
 
 class SettingsArea:
-    """The settings of one HubDeck action, below it in StreamController's window."""
+    """
+    The settings of one HubDeck action, below it in StreamController's window. From the top: what
+    stands in the way (HubDeck away, `run` switched off), what the key runs, the lists to pick
+    from (folded away once something is picked; "Change…" brings them back), the picked action's
+    own settings, HubDeck's data folder.
+    """
 
     def __init__(self, action):
         self.action = action
@@ -192,32 +201,57 @@ class SettingsArea:
         self.dial = isinstance(action.input_ident, Input.Dial)
         self.settings = dict(action.get_settings() or {})
         self.lists = None
+        self.more = None
         self.tab = "actions" if (not self.settings.get("control") and self.settings.get("action")) else "bindings"
         self.query = ""
         self.save_timer = None
         self.alive = True
+        self.asking = False
         self.picture_rows = []
+        # the lists are open while nothing is picked; once something is, "Change…" opens them
+        self.picker_open = not pick_of(self.settings)
+        self.form = Form(lambda: self.lists, lambda: self.more, self.find_action, self.service, log=action.plugin_base.log)
 
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=8, margin_bottom=8, margin_start=4, margin_end=4)
-        box.connect("destroy", lambda *_: setattr(self, "alive", False))
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=8, margin_bottom=8, margin_start=4, margin_end=4)
+        box.connect("destroy", self._gone)
+        box.connect("unmap", lambda *_: self.flush())
         self.widget = box
 
-        self.status = label(css=["error"])
-        self.status.set_visible(False)
-        box.append(self.status)
+        self.status = label()
+        self.status.set_use_markup(True)
+        self.status.set_margin_top(10)
+        self.status.set_margin_bottom(10)
+        self.status.set_margin_start(12)
+        self.status.set_margin_end(12)
+        self.status_box = Gtk.Box(css_classes=["card"])
+        self.status_sign = Gtk.Image(icon_name="dialog-warning-symbolic", valign=Gtk.Align.START, margin_top=12, margin_start=12)
+        self.status_box.append(self.status_sign)
+        self.status_box.append(self.status)
+        self.status_box.set_visible(False)
+        box.append(self.status_box)
 
         runs = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.picked_picture = picture_widget(56)
+        # an image of one size whatever the size of HubDeck's picture, hidden while there is none
+        self.picked_picture = Gtk.Image(pixel_size=64, valign=Gtk.Align.START, css_classes=["card"], overflow=Gtk.Overflow.HIDDEN)
+        self.picked_picture.set_visible(False)
+        self.picture_shown = ""
         runs.append(self.picked_picture)
-        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True)
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
         texts.append(label("Runs", css=["caption-heading", "dim-label"]))
-        self.picked = label("Nothing yet: pick it below.")
+        self.picked = label("Nothing yet: pick it below.", css=["heading"])
         texts.append(self.picked)
-        self.picked_note = label(css=["caption", "dim-label"])
+        self.picked_where = label(css=["caption", "dim-label"])
+        texts.append(self.picked_where)
+        self.picked_note = label(css=["caption", "warning"])
         texts.append(self.picked_note)
         runs.append(texts)
+        self.change = Gtk.Button(valign=Gtk.Align.CENTER)
+        self.change.connect("clicked", lambda *_: self._open_picker(not self.picker_open))
+        runs.append(self.change)
         box.append(runs)
 
+        # the lists to pick from: open while nothing is picked, and when "Change…" asks for them
+        picker = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         tools = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.search = Gtk.SearchEntry(placeholder_text="Find: name, key, action…", hexpand=True)
         self.search.connect("search-changed", self._on_search)
@@ -225,7 +259,7 @@ class SettingsArea:
         refresh = Gtk.Button(label="Refresh", tooltip_text="Ask HubDeck for its lists again")
         refresh.connect("clicked", lambda *_: self.load(fresh=True))
         tools.append(refresh)
-        box.append(tools)
+        picker.append(tools)
 
         tabs = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, css_classes=["linked"], homogeneous=True)
         self.tab_bindings = Gtk.ToggleButton(label="Already set in HubDeck")
@@ -235,55 +269,145 @@ class SettingsArea:
         self.tab_actions.connect("toggled", lambda b: b.get_active() and self._set_tab("actions"))
         tabs.append(self.tab_bindings)
         tabs.append(self.tab_actions)
-        box.append(tabs)
+        picker.append(tabs)
 
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
         self.list.connect("row-activated", self._on_row)
-        scrolled = Gtk.ScrolledWindow(min_content_height=320, max_content_height=320, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scrolled = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scrolled.set_child(self.list)
         self.scrolled = scrolled
-        box.append(scrolled)
+        picker.append(scrolled)
         self.hidden_note = label(css=["caption", "dim-label"])
-        box.append(self.hidden_note)
+        picker.append(self.hidden_note)
+        self.picker = picker
+        box.append(picker)
 
-        self.form = Adw.PreferencesGroup()
-        self.form_rows = []
-        self.form.set_visible(False)
-        box.append(self.form)
+        # the picked action's own settings: straight under what it runs, the lists being folded away
+        self.form_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.form_title = label(css=["heading"])
+        self.form_box.append(self.form_title)
+        self.form_note = label(css=["dim-label"])
+        self.form_box.append(self.form_note)
+        self.form_fields = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
+        self.form_card = Gtk.Box(css_classes=["card"])
+        self.form_card.append(self.form_fields)
+        self.form_box.append(self.form_card)
+        self.form_box.set_visible(False)
+        box.append(self.form_box)
 
-        folder_group = Adw.PreferencesGroup(title="HubDeck's data folder")
-        self.folder_row = Adw.EntryRow(title="Folder (empty: the usual place)", show_apply_button=True)
-        self.folder_row.set_text(str(action.plugin_base.get_settings().get("hubdeck-folder", "")))
-        self.folder_row.connect("apply", self._on_folder)
-        folder_group.add(self.folder_row)
-        box.append(folder_group)
+        folder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=6)
+        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.folder_entry = Gtk.Entry(hexpand=True, placeholder_text="Found by itself")
+        self.folder_entry.set_text(str(action.plugin_base.get_settings().get("hubdeck-folder", "")))
+        self.folder_entry.connect("activate", self._on_folder)
+        line.append(self.folder_entry)
+        save = Gtk.Button(label="Save")
+        save.connect("clicked", self._on_folder)
+        line.append(save)
+        folder.append(line)
         self.folder_note = label(css=["caption", "dim-label"])
-        box.append(self.folder_note)
+        folder.append(self.folder_note)
+        self.folder = Gtk.Expander(label="HubDeck's data folder")
+        self.folder.set_child(folder)
+        box.append(self.folder)
 
         self.render()
         self.load(fresh=False)
+        GLib.timeout_add_seconds(WATCH_S, self._watch)
+
+    def _gone(self, *_):
+        self.flush()
+        self.alive = False
 
     # ---------- loading ----------
 
     def load(self, fresh):
-        self.lists = None if fresh else self.lists
+        """Ask HubDeck for its lists; `fresh`: Refresh was pressed, nothing kept is reused."""
         if fresh:
+            self.lists = None
+            self.more = None
             self.service.forget()
-        self.render()
+            self.render()
+        self._ask(fresh)
+
+    def _ask(self, fresh=False, away=False):
+        """`fresh`: nothing kept is reused; `away`: only the lists are read again, not what is kept beside them."""
+        if self.asking:
+            return
+        self.asking = True
 
         def work():
-            lists = self.service.lists(fresh=fresh)
+            try:
+                lists = self.service.lists(fresh=fresh or away)
+            except Exception as e:  # noqa: BLE001
+                lists = {"ok": False, "problem": "error", "message": str(e) or repr(e), "looked": []}
             GLib.idle_add(self._loaded, lists)
             if fresh:
                 self.action.draw()
+            if lists.get("ok"):
+                # after the lists, so that a slow one (Spotify's playlists) holds nothing up
+                more = self.service.pick_lists(fresh=fresh)
+                GLib.idle_add(self._more_loaded, more)
 
         threading.Thread(target=work, name="DeckLinkLists", daemon=True).start()
 
     def _loaded(self, lists):
+        self.asking = False
         if not self.alive:
             return False
+        was = self.lists
+        if was is not None and was == lists:
+            return False
         self.lists = lists
+        if was is not None and was.get("ok") and lists.get("ok") and {**was, "run": None, "hasRun": None} == {**lists, "run": None, "hasRun": None}:
+            # only how `run` stands changed: the fields stay as they are
+            self.show_status()
+            return False
         self.render()
+        if lists.get("ok") and was is not None and not was.get("ok"):
+            # HubDeck is back: the key's picture too
+            self.action.draw()
+        return False
+
+    def _more_loaded(self, more):
+        if self.alive and more != self.more:
+            self.more = more
+            self.form.refresh_pickers()
+        return False
+
+    def _watch(self):
+        """While something is in the way, ask again now and then, so that the settings recover by themselves."""
+        if not self.alive or self.widget.get_parent() is None:
+            # StreamController took these settings out of its window (another key's are shown)
+            self.alive = False
+            return False
+        lists = self.lists
+        if lists is None or not self.widget.get_mapped():
+            return True
+        if not lists.get("ok"):
+            self._ask()
+        elif lists.get("run") == "off":
+
+            def work():
+                try:
+                    state = self.service.run_state()
+                except Exception:  # noqa: BLE001 - HubDeck went away: the next look says so
+                    return
+                GLib.idle_add(self._run_now, state)
+
+            threading.Thread(target=work, name="DeckLinkRunState", daemon=True).start()
+        elif self.service.hd.away():
+            # a press found HubDeck gone while these settings were open
+            self._ask(away=True)
+        elif self.service.refused():
+            # a press was refused while these settings were open
+            self._run_now(self.service.refused())
+        return True
+
+    def _run_now(self, state):
+        if self.alive and self.lists and self.lists.get("ok") and self.lists.get("run") != state:
+            self.lists = {**self.lists, "run": state, "hasRun": state != "none"}
+            self.show_status()
         return False
 
     # ---------- what the key can do ----------
@@ -328,63 +452,154 @@ class SettingsArea:
     def render(self):
         self.show_status()
         self.show_picked()
-        self.show_list()
         self.show_form()
+        self.show_list()
+        self._open_picker(self.picker_open)
         lists = self.lists
         self.folder_note.set_label(f"In use: {lists['folder']}" if lists and lists.get("ok") and lists.get("folder") else "Leave empty to look in the usual place (~/.local/share/dev.hubdeck.app on Linux).")
+        if lists and lists.get("problem") in ("no-folder", "token"):
+            self.folder.set_expanded(True)
+        self.widget.queue_draw()
 
     def show_status(self):
         lists = self.lists
+        esc = GLib.markup_escape_text
         text = ""
+        bad = False
         if lists and not lists.get("ok"):
-            text = PROBLEMS.get(lists.get("problem"), f"Deck Link could not read HubDeck's lists: {lists.get('message')}")
+            bad = True
+            text = esc(PROBLEMS.get(lists.get("problem"), f"Deck Link could not read HubDeck's lists: {lists.get('message')}"))
             if lists.get("problem") == "no-folder" and lists.get("looked"):
-                text += f"\nLooked in: {', '.join(lists['looked'])}"
+                text += "\n" + esc(f"Looked in: {', '.join(lists['looked'])}")
             sandbox = flatpak_hint(getattr(self.action.plugin_base, "flatpak", None), lists.get("problem"))
             if sandbox:
-                text += f"\n{sandbox}"
-        elif lists and not lists.get("hasRun"):
-            text = "This HubDeck cannot run actions for other decks: it has no `run`. You can pick here, but presses do nothing until HubDeck is a build with `run` (see Deck Link's README)."
-        self.status.set_label(text)
-        self.status.set_visible(bool(text))
+                text += "\n" + esc(sandbox)
+        elif lists and lists.get("run") == "off":
+            bad = True
+            text = (
+                f"HubDeck does not let other programs run anything yet, so {'this dial' if self.dial else 'a press of this key'} does nothing. "
+                f"In HubDeck, open <b>{esc(RUN_SWITCH_PLACE)}</b> and switch on <b>“{esc(RUN_SWITCH)}”</b>. "
+                "Nothing has to be restarted: these settings notice by themselves."
+            )
+        elif lists and (lists.get("run") == "none" or lists.get("hasRun") is False):
+            text = esc("This HubDeck is too old to run anything for other decks: it has no `run`. You can pick here, but presses do nothing until HubDeck is a build with `run` (see Deck Link's README).")
+        self.status.set_markup(text)
+        # the words stay as easy to read as the rest; the sign says how bad it is
+        self.status_sign.set_from_icon_name("dialog-warning-symbolic" if bad else "dialog-information-symbolic")
+        if bad:
+            self.status_sign.add_css_class("warning")
+        else:
+            self.status_sign.remove_css_class("warning")
+        self.status_box.set_visible(bool(text))
 
     def show_picked(self):
         s = self.settings
         note = ""
+        where = ""
         found = None
         if self.picked_binding():
             found = self.find_binding()
             if found:
                 group, item = found
+                text = item["label"]
                 where = " › ".join(t for t in (group["title"], group["place"], item["name"]) if t)
-                text = f"{item['label']}  ({where})"
                 if item.get("onlyOnDeck"):
                     note = "Runs only while this profile is on HubDeck's deck."
             else:
-                text = f"{s.get('label') or s.get('control')}  ({s.get('control')})"
+                text = str(s.get("label") or s.get("control"))
+                where = str(s.get("control"))
                 if self.lists and self.lists.get("ok"):
                     note = "Not found in HubDeck any more: pick it again."
         elif self.picked_action():
             found = self.find_action(s["action"])
-            text = f"{found[1]['name'] if found else s.get('label') or s['action']}  ({found[0]['title'] if found else s['action']})"
+            text = str(found[1]["name"] if found else s.get("label") or s["action"])
+            where = str(found[0]["title"] if found else s["action"])
             if self.lists and self.lists.get("ok") and not found:
                 note = "HubDeck has no such action any more (a plugin removed?)."
         else:
             text = "Nothing yet: pick it below."
         self.picked.set_label(text)
+        self.picked_where.set_label(where)
+        self.picked_where.set_visible(bool(where))
         self.picked_note.set_label(note)
         self.picked_note.set_visible(bool(note))
-        self.picked_picture.set_paintable(None)
         pick = pick_of(s)
+        shown = json.dumps(pick, sort_keys=True) if pick else ""
+        if shown != self.picture_shown:
+            # another pick: its picture takes the place once HubDeck has drawn it. The place is kept
+            # meanwhile (unseen), so that nothing under it moves when the picture comes.
+            self.picture_shown = shown
+            self.picked_picture.set_from_paintable(None)
+            self.picked_picture.set_opacity(0)
+            self.picked_picture.set_visible(bool(pick))
         if pick:
+            def show(texture):
+                # no picture while HubDeck is away: no empty frame either
+                if self.alive and self.picture_shown == shown:
+                    self.picked_picture.set_from_paintable(texture)
+                    self.picked_picture.set_opacity(1 if texture is not None else 0)
+                return False
+
             def work():
                 try:
                     texture = texture_of(self.service.png(pick))
                 except Exception:  # noqa: BLE001
                     texture = None
-                GLib.idle_add(lambda: self.alive and self.picked_picture.set_paintable(texture) and False)
+                GLib.idle_add(show, texture)
 
             threading.Thread(target=work, name="DeckLinkPicked", daemon=True).start()
+
+    def _open_picker(self, open_):
+        picked = bool(pick_of(self.settings))
+        self.picker_open = bool(open_) or not picked
+        self.picker.set_visible(self.picker_open)
+        self.change.set_visible(picked)
+        self.change.set_label("Hide the lists" if self.picker_open else "Change…")
+        self.change.set_tooltip_text(None if self.picker_open else "Pick something else for this key to run")
+        if self.picker_open and open_ and picked:
+            # the list the pick is in, at its row
+            (self.tab_actions if self.picked_action() else self.tab_bindings).set_active(True)
+            self._show_selected()
+
+    def _fit_list(self, later=True):
+        """
+        The list is as tall as what it lists, up to what StreamController's window has left under
+        the rows above it, so that the lists and what stands under them are in sight together.
+        """
+        if not self.alive:
+            return False
+        try:
+            needs = self.list.measure(Gtk.Orientation.VERTICAL, max(self.list.get_width(), 200))[1]
+            around = self.widget.get_ancestor(Gtk.ScrolledWindow)
+            room = (around.get_height() if around is not None else 0) or LIST_HEIGHT + LIST_AROUND
+            height = max(LIST_ROW, min(needs, max(LIST_HEIGHT, room - LIST_AROUND)))
+        except Exception:  # noqa: BLE001 - only a convenience
+            height = LIST_HEIGHT
+        self.scrolled.set_max_content_height(-1)
+        self.scrolled.set_min_content_height(height)
+        self.scrolled.set_max_content_height(height)
+        if later:
+            # rows that were added a moment ago are measured rightly only once GTK has laid them out
+            GLib.idle_add(self._fit_list, False)
+        return False
+
+    def _show_selected(self):
+        """Scroll the list (only the list) to the row that is picked."""
+        row = getattr(self, "selected_row", None)
+        if row is None:
+            return
+
+        def scroll():
+            try:
+                ok, bounds = row.compute_bounds(self.list)
+                if ok and self.alive:
+                    adjustment = self.scrolled.get_vadjustment()
+                    adjustment.set_value(max(0, min(bounds.get_y() - 80, adjustment.get_upper() - adjustment.get_page_size())))
+            except Exception:  # noqa: BLE001 - only a convenience
+                pass
+            return False
+
+        GLib.timeout_add(200, scroll)
 
     def _row(self, picture, title, subtitle, selected, on_pick, tag=None):
         row = Gtk.ListBoxRow(activatable=True)
@@ -405,6 +620,7 @@ class SettingsArea:
         if selected:
             line.append(Gtk.Image(icon_name="object-select-symbolic"))
             row.add_css_class("activatable")
+            self.selected_row = row
         row.set_child(line)
         return row
 
@@ -426,16 +642,21 @@ class SettingsArea:
             self.list.remove(child)
             child = following
         self.picture_rows = []
+        self.selected_row = None
         self.hidden_note.set_label("")
+        self.hidden_note.set_visible(False)
         lists = self.lists
 
         def empty(text):
             self.list.append(self._header(text))
 
-        if not lists:
-            return empty("Asking HubDeck…")
-        if not lists.get("ok"):
-            return empty("No lists while HubDeck can't be reached.")
+        def note(text):
+            self.hidden_note.set_label(text)
+            self.hidden_note.set_visible(bool(text))
+
+        if not lists or not lists.get("ok"):
+            empty("No lists while HubDeck can't be reached." if lists else "Asking HubDeck…")
+            return self._fit_list()
         shown = 0
         if self.tab == "bindings":
             for group in lists["bindings"]["groups"]:
@@ -453,12 +674,12 @@ class SettingsArea:
             h = lists["bindings"].get("hidden") or {}
             parts = []
             if h.get("nothing"):
-                parts.append(f"{h['nothing']} control{'' if h['nothing'] == 1 else 's'} that run nothing")
+                parts.append("1 control that runs nothing" if h["nothing"] == 1 else f"{h['nothing']} controls that run nothing")
             if h.get("unknown"):
                 parts.append(f"{h['unknown']} whose action HubDeck doesn't have (a plugin not installed?)")
             if h.get("drafts"):
                 parts.append(f"{h['drafts']} draft profile{'' if h['drafts'] == 1 else 's'}")
-            self.hidden_note.set_label(f"Not listed: {', '.join(parts)}." if parts else "")
+            note(f"Not listed: {', '.join(parts)}." if parts else "")
         else:
             for group in lists["actions"]["groups"]:
                 items = [i for i in group["items"] if self.usable(i["inputs"]) and self.matches(i["name"], i["description"], i["action"], group["title"])]
@@ -472,9 +693,10 @@ class SettingsArea:
                     self.picture_rows.append((picture, "action", item))
                     shown += 1
             if lists["actions"].get("hidden"):
-                self.hidden_note.set_label("Not listed: timers, clocks and pomodoros, which HubDeck runs only on its own deck.")
+                note("Not listed: timers, clocks and pomodoros, which HubDeck runs only on its own deck.")
         if not shown:
             empty("Nothing matches." if self.query else "No controls are set in HubDeck's profiles." if self.tab == "bindings" else "HubDeck lists no actions.")
+        self._fit_list()
         self._load_pictures(list(self.picture_rows))
 
     def _load_pictures(self, rows):
@@ -496,38 +718,51 @@ class SettingsArea:
         self.action.set_settings(dict(self.settings))
         self.action.draw()
 
+    def flush(self):
+        """What was typed a moment ago is stored now (the settings are being closed)."""
+        if self.save_timer:
+            GLib.source_remove(self.save_timer)
+            self.save_timer = None
+            self.save()
+
     def pick_binding(self, item):
+        self.flush()
         self.settings = {"profile": item["profile"], "control": item["control"], "label": item["label"], "inputs": item["inputs"]}
         self.save()
         self.action.plugin_base.log(f"{self.action._name()}: set to {item['label']} ({item['control']} of profile {item['profile']}).")
+        self.picker_open = False
         self.render()
 
     def pick_action(self, item):
-        params = {}
-        for p in item["params"]:
-            if isinstance(p, dict) and isinstance(p.get("key"), str):
-                params[p["key"]] = p.get("default", "")
-        self.settings = {"action": item["action"], "params": params, "label": item["name"], "inputs": item["inputs"]}
+        self.flush()
+        self.settings = {"action": item["action"], "params": defaults_of(item), "label": item["name"], "inputs": item["inputs"]}
         self.save()
         self.action.plugin_base.log(f"{self.action._name()}: set to HubDeck's action {item['name']} ({item['action']}).")
+        self.picker_open = False
         self.render()
 
     def _on_row(self, _list, row):
         pick = getattr(row, "decklink_pick", None)
         if pick:
-            pick()
+            # after GTK is done with the click: picking takes the row away and folds the lists
+            GLib.idle_add(lambda: self.alive and pick() and False)
 
     def _set_tab(self, tab):
         if self.tab != tab:
             self.tab = tab
             self.show_list()
+            # the other list from its start, or at the row that is picked
+            if getattr(self, "selected_row", None) is None:
+                self.scrolled.get_vadjustment().set_value(0)
+            else:
+                self._show_selected()
 
     def _on_search(self, entry):
         self.query = entry.get_text().strip()
         self.show_list()
 
-    def _on_folder(self, row):
-        folder = row.get_text().strip()
+    def _on_folder(self, *_):
+        folder = self.folder_entry.get_text().strip()
         settings = self.action.plugin_base.get_settings()
         settings["hubdeck-folder"] = folder
         self.action.plugin_base.set_settings(settings)
@@ -549,109 +784,25 @@ class SettingsArea:
                 self.save()
                 return False
 
-            self.save_timer = GLib.timeout_add(500, fire)
+            self.save_timer = GLib.timeout_add(400, fire)
         else:
             self.save()
-        self.refresh_visibility()
-
-    def refresh_visibility(self):
-        params = self.settings.get("params") or {}
-        for row, param in self.form_rows:
-            when = param.get("when")
-            visible = True
-            if isinstance(when, list) and len(when) >= 2 and isinstance(when[1], list):
-                visible = str(params.get(when[0], "")) in [str(v) for v in when[1]]
-            row.set_visible(visible)
-
-    def field(self, param, value):
-        kind = param.get("type")
-        title = param.get("label") or param.get("key")
-        if kind not in KNOWN_TYPES:
-            title = f"{title} (as JSON)"
-        if kind in ("select", "profile", "page"):
-            if kind == "select":
-                options = [(str(v), str(text)) for v, text in (param.get("options") or []) if True]
-            else:
-                lists = self.lists if self.lists and self.lists.get("ok") else {"choices": {"profiles": [], "pages": []}}
-                if kind == "profile":
-                    options = [("", "—")] + [(p["id"], p["name"]) for p in lists["choices"]["profiles"]]
-                else:
-                    options = [("", "The main page")] + [(p["id"], f"{p['name']} ({p['profile']})") for p in lists["choices"]["pages"]]
-            if not any(v == str(value if value is not None else "") for v, _ in options):
-                options.append((str(value if value is not None else ""), str(value if value is not None else "")))
-            row = Adw.ComboRow(title=title, model=Gtk.StringList.new([text for _, text in options]))
-            row.set_selected(next(i for i, (v, _) in enumerate(options) if v == str(value if value is not None else "")))
-            row.connect("notify::selected", lambda r, *_: self.set_param(param["key"], options[r.get_selected()][0] if kind != "select" else self._typed(param, options[r.get_selected()][0])))
-            return row
-        if kind == "number":
-            def finite(n):
-                return isinstance(n, (int, float)) and abs(n) < 1e15
-
-            low = param.get("min") if finite(param.get("min")) else -1e9
-            high = param.get("max") if finite(param.get("max")) else 1e9
-            step = param.get("step") if finite(param.get("step")) and param.get("step") else 1
-            row = Adw.SpinRow.new_with_range(low, high, step)
-            row.set_title(title)
-            try:
-                row.set_value(float(value))
-            except (TypeError, ValueError):
-                pass
-            row.set_digits(0 if float(step).is_integer() else 2)
-            row.connect("notify::value", lambda r, *_: self.set_param(param["key"], int(r.get_value()) if float(step).is_integer() else r.get_value(), later=True))
-            return row
-        if kind in ("text", "target", "hotkey", "app"):
-            row = Adw.EntryRow(title=title)
-            row.set_text("" if value is None else str(value))
-            if kind in TEXT_HINTS:
-                row.set_tooltip_text(TEXT_HINTS[kind])
-            row.connect("changed", lambda r: self.set_param(param["key"], r.get_text(), later=True))
-            return row
-        row = Adw.EntryRow(title=title)
-        row.set_text(json.dumps(value))
-
-        def changed(r):
-            try:
-                parsed = json.loads(r.get_text())
-            except ValueError:
-                r.add_css_class("error")
-                return
-            r.remove_css_class("error")
-            self.set_param(param["key"], parsed, later=True)
-
-        row.connect("changed", changed)
-        return row
-
-    @staticmethod
-    def _typed(param, text):
-        for v, _ in param.get("options") or []:
-            if str(v) == text:
-                return v
-        return text
 
     def show_form(self):
-        for row, _ in self.form_rows:
-            self.form.remove(row)
-        self.form_rows = []
-        if not self.picked_action():
-            self.form.set_visible(False)
+        child = self.form_fields.get_first_child()
+        while child is not None:
+            following = child.get_next_sibling()
+            self.form_fields.remove(child)
+            child = following
+        self.form.pickers = []
+        found = self.find_action(self.settings["action"]) if self.picked_action() else None
+        if not self.picked_action() or (not found and (not self.lists or not self.lists.get("ok"))):
+            self.form_box.set_visible(False)
             return
-        found = self.find_action(self.settings["action"])
-        if not found and (not self.lists or not self.lists.get("ok")):
-            self.form.set_visible(False)
-            return
-        params = self.settings.get("params") or {}
-        definitions = found[1]["params"] if found else []
-        self.form.set_title(f"{found[1]['name']}: its settings" if found else "Its settings")
-        self.form.set_description("This action has no settings." if found and not definitions else None)
-        for param in definitions:
-            if not isinstance(param, dict) or not isinstance(param.get("key"), str):
-                continue
-            row = self.field(param, params.get(param["key"]))
-            if param.get("help"):
-                row.set_tooltip_text(param["help"])
-                if hasattr(row, "set_subtitle"):
-                    row.set_subtitle(param["help"])
-            self.form.add(row)
-            self.form_rows.append((row, param))
-        self.form.set_visible(True)
-        self.refresh_visibility()
+        fields = found[1].get("fields") or [] if found else []
+        self.form_title.set_label(f"{found[1]['name']}: its settings" if found else "Its settings")
+        self.form_note.set_label("This action has no settings." if found and not fields else "")
+        self.form_note.set_visible(bool(found and not fields))
+        self.form_card.set_visible(bool(fields))
+        self.form.build(self.form_fields, fields, lambda: self.settings.get("params") or {}, self.set_param)
+        self.form_box.set_visible(True)

@@ -65,7 +65,7 @@ class HubDeckError(Exception):
 # The switch for `run` in HubDeck's window, as HubDeck names it (HubDeck: app/src/i18n.ts,
 # `plugins.run`), and where it is.
 RUN_SWITCH = "Let other programs run your controls and actions"
-RUN_SWITCH_PLACE = "Settings > Plugins"
+RUN_SWITCH_PLACE = "Settings > Plugins, under Advanced"
 RUN_OFF = f"HubDeck's switch \"{RUN_SWITCH}\" is off. Switch it on in HubDeck's {RUN_SWITCH_PLACE}; nothing has to be restarted."
 NO_RUN = "This HubDeck has no `run` (it took the request and did nothing): it needs a build with `run`."
 
@@ -158,6 +158,11 @@ class HubDeck:
                 self.on_back()
             except Exception as e:  # noqa: BLE001 - a listener's mistake must not break the request
                 self._log(f"after HubDeck came back: {e!r}")
+
+    def away(self):
+        """Whether the last request found HubDeck not answering (False before the first one)."""
+        with self._lock:
+            return self._health not in (None, "ok")
 
     def _unhealthy(self, error):
         with self._lock:
