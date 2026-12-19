@@ -1,9 +1,14 @@
-// Deck Link's deck against a real HubDeck *test copy* (not part of `npm test`): the test copy
-// starts Deck Link's HubDeck plugin from its plugins folder as it starts any plugin; the OpenDeck
-// plugin runs against the stand-in OpenDeck (fake-opendeck.mjs), whose deck draws real one-colour
-// PNGs. Presses go in through the test copy's `POST /api/test/input`; what HubDeck's keys show is
-// read back from `GET /api/deck/keys` (the key panel's last picture, a JPEG: compared as bytes
-// here; `<save folder>` keeps each one to look at).
+// HubDeck's controls running OpenDeck's actions, against a real HubDeck *test copy* (not part of
+// `npm test`): the test copy starts Deck Link's HubDeck plugin from its plugins folder as it starts
+// any Stream Deck-format plugin; the OpenDeck plugin runs against the stand-in OpenDeck
+// (fake-opendeck.mjs) with a config folder of its own, whose deck draws real one-colour PNGs.
+// Presses go in through the test copy's `POST /api/test/input`; what HubDeck's keys show is read
+// back from `GET /api/deck/keys` (the key panel's last picture, a JPEG: compared as bytes here;
+// `<save folder>` keeps each one to look at).
+//
+// The controls are set through HubDeck's API to actions that are on Deck Link's deck already (as
+// dragged there in OpenDeck's window): picking in the settings page needs HubDeck's window, which
+// this check does not drive (HANDOFF.md says how that was tried).
 //
 //   node test/hubdeck-deck-check.mjs <the test copy's data folder> [<save folder>]
 //
@@ -12,16 +17,17 @@
 // plugin's program once to see HubDeck start it again. It refuses a HubDeck that is not a test
 // copy (`HUBDECK_AUTOMATION=<folder>`).
 
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join, dirname, resolve } from "node:path";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { FakeOpenDeck, said } from "./fake-opendeck.mjs";
+import { ACTION_UUID, FakeOpenDeck, furnishConfig, said } from "./fake-opendeck.mjs";
 import { api, isTestCopy } from "./hubdeck-world.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sdFolder = join(here, "..", "io.github.catjak.decklink.sdPlugin");
-const hdSource = join(here, "..", "io.github.catjak.decklink.hubdeckPlugin");
+const hdSource = join(here, "..", "io.github.catjak.decklink.for-hubdeck.sdPlugin");
 const folder = process.argv[2] ? resolve(process.argv[2]) : "";
 const saveIn = process.argv[3] ? resolve(process.argv[3]) : "";
 if (!folder) {
@@ -29,10 +35,11 @@ if (!folder) {
   process.exit(2);
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const PLUGIN = "io.github.catjak.decklink";
-const KEY = `${PLUGIN}/key`;
-const DIAL = `${PLUGIN}/dial`;
+const PLUGIN = "io.github.catjak.decklink.for-hubdeck";
+const ACTION = `${PLUGIN}/${PLUGIN}.opendeck`;
 const DEV = "vd-hubdeck";
+/** The uuid the stand-in OpenDeck gives another plugin's action of this name. */
+const standin = (name) => `com.example.standin.${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 const PROFILE = "Deck Link check: OpenDeck";
 
 const hub = api(folder);
@@ -43,22 +50,17 @@ if (!(await isTestCopy(hub))) {
 
 // ---- the plugin in HubDeck's plugins folder ----
 const plugins = join(folder, "plugins");
-const installedAt = () => {
-  for (const name of existsSync(plugins) ? readdirSync(plugins) : []) {
-    try {
-      if (JSON.parse(readFileSync(join(plugins, name, "manifest.json"), "utf8")).id === PLUGIN) return join(plugins, name);
-    } catch {}
-  }
-  return null;
-};
-let installed = installedAt();
-if (!installed) {
-  installed = join(plugins, "deck-link");
-  cpSync(hdSource, installed, { recursive: true, filter: (src) => !/(link\.json|debug\.txt)$/.test(src) });
+const installed = join(plugins, `${PLUGIN}.sdPlugin`);
+const runtime = (path) => /(^|[/\\])(link\.json|debug\.txt|status\.json)$/.test(path);
+function filesOf(root, at = root) {
+  return readdirSync(at, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesOf(root, join(at, e.name)) : [relative(root, join(at, e.name))])).filter((f) => !runtime(f));
+}
+if (!existsSync(join(installed, "manifest.json"))) {
+  cpSync(hdSource, installed, { recursive: true, filter: (src) => !runtime(src) });
   console.error(`Deck Link's HubDeck plugin put into ${installed}. HubDeck finds plugins when it starts: start the test copy again, then run this again.`);
   process.exit(2);
 }
-const differs = ["manifest.json", "plugin.mjs", "lib/keys.mjs", "lib/link.mjs"].filter((f) => readFileSync(join(installed, f), "utf8") !== readFileSync(join(hdSource, f), "utf8"));
+const differs = filesOf(hdSource).filter((f) => !existsSync(join(installed, f)) || !readFileSync(join(installed, f)).equals(readFileSync(join(hdSource, f))));
 if (differs.length) {
   console.error(`${installed} is not this repository's plugin (${differs.join(", ")} differ): copy ${hdSource} over it and start the test copy again.`);
   process.exit(2);
@@ -88,7 +90,7 @@ const logFile = join(folder, "logs", "hubdeck.log");
 const hubLog = () => readFileSync(logFile, "utf8");
 const logStart = hubLog().length;
 const logSince = (at) => hubLog().slice(at);
-const linkFile = join(installed, "link.json");
+const linkFile = join(folder, "deck-link", "link.json");
 const tokens = new Set([readFileSync(join(folder, "api-token"), "utf8").trim()]);
 const readLink = () => {
   const link = JSON.parse(readFileSync(linkFile, "utf8"));
@@ -119,13 +121,14 @@ async function panelAfter(from, name) {
 }
 
 let od = null;
+const config = join(mkdtempSync(join(tmpdir(), "decklink-check-")), "opendeck");
 try {
   // ---- HubDeck's side, before OpenDeck ----
   const catalog = await must("GET catalog", hub.get("catalog"));
   const ours = catalog.actions.filter((a) => a.id.startsWith(`${PLUGIN}/`));
-  report(ours.some((a) => a.id === KEY && a.name === "OpenDeck key") && ours.some((a) => a.id === DIAL && a.name === "OpenDeck dial"), "HubDeck lists the plugin's two actions", ours.map((a) => `${a.id} "${a.name}"`).join(", "));
-  report(/plugin io\.github\.catjak\.decklink: Deck Link [\d.]+ started/.test(hubLog()), "HubDeck started the plugin, and its line is in HubDeck's log", hubLog().split("\n").filter((l) => l.includes(`plugin ${PLUGIN}`)).slice(-1)[0]);
-  report(existsSync(linkFile) && (statSync(linkFile).mode & 0o777) === 0o600, "the plugin wrote link.json, readable by this user only", existsSync(linkFile) ? (statSync(linkFile).mode & 0o777).toString(8) : "no link.json");
+  report(ours.length === 1 && ours[0].id === ACTION && ours[0].name === "OpenDeck action", "HubDeck lists the plugin's action", ours.map((a) => `${a.id} "${a.name}"`).join(", "));
+  report(/plugin io\.github\.catjak\.decklink\.for-hubdeck: Deck Link [\d.]+ started/.test(hubLog()), "HubDeck started the plugin, and its line is in HubDeck's log", hubLog().split("\n").filter((l) => l.includes(`plugin ${PLUGIN}`)).slice(-1)[0]);
+  report(existsSync(linkFile) && (statSync(linkFile).mode & 0o777) === 0o600 && !existsSync(join(installed, "link.json")), "the plugin wrote link.json next to HubDeck's plugins folder (not into the folder HubDeck serves), readable by this user only", existsSync(linkFile) ? (statSync(linkFile).mode & 0o777).toString(8) : "no link.json");
   const firstLink = readLink();
 
   // ---- a profile of HubDeck's controls set to OpenDeck's keys and dials ----
@@ -136,27 +139,29 @@ try {
     index = await must("GET profiles", hub.get("profiles"));
     profile = index.profiles.find((p) => p.name === PROFILE);
   }
-  const set = (control, action, params, icon) => must(`set ${control}`, hub.post(`profiles/${profile.id}/controls`, { control, binding: { action, params, look: { icon } } }));
-  await set("keys.0", KEY, { key: "1" }, "square");
-  await set("keys.1", KEY, { key: "2" }, "square");
-  await set("keys.2", KEY, { key: "3" }, "square");
-  await set("keys.3", KEY, { key: "4" }, "square");
-  await set("keys.4", KEY, { key: "2" }, "square");
-  await set("dial", DIAL, { dial: "1" }, "circle-dot");
-  await set("knobs.0", DIAL, { dial: "1" }, "circle-dot");
+  // what the plugin stores for a control when its settings page picks an action (lib/controls.mjs)
+  const set = (control, where, index, action, name) => must(`set ${control}`, hub.post(`profiles/${profile.id}/controls`, { control, binding: { action: ACTION, params: { control: where, index, action, name, plugin: "Stand-in Plugin", title: "", from: null }, look: {} } }));
+  await set("keys.0", "key", 0, standin("Run command"), "Run command");
+  await set("keys.1", "key", 1, standin("Mute"), "Mute");
+  await set("keys.2", "key", 2, ACTION_UUID, "HubDeck action");
+  await set("keys.3", "key", 3, standin("Gone"), "Gone");
+  await set("keys.4", "key", 1, standin("Mute"), "Mute");
+  await set("dial", "dial", 0, standin("Volume dial"), "Volume dial");
+  await set("knobs.0", "dial", 0, standin("Volume dial"), "Volume dial");
   await must("activate", hub.post(`profiles/${profile.id}/activate`));
   await sleep(1500);
   const before = await panel("before-opendeck");
   report(Boolean(before), "the key panel's picture can be read back (GET /api/deck/keys)");
 
   // ---- OpenDeck's side: the real plugin, the stand-in OpenDeck with real pictures ----
-  od = await new FakeOpenDeck({ quiet: true, pictures: "png" }).start();
+  const half = furnishConfig(config, { source: sdFolder });
+  od = await new FakeOpenDeck({ quiet: true, pictures: "png", config }).start();
   od.place({ device: DEV, position: 0, name: "Run command" });
   od.place({ device: DEV, position: 1, name: "Mute", states: 2 });
   const loop = od.place({ device: DEV, position: 2, kind: "own", settings: { profile: profile.id, control: "keys.2", label: "Back to HubDeck", inputs: ["press"] } });
   od.place({ device: DEV, controller: "Encoder", position: 0, name: "Volume dial" });
   let logAt = hubLog().length;
-  od.spawnPlugin({ folder: sdFolder, env: { DECKLINK_HUBDECK_FOLDER: folder, DECKLINK_DEBUG: "1", DECKLINK_LINK_MS: "500" } });
+  od.spawnPlugin({ folder: half, env: { DECKLINK_HUBDECK_FOLDER: folder, DECKLINK_OPENDECK_FOLDER: config, DECKLINK_DEBUG: "1", DECKLINK_LINK_MS: "500" } });
   const linked = await until(() => /linked to HubDeck's Deck Link plugin/.test(od.pluginLog.join("\n")) && /OpenDeck's Deck Link plugin linked/.test(logSince(logAt)));
   report(linked && od.devices.has(DEV), "OpenDeck's plugin adds the deck and links to the plugin HubDeck started", od.pluginLog.filter((l) => /deck|link/i.test(l) && !l.includes("debug:")).join(" | "));
   const shown = await panelAfter(before, "pictures");
@@ -217,7 +222,10 @@ try {
   n = od.otherEvents.length;
   await hub.post("test/input", { kind: "keys", index: 3, gesture: "press" });
   await sleep(800);
-  report(od.otherEvents.length === n && od.dropped.length === 0 && od.exited === null, "a key with no OpenDeck action: nothing happens, nothing fails");
+  const notRun = logSince(logStart).split("\n").filter((l) => /keys\.3: not run: OpenDeck has no action any more where "Gone" was/.test(l));
+  report(od.otherEvents.length === n && od.dropped.length === 0 && od.exited === null && notRun.length === 1, "a control whose action is no longer on OpenDeck's deck: nothing is sent, nothing fails, one line says to pick again", notRun[0]?.replace(/^\[[^\]]+\]\[[^\]]+\]/, "").trim());
+  const firsts = logSince(logStart).split("\n").filter((l) => /keys\.0: first press went through to OpenDeck \("Run command", key 1 of its deck\)/.test(l));
+  report(firsts.length === 1, "the first press of a control that went through is in HubDeck's log, once", firsts[0]?.replace(/^\[[^\]]+\]\[[^\]]+\]/, "").trim());
 
   // ---- the loop ----
   logAt = hubLog().length;
@@ -231,7 +239,7 @@ try {
   await until(() => (od.alerts[loop] ?? 0) >= alerts + 3, 3000);
   const refusals = od.pluginLog.slice(odLogAt).filter((l) => /would press this deck again; not run/.test(l));
   const ran = logSince(logAt).split("\n").filter((l) => /run|keys\.2/.test(l) && !l.includes(`plugin ${PLUGIN}:`));
-  report((od.alerts[loop] ?? 0) === alerts + 3 && refusals.length === 1, "the loop: OpenDeck's key 3 is set to run keys.2, which presses OpenDeck's key 3: not run, one line", `${refusals[0] ?? "no line"}${ran.length ? ` | HubDeck: ${ran.join(" | ")}` : ""}`);
+  report((od.alerts[loop] ?? 0) === alerts + 3 && refusals.length === 1, "the loop: key 3 of Deck Link's deck is set to run keys.2, which presses that key: not run, one line", `${refusals[0] ?? "no line"}${ran.length ? ` | HubDeck: ${ran.join(" | ")}` : ""}`);
 
   // ---- HubDeck starts the plugin again after it stops ----
   n = od.otherEvents.length;
@@ -242,7 +250,7 @@ try {
   process.kill(pid, "SIGKILL");
   const letGo = await until(() => events("Run command", n).some((e) => e.event === "keyUp"), 5000);
   report(letGo && od.pluginLog.some((l) => /let go of key 1/.test(l)), "the plugin's program killed while keys.0 holds OpenDeck's key 1: OpenDeck lets go of it");
-  const restarted = await until(() => /plugin io\.github\.catjak\.decklink stopped/.test(logSince(logAt)) && /plugin io\.github\.catjak\.decklink [\d.]+ started/.test(logSince(logAt)), 12000);
+  const restarted = await until(() => /plugin io\.github\.catjak\.decklink\.for-hubdeck stopped/.test(logSince(logAt)) && /plugin io\.github\.catjak\.decklink\.for-hubdeck [\d.]+ started/.test(logSince(logAt)), 12000);
   const relinked = await until(() => /OpenDeck's Deck Link plugin linked/.test(logSince(logAt)), 10000);
   const link = readLink();
   report(restarted && relinked && link.pid !== pid && link.port !== firstLink.port, "HubDeck starts it again; it links again on a new port", logSince(logAt).split("\n").filter((l) => l.includes(PLUGIN)).map((l) => l.replace(/^\[[^\]]+\]\[[^\]]+\]/, "").trim()).join(" | "));
@@ -262,7 +270,7 @@ try {
     await sleep(300);
   }
   await sleep(1000);
-  const notPressed = logSince(logAt).split("\n").filter((l) => /not pressed: OpenDeck's Deck Link plugin is not linked/.test(l));
+  const notPressed = logSince(logAt).split("\n").filter((l) => /not run: OpenDeck's Deck Link plugin is not linked/.test(l));
   report(away && without !== plain && notPressed.length === 1, "OpenDeck's plugin stops: HubDeck's keys change, three presses give one line", notPressed[0]?.replace(/^\[[^\]]+\]\[[^\]]+\]/, "").trim());
 
   const all = logSince(logStart) + od.pluginLog.join("\n");
@@ -272,6 +280,7 @@ try {
   report(false, "the check itself", e?.stack ?? String(e));
 } finally {
   await od?.stop();
+  rmSync(dirname(config), { recursive: true, force: true });
   const desk = (await hub.get("profiles")).answer?.profiles?.find((p) => p.name === "Everyday desk");
   if (desk) await hub.post(`profiles/${desk.id}/activate`);
 }
