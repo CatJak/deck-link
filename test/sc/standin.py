@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-PLUGIN = os.path.join(ROOT, "io_github_catjak_decklink")
+PLUGIN = os.path.join(ROOT, "for-streamcontroller", "io_github_catjak_decklink")
 FIXTURES = os.path.join(ROOT, "test", "fixtures")
 if PLUGIN not in sys.path:
     sys.path.insert(0, PLUGIN)

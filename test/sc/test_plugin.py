@@ -26,8 +26,8 @@ from decklink.hubdeck_keys import HubDeckService, KeyRuns  # noqa: E402
 from decklink.hubdeck_lists import action_groups, binding_groups, choices, control_name, look_of, parse_control, pick_of, run_body, short_title  # noqa: E402
 from decklink.link import LinkClient, link_file, proof  # noqa: E402
 
-HD_HALF = os.path.join(ROOT, "io.github.catjak.decklink.for-hubdeck.sdPlugin")
-OD_LISTS = os.path.join(ROOT, "io.github.catjak.decklink.sdPlugin", "lib", "hubdeck-lists.mjs")
+HD_HALF = os.path.join(ROOT, "for-hubdeck", "io.github.catjak.decklink.for-hubdeck.sdPlugin")
+OD_LISTS = os.path.join(ROOT, "for-opendeck", "io.github.catjak.decklink.sdPlugin", "lib", "hubdeck-lists.mjs")
 
 
 def until(check, what, timeout=5.0):
@@ -96,7 +96,7 @@ class ListsTest(unittest.TestCase):
         self.assertEqual(version_tuple("1.5.0-beta.16"), (1, 5, 0))
 
     def test_streamcontroller_versions_with_their_betas(self):
-        manifest = json.load(open(os.path.join(ROOT, "io_github_catjak_decklink", "manifest.json"), encoding="utf-8"))
+        manifest = json.load(open(os.path.join(ROOT, "for-streamcontroller", "io_github_catjak_decklink", "manifest.json"), encoding="utf-8"))
         needs = manifest["minimum-app-version"]
         self.assertEqual((needs, manifest["app-version"]), ("1.5.0-beta.16", "1.5.0-beta.16"))
         self.assertTrue(app_at_least("1.5.0-beta.16", needs))

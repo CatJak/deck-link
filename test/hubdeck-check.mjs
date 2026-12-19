@@ -18,7 +18,7 @@ import { FakeOpenDeck } from "./fake-opendeck.mjs";
 import { api, isTestCopy, setUpWorld, DESK, STREAM } from "./hubdeck-world.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const pluginFolder = join(here, "..", "io.github.catjak.decklink.sdPlugin");
+const pluginFolder = join(here, "..", "for-opendeck", "io.github.catjak.decklink.sdPlugin");
 const folder = process.argv[2] ? resolve(process.argv[2]) : "";
 if (!folder) {
   console.error("usage: node test/hubdeck-check.mjs <HubDeck test copy's data folder>");

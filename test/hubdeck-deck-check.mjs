@@ -26,8 +26,8 @@ import { ACTION_UUID, FakeOpenDeck, furnishConfig, said } from "./fake-opendeck.
 import { api, isTestCopy } from "./hubdeck-world.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const sdFolder = join(here, "..", "io.github.catjak.decklink.sdPlugin");
-const hdSource = join(here, "..", "io.github.catjak.decklink.for-hubdeck.sdPlugin");
+const sdFolder = join(here, "..", "for-opendeck", "io.github.catjak.decklink.sdPlugin");
+const hdSource = join(here, "..", "for-hubdeck", "io.github.catjak.decklink.for-hubdeck.sdPlugin");
 const folder = process.argv[2] ? resolve(process.argv[2]) : "";
 const saveIn = process.argv[3] ? resolve(process.argv[3]) : "";
 if (!folder) {
