@@ -437,13 +437,12 @@ class DeckSideTest(unittest.TestCase):
             self.assertIsNone(self.side._link_path())
         self.assertEqual(self.log.count("is not installed"), 1)
         self.install("0.3.0")
-        self.side._found = None
         for _ in range(3):
             self.assertIsNone(self.side._link_path())
         self.assertEqual(self.log.count("links to StreamController from version 0.4.0 on"), 1)
         self.assertEqual(self.deck.adds, 0)
+        # the newer plugin goes into the same folder: noticed without a restart of StreamController
         self.install("0.4.0")
-        self.side._found = None
         self.assertEqual(self.side._link_path(), os.path.join(self.data, "deck-link", "streamcontroller", "link.json"))
         self.assertEqual(self.deck.adds, 1)
         self.assertEqual(self.log.count("HubDeck's Deck Link plugin found in"), 1)

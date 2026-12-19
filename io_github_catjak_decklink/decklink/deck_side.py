@@ -183,7 +183,6 @@ class DeckSide:
         self._slots = []
         self._down = set()
         self._found = None
-        self._found_in = None
         self._said_missing = False
         self._said_old = False
         self._said_too_old = False
@@ -193,6 +192,8 @@ class DeckSide:
         self._stopped = False
         self._describe_timer = None
         self._status_said = ""
+        # the heartbeat and the link's thread both write the status file
+        self._status_lock = threading.Lock()
 
     @property
     def linked(self):
@@ -240,11 +241,9 @@ class DeckSide:
         if not self._status_file or self._stopped:
             return
         try:
-            text = json.dumps(self.status(), indent=2)
-            temporary = f"{self._status_file}.{os.getpid()}.tmp"
-            with open(temporary, "w", encoding="utf-8") as f:
-                f.write(text)
-            os.replace(temporary, self._status_file)
+            status = self.status()
+            with self._status_lock:
+                write_json(self._status_file, status)
         except OSError as e:
             if self._status_said != str(e):
                 self._status_said = str(e)
@@ -260,10 +259,9 @@ class DeckSide:
     def _link_path(self):
         """The link file of HubDeck's Deck Link plugin, or None while it is not installed. Adds the deck once it is."""
         looked = self.hd.candidates()
-        key = "\0".join(looked)
-        if not self._found or not self._found.get("folder") or self._found_in != key or not os.path.exists(os.path.join(self._found["folder"], "manifest.json")):
-            self._found = find_hubdeck_plugin(looked)
-            self._found_in = key
+        # looked for at each try (every few seconds while not linked, lib/link.py): a plugin installed,
+        # put in place of another version or deleted is noticed without a restart of StreamController
+        self._found = find_hubdeck_plugin(looked)
         self.write_status()
         found = self._found
         if found["old"] and not self._said_old:
