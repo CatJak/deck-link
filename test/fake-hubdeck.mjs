@@ -1,4 +1,6 @@
-// A stand-in for HubDeck's local HTTP API, answering with what a real HubDeck test copy answered
+// Stand-ins for HubDeck: its local HTTP API (`FakeHubDeck`) and its host of Stream Deck-format
+// plugins with their settings pages (`FakePluginHost`, further down).
+// The API answers with what a real HubDeck test copy answered
 // (test/fixtures, captured 2026-12-17 from the branch personal/multi-hub-linux; the catalog trimmed
 // to keep it small). It checks `run` the way HubDeck does for what the tests need (HubDeck:
 // app/src-tauri/src/engine/run.rs `check`, api.rs `preview`, plugins.rs `serve_http`).
@@ -7,9 +9,9 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { basename, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { WebSocketServer } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const load = (name) => JSON.parse(readFileSync(join(fixtures, name), "utf8"));
@@ -182,48 +184,94 @@ export class FakeHubDeck {
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** sdplugins.rs `place`: keys are a keypad, everything else an encoder. */
+export function placeOf(context) {
+  const base = String(context).split(":")[0];
+  const control = base.includes("/") ? base.slice(base.lastIndexOf("/") + 1) : base;
+  const key = /^keys\.(\d+)$/.exec(control);
+  if (key) return { controller: "Keypad", coordinates: { column: Number(key[1]) % 5, row: Math.floor(Number(key[1]) / 5) } };
+  const n = /\.(\d+)$/.exec(control);
+  return { controller: "Encoder", coordinates: { column: control === "dial" || !n ? 0 : Number(n[1]) + 1, row: 0 } };
+}
+
 /**
- * A stand-in for HubDeck's host of its own (not Stream Deck) plugins, as far as a plugin sees it.
- * Modelled on HubDeck's source (branch feature/run-action, 4b624b9, 0.2.8 and `run`):
- * - start: engine/plugins.rs `launch` (the manifest's `command` split at spaces, a program in the
- *   plugin's folder before one on the PATH, run in the plugin's folder with HUBDECK_PORT,
- *   HUBDECK_PLUGIN and HUBDECK_TOKEN; the token is made once per HubDeck run, `start`;
- *   output not redirected), `watch` (a plugin that ended is started again 3 s after it is seen
- *   to end, checked every 2 s, at most 5 times in a row);
- * - the connection: plugins.rs `connection` (the first message must be `register` with the
- *   plugin's id and token, else `{"event": "error", "message": "unknown plugin or token"}` and the
- *   connection closes; then `willAppear` for its controls on screen), `set_visible` (willDisappear
- *   when a control's action goes, willAppear when it comes or its settings change), `input`
- *   (keyDown, keyUp, dialRotate with the binding's settings), `Outbox` (a message for a plugin that
- *   is not connected is dropped);
- * - what it takes: engine/mod.rs `on_plugin` (setTitle, setImage if images.rs `safe_data_uri`
- *   passes, else the picture is cleared; setState; log; anything else is answered with `error`),
- *   `report_visible` (what a plugin set on a control that left the screen is forgotten).
+ * A stand-in for HubDeck's host of Stream Deck-format plugins, as far as a plugin and its settings
+ * page see it. Modelled on HubDeck's source (branch feature/run-action, 4b624b9, 0.2.8):
+ * - which folders: engine/sdplugins.rs `parse` (a manifest with `Actions`; the plugin's uuid is the
+ *   manifest's `UUID`, else the folder's name without `.sdPlugin`; an `OS` list must name "mac" or
+ *   "windows", `platform`, which is "mac" on Linux too, else the plugin is not started);
+ * - start: sdplugins.rs `launch` and `find_node` (`node <CodePath> -port <port> -pluginUUID <a
+ *   token made for this run> -registerEvent registerPlugin -info <json>` in the plugin's folder;
+ *   `info`: one device, `{id: "hubdeck"}`), engine/plugins.rs `watch` (a plugin that ended is
+ *   started again 3 s after it is seen to end, at most 5 times in a row);
+ * - the connection: plugins.rs `connection` (the first message must be `registerPlugin` with that
+ *   token, else `{"event": "error"}` and the connection closes; then `deviceDidConnect` and
+ *   `willAppear` for its controls on screen), sdplugins.rs `outgoing` (willAppear, willDisappear,
+ *   keyDown and keyUp for a key, dialDown, dialUp and dialRotate for anything else, with
+ *   `{settings, coordinates, controller}`);
+ * - what it takes: sdplugins.rs `incoming` and `late` (setTitle, setImage, setState, showOk and
+ *   showAlert are dropped for a control that does not show this plugin's action; setImage ""
+ *   gives back the action's own picture; showOk and showAlert are only logged), engine/mod.rs
+ *   `on_plugin` (`sdSettings`: the settings are stored in the profile if the control's action is
+ *   this plugin's; a picture must pass images.rs `safe_data_uri`), logMessage;
+ * - settings pages: sdplugins.rs `inspector_url` (a token per page), plugins.rs
+ *   `inspector_connection` (`registerPropertyInspector` with that token; the plugin hears
+ *   `propertyInspectorDidAppear` and `...DidDisappear`), sdplugins.rs `from_inspector` (setSettings
+ *   is stored and told to the plugin as `didReceiveSettings`; sendToPlugin goes to the plugin) and
+ *   `Incoming::Inspector` (sendToPropertyInspector, and didReceiveSettings after the plugin's own
+ *   setSettings, go to the page of that control).
  */
 export class FakePluginHost {
-  constructor({ folder, quiet = false, restartMs = 3000 }) {
+  constructor({ folder, quiet = false, restartMs = 3000, env = {} }) {
     this.folder = folder;
     this.quiet = quiet;
     this.restartMs = restartMs;
+    this.env = env;
     this.manifest = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8"));
+    this.uuid = this.manifest.UUID ?? basename(folder).replace(/\.sdPlugin$/, "");
     this.token = randomBytes(16).toString("hex");
-    /** context -> { action (as the binding stores it), settings } on screen now */
+    /** context -> { action (as the binding stores it, "<plugin>/<action uuid>"), settings } on screen now */
     this.visible = new Map();
     /** context -> { title, image, state } as the plugin set them */
     this.looks = new Map();
+    /** context -> the settings stored in the profile (`binding.params`) by a setSettings */
+    this.saved = new Map();
     /** what the plugin sent, in order */
     this.received = [];
+    /** what HubDeck drops, with why (the `late` rule) */
+    this.dropped = [];
+    /** showOk and showAlert: HubDeck only writes them to its debug log */
+    this.flashes = [];
     /** lines the plugin sent to HubDeck's log */
     this.logs = [];
-    /** the plugin's output (HubDeck leaves it where HubDeck's own goes) */
+    /** the plugin's output (HubDeck does not keep it) */
     this.pluginLog = [];
-    this.errorsSent = [];
+    this.global = {};
     this.socket = null;
     this.child = null;
     this.starts = 0;
     this.exits = [];
     this.held = false;
     this.restarts = 0;
+    /** page token -> context, and context -> the page's socket */
+    this.inspectors = new Map();
+    this.pageSockets = new Map();
+  }
+
+  get info() {
+    return {
+      application: { font: ".AppleSystemUIFont", language: "en", platform: "mac", platformVersion: "14.0.0", version: "6.9.0" },
+      plugin: { uuid: this.uuid, version: this.manifest.Version ?? "" },
+      devicePixelRatio: 2,
+      colors: {},
+      devices: [{ id: "hubdeck", name: "HubDeck", size: { columns: 5, rows: 3 }, type: 7 }],
+    };
+  }
+
+  /** Whether HubDeck starts this plugin at all (sdplugins.rs `launch`: its `OS` list, if any, names this platform). */
+  get supported() {
+    const systems = (this.manifest.OS ?? []).map((o) => o?.Platform);
+    return !systems.length || systems.includes("mac");
   }
 
   async start() {
@@ -236,12 +284,11 @@ export class FakePluginHost {
   }
 
   launch() {
-    const [program, ...args] = this.manifest.command.split(/\s+/).filter(Boolean);
-    const local = join(this.folder, program);
+    if (!this.supported) return null;
     this.starts++;
-    const child = spawn(existsSync(local) ? local : program, args, {
+    const child = spawn("node", [this.manifest.CodePath, "-port", String(this.port), "-pluginUUID", this.token, "-registerEvent", "registerPlugin", "-info", JSON.stringify(this.info)], {
       cwd: this.folder,
-      env: { ...process.env, HUBDECK_PORT: String(this.port), HUBDECK_PLUGIN: this.manifest.id, HUBDECK_TOKEN: this.token },
+      env: { ...process.env, ...this.env },
       stdio: ["ignore", "pipe", "pipe"],
     });
     this.child = child;
@@ -269,6 +316,13 @@ export class FakePluginHost {
 
   #restartTimer = null;
 
+  #words(event, context, extra = {}) {
+    const v = this.visible.get(context) ?? extra.binding;
+    const { controller, coordinates } = placeOf(context);
+    const payload = { settings: v?.settings ?? {}, coordinates, controller, ...(controller === "Encoder" ? {} : { isInMultiAction: false }), ...(extra.payload ?? {}) };
+    return { event, action: (v?.action ?? "").split("/")[1] ?? "", context, device: "hubdeck", payload };
+  }
+
   #connection(ws) {
     let who = null;
     ws.on("message", (raw) => {
@@ -279,17 +333,23 @@ export class FakePluginHost {
         return;
       }
       if (!who) {
-        if (m.event === "register" && m.plugin === this.manifest.id && m.token === this.token) {
-          who = m.plugin;
+        if (m.event === "registerPropertyInspector") {
+          who = "page";
+          return this.#page(ws, m.uuid);
+        }
+        if (m.event === "registerPlugin" && m.uuid === this.token) {
+          who = "plugin";
           this.socket?.close();
           this.socket = ws;
-          for (const [context, v] of this.visible) this.#to(ws, { event: "willAppear", action: v.action.split("/")[1], context, settings: v.settings });
+          this.#to(ws, { event: "deviceDidConnect", device: "hubdeck", deviceInfo: { name: "HubDeck", size: { columns: 5, rows: 3 }, type: 7 } });
+          for (const context of this.visible.keys()) this.#to(ws, this.#words("willAppear", context));
         } else {
           ws.send(JSON.stringify({ event: "error", message: "unknown plugin or token" }));
           ws.close();
         }
         return;
       }
+      if (who === "page") return;
       this.received.push(m);
       this.#take(m);
     });
@@ -307,29 +367,119 @@ export class FakePluginHost {
   }
 
   #take(m) {
-    const context = m.context ?? m.control ?? "";
+    const context = typeof m.context === "string" ? m.context : "";
+    const shown = this.visible.get(context);
+    const mine = shown && shown.action.split("/")[0] === this.uuid;
+    const p = m.payload;
+    if (["setTitle", "setImage", "setState", "setFeedback", "setFeedbackLayout", "showOk", "showAlert"].includes(m.event) && !mine) {
+      this.dropped.push({ why: `${m.event} for a control that does not show this plugin's action (late)`, m });
+      return;
+    }
     const look = { ...(this.looks.get(context) ?? {}) };
     switch (m.event) {
       case "setTitle":
-        look.title = typeof m.title === "string" ? m.title : null;
+        look.title = typeof p?.title === "string" ? p.title : null;
         break;
-      case "setImage":
-        look.image = typeof m.image === "string" && safeDataUri(m.image) ? m.image : null;
+      case "setImage": {
+        const image = typeof p?.image === "string" && p.image.trim() ? p.image.trim() : null;
+        look.image = image && safeDataUri(image) ? image : null;
         break;
+      }
       case "setState":
-        look.state = typeof m.state === "number" ? m.state : typeof m.state === "boolean" ? Number(m.state) : null;
+        look.state = Number.isInteger(p?.state) ? p.state : 0;
         break;
-      case "log":
-        this.logs.push(String(m.message ?? ""));
-        if (!this.quiet) console.log(`    hubdeck log: plugin ${this.manifest.id}: ${m.message}`);
+      case "showOk":
+      case "showAlert":
+        this.flashes.push(m);
+        return;
+      case "setSettings": {
+        if (shown && !mine) {
+          this.dropped.push({ why: "setSettings for a control that shows another plugin's action (late)", m });
+          return;
+        }
+        const settings = p && typeof p === "object" && !Array.isArray(p) ? p : {};
+        if (mine) {
+          shown.settings = settings;
+          this.saved.set(context, settings);
+        }
+        this.#to(this.pageSockets.get(context), { event: "didReceiveSettings", action: m.action, context, device: "hubdeck", payload: { settings } });
+        return;
+      }
+      case "getSettings":
+        this.send({ event: "didReceiveSettings", action: m.action, context, device: "hubdeck", id: m.id, payload: { settings: shown?.settings ?? {}, ...placeOf(context), isInMultiAction: false } });
+        return;
+      case "setGlobalSettings":
+        this.global = p && typeof p === "object" ? p : {};
+        return;
+      case "getGlobalSettings":
+        this.send({ event: "didReceiveGlobalSettings", id: m.id, payload: { settings: this.global } });
+        return;
+      case "sendToPropertyInspector":
+        this.#to(this.pageSockets.get(context), { event: "sendToPropertyInspector", action: m.action, context, payload: p });
+        return;
+      case "logMessage":
+        this.logs.push(String(p?.message ?? ""));
+        if (!this.quiet) console.log(`    hubdeck log: plugin ${this.uuid}: ${p?.message}`);
         return;
       default:
-        this.errorsSent.push(m);
-        this.send({ event: "error", message: `unknown event ${JSON.stringify(m.event)}` });
+        // sdplugins.rs `incoming`: anything else is not used by HubDeck
         return;
     }
     if (context) this.looks.set(context, look);
   }
+
+  // ---------- settings pages ----------
+
+  /** A settings page registered with the token HubDeck put into its address. */
+  #page(ws, token) {
+    const context = this.inspectors.get(token);
+    if (!context) return ws.close();
+    const v = this.visible.get(context);
+    const action = (v?.action ?? "").split("/")[1] ?? "";
+    this.pageSockets.set(context, ws);
+    this.send({ event: "propertyInspectorDidAppear", action, context, device: "hubdeck" });
+    ws.removeAllListeners("message");
+    ws.on("message", (raw) => {
+      let m;
+      try {
+        m = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+      const p = m.payload;
+      if (m.event === "setSettings") {
+        const settings = p && typeof p === "object" && !Array.isArray(p) ? p : {};
+        const shown = this.visible.get(context);
+        if (shown && shown.action.split("/")[0] === this.uuid) {
+          shown.settings = settings;
+          this.saved.set(context, settings);
+        }
+        this.send({ event: "didReceiveSettings", action, context, device: "hubdeck", payload: { settings, ...placeOf(context), isInMultiAction: false } });
+      } else if (m.event === "getSettings") this.#to(ws, { event: "didReceiveSettings", action, context, device: "hubdeck", id: m.id, payload: { settings: this.visible.get(context)?.settings ?? {} } });
+      else if (m.event === "sendToPlugin") this.send({ event: "sendToPlugin", action, context, payload: p });
+      else if (m.event === "logMessage") this.logs.push(String(p?.message ?? ""));
+    });
+    ws.on("close", () => {
+      if (this.pageSockets.get(context) === ws) this.pageSockets.delete(context);
+      this.send({ event: "propertyInspectorDidDisappear", action, context, device: "hubdeck" });
+    });
+  }
+
+  /**
+   * Open the settings page of a control, as selecting the control in HubDeck's window does: the
+   * page's address carries a new token, and the page registers with it (here a `FakePage`, which
+   * does what pi/pi.js does with its socket).
+   */
+  async openPage(context) {
+    const token = randomBytes(16).toString("hex");
+    this.inspectors.set(token, context);
+    const v = this.visible.get(context);
+    const page = new FakePage({ port: this.port, token, action: (v?.action ?? "").split("/")[1] ?? "", context, settings: v?.settings ?? {} });
+    await page.open();
+    return page;
+  }
+
+  // ---------- controls ----------
 
   /** A control set to one of the plugin's actions comes on screen (or its settings change). */
   show(context, action, settings) {
@@ -337,28 +487,25 @@ export class FakePluginHost {
     if (was && was.action !== action) this.hide(context);
     const same = was && was.action === action && JSON.stringify(was.settings) === JSON.stringify(settings);
     this.visible.set(context, { action, settings });
-    if (!same) this.send({ event: "willAppear", action: action.split("/")[1], context, settings });
+    if (!same) this.send(this.#words("willAppear", context));
   }
 
   /** The control leaves the screen (another page or profile, or another action). */
   hide(context) {
     const was = this.visible.get(context);
     if (!was) return;
+    this.send(this.#words("willDisappear", context));
     this.visible.delete(context);
     this.looks.delete(context);
-    this.send({ event: "willDisappear", action: was.action.split("/")[1], context });
   }
 
-  #input(context, event, extra = {}, binding = this.visible.get(context)) {
-    this.send({ event, action: binding.action.split("/")[1], context, settings: binding.settings, ...extra });
-  }
-
+  /** `binding`: for a control that is not on screen (`{action, settings}`). */
   down(context, binding) {
-    this.#input(context, "keyDown", {}, binding);
+    this.send(this.#words(placeOf(context).controller === "Encoder" ? "dialDown" : "keyDown", context, { binding }));
   }
 
   up(context, binding) {
-    this.#input(context, "keyUp", {}, binding);
+    this.send(this.#words(placeOf(context).controller === "Encoder" ? "dialUp" : "keyUp", context, { binding }));
   }
 
   async press(context, holdMs = 30, binding) {
@@ -368,7 +515,7 @@ export class FakePluginHost {
   }
 
   turn(context, ticks, binding) {
-    this.#input(context, "dialRotate", { ticks }, binding);
+    this.send(this.#words("dialRotate", context, { binding, payload: { ticks, pressed: false } }));
   }
 
   /** The plugin's program crashes (HubDeck starts it again). */
@@ -409,6 +556,76 @@ export class FakePluginHost {
       await pause(20);
     }
     throw new Error(`timed out waiting for ${typeof what === "function" ? what() : what}`);
+  }
+}
+
+/** What Deck Link's settings page does with its socket (pi/pi.js), without a browser. */
+export class FakePage {
+  constructor({ port, token, action, context, settings }) {
+    this.port = port;
+    this.token = token;
+    this.action = action;
+    this.context = context;
+    this.settings = settings;
+    /** every `sendToPropertyInspector` payload, in order */
+    this.received = [];
+    this.socket = null;
+  }
+
+  open() {
+    return new Promise((resolve, reject) => {
+      this.socket = new WebSocket(`ws://127.0.0.1:${this.port}`);
+      this.socket.on("open", () => {
+        this.socket.send(JSON.stringify({ event: "registerPropertyInspector", uuid: this.token }));
+        resolve();
+      });
+      this.socket.on("error", reject);
+      this.socket.on("message", (raw) => {
+        const m = JSON.parse(raw.toString());
+        if (m.event === "sendToPropertyInspector") this.received.push(m.payload);
+        else if (m.event === "didReceiveSettings") this.settings = m.payload.settings;
+      });
+    });
+  }
+
+  /** `sendToPlugin`, with the page's token as the context, as pi.js sends it (HubDeck puts the control's in). */
+  toPlugin(payload) {
+    this.socket.send(JSON.stringify({ event: "sendToPlugin", action: this.action, context: this.token, payload }));
+  }
+
+  /** The last message of a type, or undefined. */
+  last(type) {
+    return this.received.findLast((p) => p.type === type);
+  }
+
+  /** Send, and wait for the next answer of a type. */
+  async ask(payload, type, ms = 8000) {
+    const from = this.received.length;
+    this.toPlugin(payload);
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const found = this.received.slice(from).find((p) => p.type === type);
+      if (found) return found;
+      await pause(20);
+    }
+    throw new Error(`the page got no ${type} for ${JSON.stringify(payload).slice(0, 120)}`);
+  }
+
+  async until(check, what, ms = 5000) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (check()) return;
+      await pause(20);
+    }
+    throw new Error(`timed out waiting for ${typeof what === "function" ? what() : what}`);
+  }
+
+  async close() {
+    if (!this.socket || this.socket.readyState > 1) return;
+    await new Promise((r) => {
+      this.socket.once("close", r);
+      this.socket.close();
+    });
   }
 }
 

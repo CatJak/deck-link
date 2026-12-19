@@ -28,15 +28,75 @@
 //   `setBrightness` (0 when it sleeps, device_sleep.rs `sleep_device`). The stand-in's JPEGs are
 //   not pictures: their bytes say what OpenDeck would draw (see `drawn`). With `pictures: "png"`
 //   they are real pictures instead (one colour each, PNG), for a real HubDeck to draw.
+// With a config folder (`config`), also what Deck Link's deck needs of OpenDeck's files and window,
+// read in OpenDeck 2.14.3 and tried with a real one (HANDOFF.md says how):
+// - a device's profile is read from `profiles/<device>/<profile>.json` when the device registers
+//   (instances of plugins that are not installed are dropped) and saved again; `deregisterDevice`
+//   saves it and forgets the device; both are told to the plugins as `deviceDidConnect` and
+//   `deviceDidDisconnect` (events/inbound/devices.rs, store/profiles.rs);
+// - OpenDeck's window reads a device's profile only the first time it sees the device's id
+//   (src/components/DeviceSelector.svelte `registered`), so what a file gained while the device was
+//   away gets no picture under the same id: `windowSeen`;
+// - a settings page registers with `registerPropertyInspector` and its instance's context; a second
+//   one for the same context is closed at once (events/mod.rs `register_plugin`), and the window
+//   holds the pages of every action of the device it shows (PropertyInspectorView.svelte):
+//   `windowShows`.
 
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { WebSocketServer } from "ws";
 
 export const PLUGIN_UUID = "io.github.catjak.decklink.sdPlugin";
 export const ACTION_UUID = "io.github.catjak.decklink.hubdeck";
+/** Another plugin installed in the stand-in's config folder: its actions are the "other" actions. */
+export const STANDIN_PLUGIN = "com.example.standin.sdPlugin";
+
+/**
+ * An OpenDeck config folder for the stand-in: `settings.json` with OpenDeck's version, Deck Link's
+ * OpenDeck plugin copied into `plugins` as an owner installs it, another plugin with three actions
+ * (one with a settings page, one for keys and dials, one hidden from the list), and a Stream Deck
+ * ("sd-TEST") with two profiles. Returns the folder of Deck Link's plugin in it.
+ */
+export function furnishConfig(config, { source, version = "2.14.3" }) {
+  rmSync(config, { recursive: true, force: true });
+  mkdirSync(join(config, "plugins", STANDIN_PLUGIN, "icons"), { recursive: true });
+  mkdirSync(join(config, "plugins", STANDIN_PLUGIN, "pi"), { recursive: true });
+  writeFileSync(join(config, "settings.json"), JSON.stringify({ version, language: "en" }));
+  cpSync(source, join(config, "plugins", PLUGIN_UUID), { recursive: true });
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#48c"/></svg>';
+  writeFileSync(join(config, "plugins", STANDIN_PLUGIN, "icons", "lamp.svg"), svg);
+  writeFileSync(join(config, "plugins", STANDIN_PLUGIN, "pi", "lamp.html"), "<!doctype html><title>Lamp</title>");
+  writeFileSync(
+    join(config, "plugins", STANDIN_PLUGIN, "manifest.json"),
+    JSON.stringify({
+      Name: "Stand-in Plugin",
+      Category: "Home",
+      Version: "1.2.3",
+      CodePath: "none.mjs",
+      Actions: [
+        { UUID: "com.example.standin.lamp", Name: "Lamp", Icon: "icons/lamp", Tooltip: "Switches a lamp", PropertyInspectorPath: "pi/lamp.html", States: [{ Image: "icons/lamp" }, { Image: "icons/lamp" }] },
+        { UUID: "com.example.standin.volume", Name: "Volume", Icon: "icons/lamp", Tooltip: "Turns the volume", Controllers: ["Keypad", "Encoder"], States: [{}] },
+        { UUID: "com.example.standin.secret", Name: "Secret", Icon: "icons/lamp", VisibleInActionsList: false, States: [{}] },
+      ],
+    }),
+  );
+  const state = (text = "") => ({ image: `plugins/${STANDIN_PLUGIN}/icons/lamp.svg`, image_override: null, image_scale: 100, background_colour: "#000000", name: "", text, text_override: null, show: true, colour: "#FFFFFF", stroke_colour: "#000000", alignment: "middle", family: "Liberation Sans", style: "Regular", size: 16, stroke_size: 3, underline: false });
+  const action = (name, uuid, plugin, extra = {}) => ({ name, uuid, plugin, tooltip: "", icon: `plugins/${STANDIN_PLUGIN}/icons/lamp.svg`, disable_automatic_states: false, visible_in_action_list: true, supported_in_multi_actions: true, property_inspector: "", controllers: ["Keypad"], encoder: null, states: [state()], ...extra });
+  const lamp = action("Lamp", "com.example.standin.lamp", STANDIN_PLUGIN, { property_inspector: `plugins/${STANDIN_PLUGIN}/pi/lamp.html`, states: [state(), state()] });
+  const volume = action("Volume", "com.example.standin.volume", STANDIN_PLUGIN, { controllers: ["Keypad", "Encoder"] });
+  const own = action("HubDeck action", ACTION_UUID, PLUGIN_UUID);
+  const instance = (a, context, settings, text = "") => ({ action: a, context, states: a.states.map(() => state(text)), current_state: 0, settings, children: null });
+  mkdirSync(join(config, "profiles", "sd-TEST"), { recursive: true });
+  writeFileSync(join(config, "profiles", "sd-TEST.json"), JSON.stringify({ selected_profile: "Default" }));
+  writeFileSync(
+    join(config, "profiles", "sd-TEST", "Default.json"),
+    JSON.stringify({ keys: [instance(lamp, "Keypad.0.0", { room: "desk" }, "Desk lamp"), instance(own, "Keypad.1.0", { action: "core.media" }), null, instance(volume, "Keypad.3.0", {})], sliders: [instance(volume, "Encoder.0.0", { step: 2 })], infobars: [] }),
+  );
+  writeFileSync(join(config, "profiles", "sd-TEST", "Games.json"), JSON.stringify({ keys: [null, instance(lamp, "Keypad.1.0", { room: "den" }, "Den")], sliders: [], infobars: [] }));
+  return join(config, "plugins", PLUGIN_UUID);
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -111,8 +171,20 @@ function onePng(w, h, [r, g, b], text) {
 }
 
 export class FakeOpenDeck {
-  constructor({ uuid = PLUGIN_UUID, action = ACTION_UUID, columns = 5, quiet = false, pictures = "text" } = {}) {
+  constructor({ uuid = PLUGIN_UUID, action = ACTION_UUID, columns = 5, quiet = false, pictures = "text", config = null } = {}) {
     this.uuid = uuid;
+    /** OpenDeck's config folder, for a plugin that reads OpenDeck's files (null: none) */
+    this.config = config;
+    /** device id -> the places the window read when it first saw that id */
+    this.windowSeen = new Map();
+    /** the device OpenDeck's window shows: it holds the settings pages of that device's actions */
+    this.windowShows = null;
+    /** context -> the socket of the settings page registered for it */
+    this.pageSockets = new Map();
+    /** what settings pages saved: { context, settings } */
+    this.pageSets = [];
+    /** while true, a deregisterDevice is not answered (an OpenDeck that is busy, or stuck) */
+    this.deaf = false;
     this.pictures = pictures;
     this.action = action;
     this.columns = columns;
@@ -176,6 +248,7 @@ export class FakeOpenDeck {
         }
         if (first) {
           first = false;
+          if (m.event === "registerPropertyInspector") return this.#page(ws, String(m.uuid));
           if (m.event === "registerPlugin" && m.uuid === this.uuid) {
             this.socket = ws;
             this.registered = true;
@@ -222,7 +295,7 @@ export class FakeOpenDeck {
   }
 
   #take(m) {
-    if (["registerDevice", "keyDown", "keyUp", "encoderChange", "encoderDown", "encoderUp"].includes(m.event)) return this.#fromDeck(m);
+    if (["registerDevice", "deregisterDevice", "keyDown", "keyUp", "encoderChange", "encoderDown", "encoderUp"].includes(m.event)) return this.#fromDeck(m);
     const needsInstance = ["setSettings", "getSettings", "setTitle", "setImage", "setState", "showAlert", "showOk", "sendToPropertyInspector"];
     if (needsInstance.includes(m.event) && !this.#instance(m.context)) {
       this.dropped.push({ why: `${m.event} for a context that is not an instance of this plugin`, m });
@@ -372,13 +445,14 @@ export class FakeOpenDeck {
 
   #fromDeck(m) {
     const p = m.payload;
-    const id = m.event === "registerDevice" ? p?.id : p?.device;
+    const id = m.event === "registerDevice" ? p?.id : m.event === "deregisterDevice" ? p : p?.device;
     // inbound/mod.rs: the device id's first two letters must be this plugin's namespace
     if (typeof id !== "string" || !this.namespace || id.slice(0, 2) !== this.namespace) {
       this.dropped.push({ why: `${m.event} for a device outside the plugin's namespace (${this.namespace})`, m });
       return;
     }
     if (m.event === "registerDevice") return this.#registerDevice(p);
+    if (m.event === "deregisterDevice") return this.#deregisterDevice(id);
     const device = this.devices.get(id);
     const u8 = (n) => Number.isInteger(n) && n >= 0 && n <= 255;
     if (!device || !u8(p.position) || (m.event === "encoderChange" && !(Number.isInteger(p.ticks) && Math.abs(p.ticks) <= 32767))) {
@@ -411,6 +485,12 @@ export class FakeOpenDeck {
       return;
     }
     this.devices.set(p.id, { touchpoints: 0, infobars: 0, ...p });
+    if (this.config) {
+      this.#load(p.id);
+      this.#save(p.id);
+    }
+    // the window reads the device's profile now, if it never saw this id
+    if (!this.windowSeen.has(p.id)) this.windowSeen.set(p.id, new Set([...this.slots.keys()].filter((name) => name.startsWith(`${p.id}.`))));
     const info = { event: "deviceDidConnect", device: p.id, deviceInfo: { id: p.id, name: p.name, size: { rows: p.rows, columns: p.columns }, type: p.type } };
     this.deviceMessages.push(info);
     this.send(info);
@@ -418,6 +498,132 @@ export class FakeOpenDeck {
     this.send({ event: "setBrightness", device: p.id, brightness: this.brightness });
     for (const [name, slot] of this.slots) if (name.startsWith(`${p.id}.`)) this.#appear(slot);
     this.#drawDevice(p.id);
+  }
+
+  /** events/inbound/devices.rs `deregister_device`: the profile is saved, the device forgotten, the plugins told. */
+  #deregisterDevice(id) {
+    if (!this.devices.has(id) || this.deaf) return;
+    if (this.config) this.#save(id);
+    this.devices.delete(id);
+    for (const [name, slot] of [...this.slots]) {
+      if (!name.startsWith(`${id}.`)) continue;
+      for (const s of slot.kind === "multi" ? slot.children : [slot]) if (s.kind === "own") this.instances.delete(s.context);
+      this.slots.delete(name);
+    }
+    for (const name of [...this.deviceImages.keys()]) if (name.startsWith(`${id}.`)) this.deviceImages.delete(name);
+    this.deviceMessages.push({ event: "deviceDidDisconnect", device: id });
+    this.send({ event: "deviceDidDisconnect", device: id });
+  }
+
+  // ---------- OpenDeck's files (with `config`) ----------
+
+  #profileFile(device) {
+    return join(this.config, "profiles", device, "Default.json");
+  }
+
+  /** An instance as OpenDeck keeps it in a profile file, for a slot made with `place`. */
+  #jsonOf(slot, controller, position, index = 0) {
+    // as read from the profile file, in the state it is in now
+    if (slot.json) return slot.kind === "other" ? { ...slot.json, current_state: slot.state ?? slot.json.current_state } : slot.json;
+    const own = slot.kind === "own";
+    const state = { image: "icon", image_override: null, image_scale: 100, background_colour: "#000000", name: "", text: "", text_override: null, show: true, colour: "#FFFFFF", stroke_colour: "#000000", alignment: "middle", family: "Liberation Sans", style: "Regular", size: 16, stroke_size: 3, underline: false };
+    const name = slot.kind === "multi" ? "Multi Action" : own ? "HubDeck action" : slot.name;
+    const states = Array.from({ length: slot.states ?? 1 }, () => ({ ...state }));
+    return {
+      action: {
+        name,
+        uuid: slot.kind === "multi" ? "opendeck.multiaction" : own ? this.action : `com.example.standin.${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+        plugin: slot.kind === "multi" ? "opendeck" : own ? this.uuid : STANDIN_PLUGIN,
+        tooltip: "",
+        icon: "icon",
+        disable_automatic_states: false,
+        visible_in_action_list: true,
+        supported_in_multi_actions: true,
+        property_inspector: "",
+        controllers: ["Keypad", "Encoder"],
+        encoder: null,
+        states,
+      },
+      context: `${controller}.${position}.${index}`,
+      states: structuredClone(states),
+      current_state: slot.state ?? 0,
+      settings: own ? (this.instances.get(slot.context)?.settings ?? {}) : (slot.settings ?? {}),
+      children: slot.kind === "multi" ? slot.children.map((c, i) => this.#jsonOf(c, controller, position, i + 1)) : null,
+    };
+  }
+
+  /** store/profiles.rs: the device's profile, written whole. */
+  #save(device) {
+    const d = this.devices.get(device);
+    if (!d) return;
+    const keys = Array.from({ length: d.rows * d.columns }, () => null);
+    const sliders = Array.from({ length: d.encoders }, () => null);
+    for (const [name, slot] of this.slots) {
+      const [dev, controller, position] = name.split(".");
+      if (dev !== device) continue;
+      const json = this.#jsonOf(slot, controller, Number(position));
+      if (slot.kind === "own") json.settings = this.instances.get(slot.context)?.settings ?? json.settings;
+      (controller === "Encoder" ? sliders : keys)[Number(position)] = json;
+    }
+    mkdirSync(join(this.config, "profiles", device), { recursive: true });
+    writeFileSync(this.#profileFile(device), JSON.stringify({ keys, sliders, infobars: [] }, null, 2));
+    writeFileSync(join(this.config, "profiles", `${device}.json`), JSON.stringify({ selected_profile: "Default" }));
+  }
+
+  /** The device's profile as its file has it; instances of plugins that are not installed are dropped. */
+  #load(device) {
+    let file;
+    try {
+      file = JSON.parse(readFileSync(this.#profileFile(device), "utf8"));
+    } catch {
+      return;
+    }
+    const installed = (plugin) => plugin === "opendeck" || existsSync(join(this.config, "plugins", plugin, "manifest.json"));
+    for (const [list, controller] of [
+      [file.keys ?? [], "Keypad"],
+      [file.sliders ?? [], "Encoder"],
+    ]) {
+      for (const [position, json] of list.entries()) {
+        if (!json || !installed(json.action.plugin)) continue;
+        const where = `${device}.${controller}.${position}`;
+        const one = (j, index) => {
+          if (j.action.plugin === this.uuid) {
+            const context = `${device}.Default.${controller}.${position}.${index}`;
+            this.instances.set(context, { device, profile: "Default", controller, position, index, settings: j.settings ?? {}, state: 0 });
+            return { kind: "own", context, where, json: j };
+          }
+          return { kind: "other", name: j.action.name, states: j.states.length, state: j.current_state ?? 0, where, controller, position, device, index, json: j };
+        };
+        this.slots.set(where, Array.isArray(json.children) && json.children.length ? { kind: "multi", where, json, children: json.children.map((c, i) => one(c, i + 1)) } : one(json, 0));
+      }
+    }
+  }
+
+  /** A settings page registered for an instance (`device.profile.Controller.position.index`). */
+  #page(ws, context) {
+    const [device, , controller, position] = context.split(".");
+    ws.removeAllListeners("message");
+    if (this.pageSockets.has(context) || this.windowShows === device) return ws.close();
+    this.pageSockets.set(context, ws);
+    const slot = () => this.slots.get(`${device}.${controller}.${position}`);
+    ws.on("message", (raw) => {
+      let m;
+      try {
+        m = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+      if (m.context !== context || !slot()) return;
+      const json = this.#jsonOf(slot(), controller, Number(position));
+      if (m.event === "getSettings") ws.send(JSON.stringify({ event: "didReceiveSettings", action: json.action.uuid, context, device, payload: { settings: json.settings, coordinates: { row: 0, column: 0 }, controller, state: 0, isInMultiAction: false } }));
+      else if (m.event === "setSettings") {
+        slot().json = { ...json, settings: m.payload };
+        this.pageSets.push({ context, settings: m.payload });
+      }
+    });
+    ws.on("close", () => {
+      if (this.pageSockets.get(context) === ws) this.pageSockets.delete(context);
+    });
   }
 
   /**
@@ -438,6 +644,9 @@ export class FakeOpenDeck {
     };
     const slot = kind === "multi" ? { kind: "multi", where, children: children.map((c, i) => make(c, i + 1)) } : make({ kind, name, states, settings }, 0);
     this.slots.set(where, slot);
+    // the window did this itself: it knows the place, and OpenDeck saves the profile
+    this.windowSeen.get(device)?.add(where);
+    if (this.config) this.#save(device);
     if (this.devices.has(device)) {
       this.#appear(slot);
       this.#draw(where);
@@ -456,6 +665,7 @@ export class FakeOpenDeck {
       } else if (this.devices.has(device)) this.otherEvents.push({ event: "willDisappear", name: s.name, where });
     }
     this.slots.delete(where);
+    if (this.config) this.#save(device);
     if (this.devices.has(device)) this.#draw(where);
   }
 
@@ -529,7 +739,9 @@ export class FakeOpenDeck {
   /** The window draws one key or dial again and sends the picture to the deck's plugin. */
   #draw(where) {
     const [device, controller, position] = where.split(".");
-    const slot = this.slots.get(where);
+    // the window draws what it read of the device's profile: a place it does not know stays empty
+    const seen = this.windowSeen.get(device);
+    const slot = !seen || seen.has(where) ? this.slots.get(where) : null;
     let image = null;
     if (slot) {
       let what;

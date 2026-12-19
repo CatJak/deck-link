@@ -2,31 +2,38 @@
 // Run with `npm test` (it runs this file, then e2e.mjs).
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { defaultFolders, HUBDECK_ID } from "../io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
 import { actionGroups, bindingGroups, controlName, defaultsOf, inputsOf, lookOf, parseControl, pickOf, runBody, shortTitle } from "../io.github.catjak.decklink.sdPlugin/lib/hubdeck-lists.mjs";
 import { parseArgs } from "../io.github.catjak.decklink.sdPlugin/lib/opendeck.mjs";
-import { DEVICE, DIALS, HUBDECK_PLUGIN_ID, KEYS, isDeckLinkAction } from "../io.github.catjak.decklink.sdPlugin/lib/deck.mjs";
+import { DEVICE, HUBDECK_ACTION, HUBDECK_PLUGIN_FOLDER, HUBDECK_PLUGIN_UUID, OLD_HUBDECK_PLUGIN_ID, OWN_PLUGIN, findHubDeckPlugin, isDeckLinkAction } from "../io.github.catjak.decklink.sdPlugin/lib/deck.mjs";
 import { proof } from "../io.github.catjak.decklink.sdPlugin/lib/link.mjs";
-import { fitted, screenOf, targetOf } from "../io.github.catjak.decklink.hubdeckPlugin/lib/keys.mjs";
-import { fixture, safeDataUri } from "./fake-hubdeck.mjs";
+import { OpenDeckFiles, checkedVersion, configFolders, isOwnDeck, nextDeckId, profileProblem, slotName, summary } from "../io.github.catjak.decklink.sdPlugin/lib/opendeck-files.mjs";
+import { Controls, targetOf } from "../io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/controls.mjs";
+import { startedByHubDeck } from "../io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/host.mjs";
+import { NEEDS, OPENDECK_HALF, atLeast, configFolders as openDeckFoldersFromHubDeck } from "../io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/opendeck-side.mjs";
+import { alertPicture, fitted, screenOf, shortTitle as keyTitle } from "../io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/pictures.mjs";
+import { TITLES, chainOf, pluginLog, pressLine, standingOf, statusOf } from "../io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/words.mjs";
+import { fixture, placeOf, safeDataUri } from "./fake-hubdeck.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sd = join(root, "io.github.catjak.decklink.sdPlugin");
-const hd = join(root, "io.github.catjak.decklink.hubdeckPlugin");
+const hd = join(root, "io.github.catjak.decklink.for-hubdeck.sdPlugin");
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 
 let passed = 0;
-function test(name, fn) {
-  fn();
+async function test(name, fn) {
+  await fn();
   passed++;
   console.log(`ok - ${name}`);
 }
 
-test("control ids are read as HubDeck writes them", () => {
+await test("control ids are read as HubDeck writes them", () => {
   assert.deepEqual(parseControl("keys.3"), { hub: 1, page: null, kind: "keys", index: 3, gesture: null });
   assert.deepEqual(parseControl("tools/keys.2:hold"), { hub: 1, page: "tools", kind: "keys", index: 2, gesture: "hold" });
   assert.deepEqual(parseControl("h2/keys.0"), { hub: 2, page: null, kind: "keys", index: 0, gesture: null });
@@ -38,7 +45,7 @@ test("control ids are read as HubDeck writes them", () => {
   assert.equal(parseControl("h02/keys.0").hub, 1);
 });
 
-test("control names are for people", () => {
+await test("control names are for people", () => {
   assert.equal(controlName("keys.0"), "Key 1");
   assert.equal(controlName("tools/keys.2:hold"), "Key 3 · hold");
   assert.equal(controlName("keys.12:double"), "Key 13 · double press");
@@ -49,7 +56,7 @@ test("control names are for people", () => {
   assert.equal(controlName("rollers.0"), "Roller 1");
 });
 
-test("bindings are grouped by profile, hub and page, and what runs nothing is left out", () => {
+await test("bindings are grouped by profile, hub and page, and what runs nothing is left out", () => {
   const profiles = new Map([fixture.desk, fixture.stream].map((p) => [p.id, p]));
   const { groups, hidden } = bindingGroups(fixture.profiles, profiles, fixture.catalog);
   const desk = groups.filter((g) => g.profile.id === fixture.desk.id);
@@ -76,7 +83,7 @@ test("bindings are grouped by profile, hub and page, and what runs nothing is le
   assert.equal(timer.onlyOnDeck, true);
 });
 
-test("actions are grouped as the catalog groups them; timers are left out", () => {
+await test("actions are grouped as the catalog groups them; timers are left out", () => {
   const { groups, hidden } = actionGroups(fixture.catalog);
   assert.equal(groups[0].title, "System");
   const plugin = groups.find((g) => g.title === "Example: counter");
@@ -86,7 +93,7 @@ test("actions are grouped as the catalog groups them; timers are left out", () =
   assert.equal(hidden, 3);
 });
 
-test("a pick and what it sends", () => {
+await test("a pick and what it sends", () => {
   assert.equal(pickOf({}), null);
   assert.equal(pickOf({ control: "keys.1" }), null, "a binding needs its profile");
   assert.deepEqual(pickOf({ profile: "p", control: "keys.1", label: "x" }), { type: "binding", profile: "p", control: "keys.1" });
@@ -97,7 +104,7 @@ test("a pick and what it sends", () => {
   assert.deepEqual(runBody({ type: "action", action: "core.volume", params: {} }, "turn", -2), { action: "core.volume", params: {}, kind: "turn", value: -2 });
 });
 
-test("defaults, inputs and looks of actions", () => {
+await test("defaults, inputs and looks of actions", () => {
   const media = fixture.catalog.actions.find((a) => a.id === "core.media");
   assert.deepEqual(defaultsOf(media), { command: "playPause" });
   assert.deepEqual(inputsOf({ inputs: ["turn"] }, { turnOnPress: 1 }), ["turn", "press"]);
@@ -105,7 +112,7 @@ test("defaults, inputs and looks of actions", () => {
   assert.deepEqual(lookOf(media, { look: { label: "Mine", led: "#ff0000" } }), { label: "Mine", icon: media.icon });
 });
 
-test("short titles fit a key", () => {
+await test("short titles fit a key", () => {
   assert.equal(shortTitle("Timer"), "Timer");
   assert.equal(shortTitle("Tools page"), "Tools\npage");
   assert.equal(shortTitle("Switch to the stream profile"), "Switch\nto the\nstream…");
@@ -113,7 +120,7 @@ test("short titles fit a key", () => {
   assert.equal(shortTitle(""), "");
 });
 
-test("HubDeck's data folder on each system", () => {
+await test("HubDeck's data folder on each system", () => {
   const home = "/home/me";
   assert.deepEqual(defaultFolders({ env: {}, platform: "linux", home }), [join(home, ".local/share", HUBDECK_ID)]);
   assert.deepEqual(defaultFolders({ env: { XDG_DATA_HOME: "/data" }, platform: "linux", home }), [join("/data", HUBDECK_ID), join(home, ".local/share", HUBDECK_ID)]);
@@ -121,16 +128,16 @@ test("HubDeck's data folder on each system", () => {
   assert.deepEqual(defaultFolders({ env: { APPDATA: "C:\\Users\\me\\AppData\\Roaming" }, platform: "win32", home }), [join("C:\\Users\\me\\AppData\\Roaming", HUBDECK_ID)]);
 });
 
-test("OpenDeck's arguments", () => {
+await test("OpenDeck's arguments", () => {
   const args = parseArgs(["-port", "57116", "-pluginUUID", "io.github.catjak.decklink.sdPlugin", "-registerEvent", "registerPlugin", "-info", '{"plugin":{"uuid":"x"}}']);
   assert.deepEqual(args, { port: 57116, uuid: "io.github.catjak.decklink.sdPlugin", registerEvent: "registerPlugin", info: { plugin: { uuid: "x" } } });
 });
 
-test("the link's code is the same in both plugin folders", () => {
+await test("the link's code is the same in both plugin folders", () => {
   assert.equal(readFileSync(join(hd, "lib", "link.mjs"), "utf8"), readFileSync(join(sd, "lib", "link.mjs"), "utf8"));
 });
 
-test("the link's proofs: each side's own, and only with the token", () => {
+await test("the link's proofs: each side's own, and only with the token", () => {
   const token = "a".repeat(64);
   assert.equal(proof(token, "opendeck", "n1"), proof(token, "opendeck", "n1"));
   assert.notEqual(proof(token, "opendeck", "n1"), proof(token, "hubdeck", "n1"), "one side's answer is not the other's");
@@ -139,50 +146,91 @@ test("the link's proofs: each side's own, and only with the token", () => {
   assert.ok(!proof(token, "opendeck", "n1").includes(token));
 });
 
-test("one version in both manifests and package.json", () => {
+await test("one version in both manifests and package.json", () => {
   const version = json(join(root, "package.json")).version;
+  assert.equal(version, "0.3.0");
   assert.equal(json(join(sd, "manifest.json")).Version, version);
-  assert.equal(json(join(hd, "manifest.json")).version, version);
+  assert.equal(json(join(hd, "manifest.json")).Version, version);
   assert.equal(json(join(root, "package-lock.json")).version, version);
+  assert.equal(NEEDS, version, "HubDeck's half asks for this version of OpenDeck's half");
 });
 
-test("the deck: its id is in the plugin's namespace, and it fits OpenDeck's window", () => {
+await test("the deck: its id is in the plugin's namespace, and it fits OpenDeck's window", () => {
   assert.equal(DEVICE.id.slice(0, 2), json(join(sd, "manifest.json")).DeviceNamespace);
   assert.ok(DEVICE.id > "sd-", "sorts after Elgato's decks, which OpenDeck shows first");
   // DeviceView.svelte scrolls past 8 columns or 4 rows (a row of dials counts as one)
   assert.ok(DEVICE.columns <= 8 && DEVICE.rows + (DEVICE.encoders ? 1 : 0) <= 4);
-  assert.equal(KEYS, 24);
-  assert.equal(DIALS, 4);
+  assert.ok(isOwnDeck(DEVICE.id) && isOwnDeck("vd-hubdeck-2") && isOwnDeck("vd-hubdeck-117"));
+  for (const other of ["sd-TEST", "vd-hubdeck-", "vd-hubdeck-x", "vd-other", "xvd-hubdeck", "vd-hubdeck-2/..", null]) assert.ok(!isOwnDeck(other), String(other));
+  assert.equal(nextDeckId("vd-hubdeck"), "vd-hubdeck-2");
+  assert.equal(nextDeckId("vd-hubdeck-9"), "vd-hubdeck-10");
 });
 
-test("HubDeck's plugin: its actions name every key and dial of the deck", () => {
-  const m = json(join(hd, "manifest.json"));
-  assert.equal(m.id, HUBDECK_PLUGIN_ID);
-  assert.ok(/^node /.test(m.command));
-  const key = m.actions.find((a) => a.id === "key");
-  const dial = m.actions.find((a) => a.id === "dial");
-  assert.deepEqual(key.params[0].options.map((o) => Number(o[0])), Array.from({ length: KEYS }, (_, i) => i + 1));
-  assert.deepEqual(dial.params[0].options.map((o) => Number(o[0])), Array.from({ length: DIALS }, (_, i) => i + 1));
-  assert.deepEqual(dial.inputs, ["press", "turn"]);
-  assert.ok(isDeckLinkAction(`${m.id}/key`) && isDeckLinkAction(`${m.id}/dial`));
-  assert.ok(!isDeckLinkAction("core.media") && !isDeckLinkAction(`${m.id}.other/key`));
+await test("the two halves: ids, folders and actions of their own, and each manifest as its app reads it", () => {
+  const forHubDeck = json(join(hd, "manifest.json"));
+  const forOpenDeck = json(join(sd, "manifest.json"));
+  // HubDeck (sdplugins.rs `parse`): the id is the manifest's UUID; a folder named <id>.sdPlugin; started with Node
+  assert.equal(forHubDeck.UUID, HUBDECK_PLUGIN_UUID);
+  assert.ok(existsSync(join(root, HUBDECK_PLUGIN_FOLDER, "manifest.json")));
+  assert.equal(HUBDECK_PLUGIN_FOLDER, `${forHubDeck.UUID}.sdPlugin`);
+  assert.ok(forHubDeck.CodePath.endsWith(".mjs") && existsSync(join(hd, forHubDeck.CodePath)));
+  assert.ok(forHubDeck.OS.some((o) => o.Platform === "mac"), "HubDeck calls itself mac on every system");
+  assert.ok(existsSync(join(hd, forHubDeck.PropertyInspectorPath)));
+  assert.equal(forHubDeck.DeviceNamespace, undefined);
+  assert.equal(forHubDeck.Actions.length, 1);
+  const action = forHubDeck.Actions[0];
+  assert.equal(HUBDECK_ACTION, `${forHubDeck.UUID}/${action.UUID}`, "as HubDeck names it in a profile");
+  assert.deepEqual(action.Controllers, ["Keypad", "Encoder"]);
+  for (const icon of [forHubDeck.Icon, forHubDeck.CategoryIcon, action.Icon, action.States[0].Image]) assert.ok(existsSync(join(hd, `${icon}.svg`)), icon);
+  // the halves do not share an id, a folder or an action
+  assert.equal(OWN_PLUGIN, "io.github.catjak.decklink.sdPlugin");
+  assert.equal(OPENDECK_HALF, OWN_PLUGIN);
+  assert.notEqual(HUBDECK_PLUGIN_FOLDER, OWN_PLUGIN);
+  assert.ok(!forOpenDeck.Actions.some((a) => a.UUID === action.UUID));
+  assert.ok(forOpenDeck.OS.some((o) => o.Platform === "linux"));
+  assert.ok(isDeckLinkAction(HUBDECK_ACTION));
+  assert.ok(isDeckLinkAction(`${OLD_HUBDECK_PLUGIN_ID}/key`) && isDeckLinkAction(`${OLD_HUBDECK_PLUGIN_ID}/dial`), "0.2's actions press the deck too");
+  assert.ok(!isDeckLinkAction("core.media") && !isDeckLinkAction(`${OLD_HUBDECK_PLUGIN_ID}.other/key`) && !isDeckLinkAction(null));
+  // each half tells which app started it by the devices in `-info`
+  assert.ok(startedByHubDeck({ devices: [{ id: "hubdeck", name: "HubDeck" }] }));
+  assert.ok(!startedByHubDeck({ devices: [{ id: "sd-ABC" }] }) && !startedByHubDeck({ devices: [] }) && !startedByHubDeck({}));
 });
 
-test("HubDeck's plugin: what a control presses, and where it draws", () => {
-  assert.deepEqual(targetOf("key", { key: "3" }), { control: "key", index: 2 });
-  assert.deepEqual(targetOf("dial", { dial: "1" }), { control: "dial", index: 0 });
-  assert.equal(targetOf("key", { key: "" }), null);
-  assert.equal(targetOf("key", {}), null);
-  assert.equal(targetOf("other", { key: "1" }), null);
+await test("HubDeck's Deck Link plugin is found in HubDeck's plugins folder by its manifest; 0.2's is named apart", async () => {
+  const data = mkdtempSync(join(tmpdir(), "decklink-unit-"));
+  try {
+    assert.deepEqual(await findHubDeckPlugin([join(data, "none"), data]), { folder: null, data: null, old: null });
+    mkdirSync(join(data, "plugins", "deck-link"), { recursive: true });
+    writeFileSync(join(data, "plugins", "deck-link", "manifest.json"), JSON.stringify({ id: OLD_HUBDECK_PLUGIN_ID, command: "node plugin.mjs" }));
+    assert.deepEqual(await findHubDeckPlugin([data]), { folder: null, data: null, old: join(data, "plugins", "deck-link") });
+    mkdirSync(join(data, "plugins", "any-name.sdPlugin"));
+    writeFileSync(join(data, "plugins", "any-name.sdPlugin", "manifest.json"), readFileSync(join(hd, "manifest.json")));
+    mkdirSync(join(data, "plugins", "other.sdPlugin"));
+    writeFileSync(join(data, "plugins", "other.sdPlugin", "manifest.json"), JSON.stringify({ Actions: [] }));
+    assert.deepEqual(await findHubDeckPlugin([data]), { folder: join(data, "plugins", "any-name.sdPlugin"), data, old: join(data, "plugins", "deck-link") });
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+await test("HubDeck's plugin: what a control's settings run, and where it draws", () => {
+  assert.deepEqual(targetOf({ control: "key", index: 2 }), { control: "key", index: 2 });
+  assert.deepEqual(targetOf({ control: "dial", index: 0, action: "x" }), { control: "dial", index: 0 });
+  for (const none of [{}, null, { control: "key" }, { control: "key", index: -1 }, { control: "key", index: 1.5 }, { control: "knob", index: 1 }, { control: "key", index: null }, { key: "3" }]) assert.equal(targetOf(none), null, JSON.stringify(none));
   assert.equal(screenOf("keys.4"), "key");
   assert.equal(screenOf("tools/keys.4"), "key");
   assert.equal(screenOf("h2/keys.0"), "key");
+  assert.equal(screenOf("h2/tools/keys.0"), "key");
   assert.equal(screenOf("dial"), "dial");
   assert.equal(screenOf("dial.1"), "dial");
-  for (const none of ["keys.4:hold", "keys.4:double", "knobs.0", "faders.1", "rollers.0", "run.io.github.catjak.decklink/key", "tools/dial"]) assert.equal(screenOf(none), null, none);
+  assert.equal(screenOf("h2/dial"), "dial", "a second hub's dial");
+  for (const none of ["keys.4:hold", "keys.4:double", "knobs.0", "faders.1", "rollers.0", "h2/knobs.1", `run.${HUBDECK_ACTION}`]) assert.equal(screenOf(none), null, none);
+  // HubDeck sends a key the keypad's events and everything else the encoder's (sdplugins.rs `place`)
+  assert.equal(placeOf("h2/keys.7").controller, "Keypad");
+  for (const encoder of ["dial", "dial.1", "knobs.0", "h2/dial"]) assert.equal(placeOf(encoder).controller, "Encoder", encoder);
 });
 
-test("OpenDeck's pictures fitted to HubDeck's screens", () => {
+await test("OpenDeck's pictures fitted to HubDeck's screens; the sign of a press that went nowhere", () => {
   const jpeg = `data:image/jpeg;base64,${Buffer.from("a key").toString("base64")}`;
   assert.equal(fitted(jpeg, "key", "key"), jpeg, "a key's picture on a key as it is");
   for (const [from, screen] of [["dial", "key"], ["key", "dial"], ["dial", "dial"]]) {
@@ -192,6 +240,172 @@ test("OpenDeck's pictures fitted to HubDeck's screens", () => {
   }
   assert.equal(fitted(`data:image/jpeg;base64,${"A".repeat(4_000_000)}`, "key", "key"), null, "HubDeck refuses pictures this big");
   assert.equal(fitted(null, "key", "key"), null);
+  for (const screen of ["key", "dial"]) assert.ok(safeDataUri(alertPicture(screen)), screen);
+  assert.notEqual(alertPicture("key"), alertPicture("dial"));
+  assert.equal(keyTitle("Run Command"), "Run\nCommand");
+  for (const title of Object.values(TITLES)) assert.ok(title.split("\n").every((line) => line.length <= 8) && title.split("\n").length <= 3, title);
+});
+
+await test("the message at the top of HubDeck's settings page, for every state", () => {
+  const side = (extra) => ({ looked: ["/c/opendeck/plugins"], config: "/home/me/.config/opendeck", opendeck: "2.14.3", half: "ok", halfVersion: "0.3.0", halfFolder: "/home/me/.config/opendeck/plugins/x", running: "no", waiting: null, ...extra });
+  const code = (facts) => statusOf({ version: "0.3.0", linked: false, hello: null, side: null, ...facts }).code;
+  assert.equal(code({}), "looking");
+  assert.equal(code({ side: side({ config: null, half: "missing" }) }), "no-opendeck");
+  assert.equal(code({ side: side({ half: "missing" }) }), "half-missing");
+  assert.equal(code({ side: side({ half: "old", halfVersion: "0.2.0" }) }), "half-old");
+  assert.equal(code({ side: side({ running: "no" }) }), "not-running");
+  assert.equal(code({ side: side({ running: "unknown" }) }), "not-running");
+  assert.equal(code({ side: side({ running: "app" }) }), "not-started");
+  assert.equal(code({ side: side({ running: "plugin" }) }), "not-linked");
+  // OpenDeck seen starting a moment ago: no alarm yet
+  assert.equal(code({ side: side({ running: "app", fresh: true }) }), "looking");
+  assert.equal(code({ side: side({ running: "plugin", fresh: true }) }), "looking");
+  assert.equal(code({ side: side({ running: "no", fresh: true }) }), "not-running");
+  assert.equal(code({ linked: true, hello: { version: "0.3.0", opendeck: "2.14.3", place: true } }), "linked");
+  assert.equal(code({ linked: true, hello: { version: "0.3.0", opendeck: "3.0.0", place: false, why: "x" } }), "linked-manual");
+  // every message that is not "linked" says what to do
+  for (const s of [side({ config: null, half: "missing" }), side({ half: "missing" }), side({ half: "old" }), side({ running: "no" }), side({ running: "app" })]) {
+    const status = statusOf({ version: "0.3.0", linked: false, hello: null, side: s });
+    assert.equal(status.level, "bad");
+    assert.match(status.text, /then press Refresh\.$/, status.code);
+  }
+  assert.equal(statusOf({ version: "0.3.0", linked: true, hello: { opendeck: "2.14.3" } }).text, "Linked to OpenDeck 2.14.3.");
+  // where OpenDeck keeps its log of the plugin: beside its data, not its config
+  assert.equal(pluginLog("/home/me/.config/opendeck", "linux"), "/home/me/.local/share/opendeck/logs/plugins/io.github.catjak.decklink.sdPlugin.log");
+  assert.equal(pluginLog("/home/me/.var/app/me.amankhanna.opendeck/config/opendeck", "linux"), "/home/me/.var/app/me.amankhanna.opendeck/data/opendeck/logs/plugins/io.github.catjak.decklink.sdPlugin.log");
+});
+
+await test("what a control stands for, and the list of what Deck Link checks", () => {
+  const settings = { control: "key", index: 2, action: "a.lamp", name: "Lamp" };
+  const target = targetOf(settings);
+  const slot = { control: "key", index: 2, action: "a.lamp", name: "Lamp" };
+  const code = (facts) => standingOf({ target, settings, linked: true, slotsKnown: true, slot, ...facts }).code;
+  assert.equal(code({ target: null }), "nothing");
+  assert.equal(code({ linked: false }), "away");
+  assert.equal(code({ slotsKnown: false }), "waiting");
+  assert.equal(code({ slot: null }), "empty");
+  assert.equal(code({ slot: { ...slot, action: "a.other", name: "Other" } }), "other");
+  assert.equal(code({}), "ok");
+  assert.equal(standingOf({ target, settings, linked: true, slotsKnown: true, slot }).text, 'Runs "Lamp" on key 3 of the deck "HubDeck (Deck Link)" in OpenDeck.');
+  assert.equal(pressLine(null), "No press since HubDeck started.");
+  assert.match(pressLine({ at: Date.now(), ok: true, text: "sent." }), /^\d\d:\d\d:\d\d: sent\.$/);
+  // each link of the chain: started, installed, running, linked, this control, the last press
+  const linked = chainOf({ version: "0.3.0", node: "v22.1.0", linked: true, since: Date.now(), hello: { version: "0.3.0", opendeck: "2.14.3" }, side: null, standing: standingOf({ target, settings, linked: true, slotsKnown: true, slot }), last: null, old: null });
+  assert.deepEqual(linked.map((c) => c.ok), [true, true, true, true, true, null]);
+  const away = chainOf({ version: "0.3.0", node: "v22.1.0", linked: false, hello: null, side: { looked: ["/p"], config: "/c", half: "ok", halfVersion: "0.3.0", halfFolder: "/c/plugins/x", running: "no" }, standing: standingOf({ target, settings, linked: false }), last: { at: 0, ok: false, text: "not run" }, old: "/old" });
+  assert.deepEqual(away.map((c) => c.ok), [true, true, false, null, null, false, false]);
+  assert.match(away.at(-1).text, /Deck Link 0\.2's HubDeck plugin is still installed \(\/old\)/);
+});
+
+await test("HubDeck's plugin: OpenDeck's plugin says a press found no action (the key was emptied a moment before): shown and said once", () => {
+  const sent = [];
+  const logs = [];
+  const host = Object.assign(new EventEmitter(), {
+    setImage: (context, image) => sent.push(["image", context, image]),
+    setTitle: (context, title) => sent.push(["title", context, title]),
+    setSettings: () => {},
+    sendToPropertyInspector: (context, payload) => sent.push(["page", context, payload]),
+  });
+  const toOpenDeck = [];
+  const link = Object.assign(new EventEmitter(), { connected: false, send: (m) => toOpenDeck.push(m) });
+  new Controls({ host, link, look: async () => null, version: "0.3.0", log: (line) => logs.push(line) });
+  const settings = { control: "key", index: 4, action: "a.lamp", name: "Lamp" };
+  host.emit("willAppear", { event: "willAppear", context: "keys.1", action: "x.opendeck", payload: { settings, controller: "Keypad" } });
+  host.emit("propertyInspectorDidAppear", { context: "keys.1" });
+  link.connected = true;
+  link.emit("up");
+  link.emit("message", { type: "slots", slots: [{ control: "key", index: 4, action: "a.lamp", name: "Lamp" }] });
+  for (let i = 0; i < 2; i++) {
+    host.emit("keyDown", { context: "keys.1", payload: { settings, controller: "Keypad" } });
+    host.emit("keyUp", { context: "keys.1", payload: { settings, controller: "Keypad" } });
+    link.emit("message", { type: "pressed", control: "key", index: 4, ok: false });
+  }
+  assert.deepEqual(toOpenDeck.filter((m) => m.type === "key"), [{ type: "key", index: 4, down: true }, { type: "key", index: 4, down: false }, { type: "key", index: 4, down: true }, { type: "key", index: 4, down: false }]);
+  assert.equal(logs.filter((l) => /^keys\.1: pressed, but OpenDeck has no action on key 5 of its deck any more: pick it again in the control's settings\.$/.test(l)).length, 1, logs.join(" | "));
+  assert.ok(sent.some(([what, context, image]) => what === "image" && context === "keys.1" && image === alertPicture("key")), "the sign on the control");
+  const state = sent.findLast(([what]) => what === "page")[2];
+  assert.deepEqual([state.type, state.control.last.ok, state.control.last.text], ["state", false, "not run: OpenDeck has no action on key 5 of its deck any more."]);
+  link.connected = false;
+  link.emit("down");
+});
+
+await test("HubDeck's plugin: OpenDeck seen starting is no problem for a moment; still without its plugin after that, said once", async () => {
+  const logs = [];
+  const sent = [];
+  const host = Object.assign(new EventEmitter(), { setImage() {}, setTitle() {}, setSettings() {}, sendToPropertyInspector: (context, payload) => sent.push(payload) });
+  const link = Object.assign(new EventEmitter(), { connected: false, send() {} });
+  const seen = { looked: ["/c/opendeck/plugins"], config: "/c/opendeck", opendeck: "2.14.3", half: "ok", halfVersion: "0.3.0", halfFolder: "/c/opendeck/plugins/x", running: "app", waiting: null };
+  const controls = new Controls({ host, link, look: async () => ({ ...seen }), version: "0.3.0", settleMs: 300, log: (line) => logs.push(line) });
+  host.emit("willAppear", { event: "willAppear", context: "keys.1", action: "x.opendeck", payload: { settings: {}, controller: "Keypad" } });
+  host.emit("propertyInspectorDidAppear", { context: "keys.1" });
+  controls.start();
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(sent.findLast((m) => m.type === "state").status.text, "OpenDeck is running; waiting for it to start Deck Link's plugin…");
+  assert.deepEqual(logs.filter((l) => /OpenDeck/.test(l)), [], "nothing said while it may still be starting");
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(sent.findLast((m) => m.type === "state").status.code, "not-started");
+  assert.equal(logs.filter((l) => /^OpenDeck is running, but it has not started Deck Link's plugin\./.test(l)).length, 1, logs.join(" | "));
+  host.emit("propertyInspectorDidDisappear", { context: "keys.1" });
+  link.connected = true;
+  link.emit("up");
+});
+
+await test("OpenDeck's files: which versions Deck Link writes for, and what a profile file must look like", () => {
+  for (const ok of ["2.14.0", "2.14.3", "2.15.1", "2.99.0"]) assert.ok(checkedVersion(ok), ok);
+  for (const no of ["2.13.9", "3.0.0", "1.14.0", "", null, "2.14", "v2.14.3"]) assert.ok(!checkedVersion(no), String(no));
+  const state = { image: "x", text: "" };
+  const action = { name: "Lamp", uuid: "a.lamp", plugin: "a.sdPlugin", states: [state] };
+  const instance = { action, context: "Keypad.0.0", states: [state], current_state: 0, settings: {}, children: null };
+  assert.equal(profileProblem({ keys: [instance, null], sliders: [] }), null);
+  assert.equal(profileProblem({ keys: [{ ...instance, children: [{ ...instance, context: "Keypad.0.1" }] }], sliders: [null] }), null);
+  for (const bad of [null, {}, { keys: [] }, { keys: [{}], sliders: [] }, { keys: [{ ...instance, context: "0,0" }], sliders: [] }, { keys: [{ ...instance, action: "a.lamp" }], sliders: [] }, { keys: [{ ...instance, current_state: "0" }], sliders: [] }, { keys: [{ ...instance, children: [{ ...instance, children: [] }] }], sliders: [] }]) {
+    assert.ok(profileProblem(bad), JSON.stringify(bad));
+  }
+  assert.equal(summary({ ...instance, settings: { down: "notify-send  hi", show: true, file: "", nested: { a: 1 }, n: 0 } }), "down: notify-send hi · show: true · n: 0");
+  assert.equal(summary({ ...instance, children: [{ action: { name: "A" } }, { action: { name: "B" } }] }), "A → B");
+  assert.equal(slotName("Keypad", 0), "Key 1");
+  assert.equal(slotName("Encoder", 3), "Dial 4");
+  // OpenDeck starts a plugin in <config>/plugins/<folder>: that config folder comes first
+  assert.deepEqual(configFolders({ env: {}, platform: "linux", home: "/home/me", here: "/x/opendeck/plugins/p.sdPlugin" }), ["/x/opendeck", "/home/me/.config/opendeck", "/home/me/.var/app/me.amankhanna.opendeck/config/opendeck"]);
+  assert.deepEqual(configFolders({ env: { DECKLINK_OPENDECK_FOLDER: "/set" }, platform: "linux", home: "/home/me", here: "/x/opendeck/plugins/p" }), ["/set"]);
+  assert.deepEqual(openDeckFoldersFromHubDeck({ env: { XDG_CONFIG_HOME: "/cfg" }, platform: "linux", home: "/home/me" }), ["/cfg/opendeck", "/home/me/.config/opendeck", "/home/me/.var/app/me.amankhanna.opendeck/config/opendeck"]);
+  assert.ok(atLeast("0.3.0", "0.3.0") && atLeast("0.3.1", "0.3.0") && atLeast("1.0.0", "0.3.0") && atLeast("0.10.0", "0.3.0"));
+  assert.ok(!atLeast("0.2.9", "0.3.0") && !atLeast("", "0.3.0") && !atLeast(undefined, "0.3.0"));
+});
+
+await test("OpenDeck's files: only the profile of Deck Link's own deck is ever written or taken away", async () => {
+  const config = mkdtempSync(join(tmpdir(), "decklink-unit-"));
+  try {
+    mkdirSync(join(config, "plugins"));
+    mkdirSync(join(config, "profiles", "sd-TEST"), { recursive: true });
+    writeFileSync(join(config, "profiles", "sd-TEST", "Default.json"), '{"keys":[],"sliders":[]}');
+    writeFileSync(join(config, "profiles", "sd-TEST.json"), '{"selected_profile":"Default"}');
+    writeFileSync(join(config, "settings.json"), '{"version":"2.14.3"}');
+    const files = new OpenDeckFiles({ folders: [join(config, "none"), config] });
+    assert.equal(files.folder(), config);
+    assert.deepEqual(await files.canWrite(), { ok: true, version: "2.14.3" });
+    const good = { keys: [null], sliders: [] };
+    for (const other of ["sd-TEST", "vd-other", "../vd-hubdeck", "vd-hubdeck/../sd-TEST"]) {
+      await assert.rejects(files.writeOwnProfile(other, "Default", good), /is not Deck Link's deck; not written/, other);
+      await files.forgetOwnDeck(other);
+    }
+    assert.equal(readFileSync(join(config, "profiles", "sd-TEST", "Default.json"), "utf8"), '{"keys":[],"sliders":[]}');
+    assert.ok(existsSync(join(config, "profiles", "sd-TEST.json")));
+    await assert.rejects(files.writeOwnProfile("vd-hubdeck-2", "Default", { keys: [{ nothing: true }], sliders: [] }), /not written: the profile made for vd-hubdeck-2 has/);
+    assert.ok(!existsSync(join(config, "profiles", "vd-hubdeck-2")), "a profile that is not as OpenDeck writes them is not written");
+    await files.writeOwnProfile("vd-hubdeck-2", "Default", good);
+    assert.deepEqual(json(join(config, "profiles", "vd-hubdeck-2", "Default.json")), { keys: [null], sliders: [], infobars: [] });
+    assert.ok(await files.hasOwnDeck("vd-hubdeck-2"));
+    await files.forgetOwnDeck("vd-hubdeck-2");
+    assert.ok(!existsSync(join(config, "profiles", "vd-hubdeck-2")));
+    // another OpenDeck: nothing is written
+    writeFileSync(join(config, "settings.json"), '{"version":"3.1.0"}');
+    const can = await files.canWrite();
+    assert.deepEqual([can.ok, can.version], [false, "3.1.0"]);
+    assert.match(can.why, /^this is OpenDeck 3\.1\.0; Deck Link was checked with OpenDeck 2\.14\.3/);
+  } finally {
+    rmSync(config, { recursive: true, force: true });
+  }
 });
 
 console.log(`${passed} unit tests passed`);
