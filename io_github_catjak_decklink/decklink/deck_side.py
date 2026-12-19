@@ -239,6 +239,7 @@ class DeckSide:
         self._said_too_old = False
         if not self.deck.ready():
             self.deck.add()
+            self.write_status()
         return link_file(found["data"])
 
     # ---------- StreamController to HubDeck: pictures, and what is on the deck ----------

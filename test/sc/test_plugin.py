@@ -1,0 +1,534 @@
+# Tests of Deck Link's StreamController plugin (io_github_catjak_decklink) without StreamController:
+# its HubDeck lists against the OpenDeck plugin's (the same fixtures through both), its HubDeck client
+# and key runs against a stand-in of HubDeck's API, its link against the HubDeck plugin's real link
+# code (lib/link.mjs, run with Node), and its side of Deck Link's deck with a stand-in deck.
+# Run with `python3 -m unittest discover -s test/sc` from the repository (npm test runs it from
+# test/e2e-sc.mjs). Only the standard library.
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from standin import CHANGE_PAGE, DESK, OWN_ACTION, ROOT, RUN_COMMAND, VOLUME, FakeHubDeck, StandInDeck, fixture  # noqa: E402
+
+from decklink import flatpak  # noqa: E402
+from decklink.deck_side import HUBDECK_ACTION, NEEDS_HUBDECK_HALF, DeckSide, find_hubdeck_plugin, is_deck_link_action, version_tuple  # noqa: E402
+from decklink.hubdeck import UNREACHABLE, HubDeck, HubDeckError, default_folders  # noqa: E402
+from decklink.hubdeck_keys import HubDeckService, KeyRuns  # noqa: E402
+from decklink.hubdeck_lists import action_groups, binding_groups, choices, control_name, look_of, parse_control, pick_of, run_body, short_title  # noqa: E402
+from decklink.link import LinkClient, link_file, proof  # noqa: E402
+
+HD_HALF = os.path.join(ROOT, "io.github.catjak.decklink.for-hubdeck.sdPlugin")
+OD_LISTS = os.path.join(ROOT, "io.github.catjak.decklink.sdPlugin", "lib", "hubdeck-lists.mjs")
+
+
+def until(check, what, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if check():
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"timed out waiting for {what}")
+
+
+def node(script, *args, **kwargs):
+    return subprocess.run(["node", "--input-type=module", "-e", script, *args], capture_output=True, text=True, timeout=30, check=True, **kwargs)
+
+
+class Lines:
+    """A log that keeps its lines."""
+
+    def __init__(self):
+        self.lines = []
+
+    def __call__(self, line):
+        self.lines.append(line)
+
+    def count(self, text):
+        return sum(1 for line in self.lines if text in line)
+
+
+class ListsTest(unittest.TestCase):
+    def test_the_same_lists_as_the_opendeck_plugin(self):
+        # the OpenDeck plugin's lists (lib/hubdeck-lists.mjs) of the same HubDeck answers
+        script = (
+            f"import {{ actionGroups, bindingGroups, choices, controlName, shortTitle }} from {json.dumps('file://' + OD_LISTS)};"
+            "import { readFileSync } from 'node:fs';"
+            f"const f = (n) => JSON.parse(readFileSync({json.dumps(os.path.join(ROOT, 'test', 'fixtures'))} + '/' + n, 'utf8'));"
+            "const index = f('profiles.json'), desk = f('profile-desk.json'), stream = f('profile-stream.json'), catalog = f('catalog.json');"
+            "const profiles = new Map([[desk.id, desk], [stream.id, stream]]);"
+            "console.log(JSON.stringify({ bindings: bindingGroups(index, profiles, catalog), actions: actionGroups(catalog), choices: choices(index, profiles),"
+            " names: ['keys.0', 'tools/keys.2:hold', 'h2/dial.1', 'knobs.2', 'rollers.0'].map(controlName), titles: ['Open the web browser', 'Supercalifragilistic word', ''].map((t) => shortTitle(t)) }));"
+        )
+        theirs = json.loads(node(script).stdout)
+        index, catalog = fixture("profiles.json"), fixture("catalog.json")
+        profiles = {DESK["id"]: DESK, fixture("profile-stream.json")["id"]: fixture("profile-stream.json")}
+        self.assertEqual(binding_groups(index, profiles, catalog), theirs["bindings"])
+        self.assertEqual(action_groups(catalog), theirs["actions"])
+        self.assertEqual(choices(index, profiles), theirs["choices"])
+        self.assertEqual([control_name(c) for c in ["keys.0", "tools/keys.2:hold", "h2/dial.1", "knobs.2", "rollers.0"]], theirs["names"])
+        self.assertEqual([short_title(t) for t in ["Open the web browser", "Supercalifragilistic word", ""]], theirs["titles"])
+
+    def test_picks_and_run_bodies(self):
+        self.assertIsNone(pick_of({}))
+        self.assertIsNone(pick_of({"control": "keys.1"}))
+        self.assertEqual(pick_of({"profile": "p", "control": "keys.1", "action": "x"}), {"type": "binding", "profile": "p", "control": "keys.1"})
+        self.assertEqual(pick_of({"action": "core.media", "params": {"op": "next"}}), {"type": "action", "action": "core.media", "params": {"op": "next"}})
+        self.assertEqual(run_body({"type": "binding", "profile": "p", "control": "dial"}, "turn", -3), {"profile": "p", "control": "dial", "kind": "turn", "value": -3})
+        self.assertEqual(run_body({"type": "action", "action": "a", "params": {}}, "up"), {"action": "a", "params": {}, "kind": "up"})
+        self.assertEqual(parse_control("h3/mix/keys.14:double"), {"hub": 3, "page": "mix", "kind": "keys", "index": 14, "gesture": "double"})
+        self.assertEqual(look_of({"icon": "play", "name": "Media"}, {"look": {"bg": "#000"}}), {"bg": "#000", "icon": "play", "label": "Media"})
+
+    def test_deck_link_actions_are_known_by_their_id(self):
+        self.assertTrue(is_deck_link_action(HUBDECK_ACTION))
+        self.assertTrue(is_deck_link_action("io.github.catjak.decklink/key"))
+        self.assertFalse(is_deck_link_action("core.media"))
+        self.assertFalse(is_deck_link_action(None))
+        self.assertLess(version_tuple("0.3.0"), version_tuple(NEEDS_HUBDECK_HALF))
+        self.assertEqual(version_tuple("1.5.0-beta.16"), (1, 5, 0))
+
+
+class HubDeckClientTest(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.mkdtemp(prefix="decklink-sc-")
+        self.data = os.path.join(self.scratch, "dev.hubdeck.app")
+        self.api = FakeHubDeck(self.data).start()
+        self.log = Lines()
+        self.hd = HubDeck(env={"DECKLINK_HUBDECK_FOLDER": self.data}, log=self.log)
+
+    def tearDown(self):
+        self.api.stop()
+        shutil.rmtree(self.scratch, ignore_errors=True)
+
+    def test_where_hubdeck_keeps_its_data(self):
+        home = "/home/u"
+        self.assertEqual(default_folders(env={}, platform="linux", home=home), ["/home/u/.local/share/dev.hubdeck.app"])
+        # StreamController's Flatpak sets XDG_DATA_HOME to a folder of its own; HubDeck's is still tried
+        flat = default_folders(env={"XDG_DATA_HOME": "/home/u/.var/app/com.core447.StreamController/data"}, platform="linux", home=home)
+        self.assertEqual(flat, ["/home/u/.var/app/com.core447.StreamController/data/dev.hubdeck.app", "/home/u/.local/share/dev.hubdeck.app"])
+        self.assertEqual(default_folders(env={"APPDATA": "C:\\U"}, platform="win32", home=home), [os.path.join("C:\\U", "dev.hubdeck.app")])
+        self.assertEqual(HubDeck(folder="/x", env={"DECKLINK_HUBDECK_FOLDER": "/y"}).candidates(), ["/x"])
+
+    def test_catalog_lists_and_runs(self):
+        self.assertEqual(len(self.hd.catalog()["actions"]), len(fixture("catalog.json")["actions"]))
+        self.assertTrue(self.hd.has_run())
+        self.hd.run({"profile": DESK["id"], "control": "keys.1", "kind": "down"})
+        with self.assertRaises(HubDeckError) as e:
+            self.hd.run({"profile": DESK["id"], "control": "keys.99", "kind": "down"})
+        self.assertEqual(e.exception.kind, "refused")
+        self.assertEqual(self.log.count("HubDeck found in"), 1)
+        for r in self.api.requests:
+            self.assertEqual(r["authorization"], f"Bearer {self.api.token}")
+
+    def test_hubdeck_quits_and_comes_back_on_another_port(self):
+        back = []
+        self.hd.on_back = lambda: back.append(True)
+        self.hd.state()
+        self.api.stop()
+        for _ in range(3):
+            with self.assertRaises(HubDeckError) as e:
+                self.hd.state()
+            self.assertEqual(e.exception.kind, "not-running")
+            self.assertIn(e.exception.kind, UNREACHABLE)
+        self.assertEqual(self.log.count("HubDeck is not running"), 1, self.log.lines)
+        self.api.restart()
+        self.hd.state()
+        self.assertEqual(self.log.count("HubDeck answers again"), 1)
+        self.assertEqual(back, [True])
+
+    def test_a_wrong_token_and_a_hubdeck_without_run(self):
+        self.api.token = "another-token-of-another-hubdeck"
+        with self.assertRaises(HubDeckError) as e:
+            self.hd.state()
+        self.assertEqual(e.exception.kind, "token")
+        self.api.write_files()
+        self.hd.state()
+        self.api.mode = "no-run"
+        self.assertFalse(self.hd.has_run())
+        with self.assertRaises(HubDeckError) as e:
+            self.hd.run({"action": "core.media", "params": {}, "kind": "down"})
+        self.assertEqual(e.exception.kind, "no-run")
+        for line in self.log.lines:
+            self.assertNotIn(self.api.token, line)
+            self.assertNotIn("fake-token", line)
+
+    def test_no_folder(self):
+        hd = HubDeck(env={"DECKLINK_HUBDECK_FOLDER": os.path.join(self.scratch, "nothing")}, log=self.log)
+        with self.assertRaises(HubDeckError) as e:
+            hd.catalog()
+        self.assertEqual(e.exception.kind, "no-folder")
+
+    def test_flatpak_sandbox_hints(self):
+        info = os.path.join(self.scratch, "flatpak-info")
+        with open(info, "w", encoding="utf-8") as f:
+            f.write("[Application]\nname=com.core447.StreamController\n\n[Context]\nshared=ipc;\nfilesystems=home;\n")
+        seen = flatpak.flatpak_info(info)
+        self.assertEqual(seen, {"app": "com.core447.StreamController", "network": False, "filesystems": ["home"]})
+        self.assertIn(flatpak.NETWORK_COMMAND, flatpak.hint(seen, "not-running"))
+        self.assertIn(flatpak.FOLDER_COMMAND, flatpak.hint({**seen, "network": True}, "no-folder"))
+        self.assertIsNone(flatpak.hint(None, "not-running"))
+        self.assertIsNone(flatpak.flatpak_info(os.path.join(self.scratch, "none")))
+
+
+class KeyRunsTest(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.mkdtemp(prefix="decklink-sc-")
+        self.api = FakeHubDeck(os.path.join(self.scratch, "dev.hubdeck.app")).start()
+        self.log = Lines()
+        self.hd = HubDeck(env={"DECKLINK_HUBDECK_FOLDER": self.api.folder}, log=self.log)
+        self.service = HubDeckService(self.hd, self.log)
+        self.settings = {}
+        self.alerts = []
+        self.ran = []
+        self.own = False
+        self.runs = KeyRuns(self.service, "Key 3", lambda: self.settings, lambda: self.alerts.append(True), own_deck=lambda: self.own, log=self.log, ran=lambda: self.ran.append(True))
+
+    def tearDown(self):
+        self.runs.stop()
+        self.api.stop()
+        shutil.rmtree(self.scratch, ignore_errors=True)
+
+    def test_hold_and_release_go_out_in_order(self):
+        self.settings = {"profile": DESK["id"], "control": "keys.1"}
+        self.runs.down()
+        self.runs.up()
+        self.runs.wait()
+        self.assertEqual([r["kind"] for r in self.api.runs], ["down", "up"])
+        self.assertEqual(self.api.runs[0], {"profile": DESK["id"], "control": "keys.1", "kind": "down"})
+        self.assertEqual(self.ran, [True])
+
+    def test_a_release_follows_only_a_push_hubdeck_took(self):
+        self.settings = {"profile": DESK["id"], "control": "keys.99"}
+        self.runs.down()
+        self.runs.up()
+        self.runs.down()
+        self.runs.up()
+        self.runs.wait()
+        self.assertEqual([r["kind"] for r in self.api.runs], ["down", "down"])
+        self.assertEqual(len(self.alerts), 2)
+        self.assertEqual(self.log.count("failed"), 1, self.log.lines)
+
+    def test_turns_and_dial_pushes(self):
+        self.settings = {"profile": DESK["id"], "control": "dial", "inputs": ["turn", "press"]}
+        self.runs.turn(3)
+        self.runs.turn(-300)
+        self.runs.down()
+        self.runs.up()
+        self.runs.wait()
+        self.assertEqual([(r["kind"], r.get("value")) for r in self.api.runs], [("turn", 3), ("turn", -127), ("down", None), ("up", None)])
+        self.settings = {"action": "core.media", "params": {"op": "play"}, "inputs": ["press"]}
+        self.runs.turn(2)
+        self.runs.wait()
+        self.assertEqual(len(self.api.runs), 4)
+
+    def test_nothing_picked(self):
+        self.runs.down()
+        self.runs.up()
+        self.runs.down()
+        self.runs.wait()
+        self.assertEqual(self.api.runs, [])
+        self.assertEqual(len(self.alerts), 2)
+        self.assertEqual(self.log.count("nothing picked yet"), 1)
+
+    def test_a_key_of_deck_link_s_deck_that_would_press_itself_is_not_run(self):
+        # HubDeck's keys.4 runs Deck Link's action (which presses Deck Link's deck in StreamController)
+        self.api.profiles[DESK["id"]]["controls"]["keys.4"] = {"action": HUBDECK_ACTION, "params": {"app": "streamcontroller", "control": "key", "index": 2}, "look": {}}
+        self.settings = {"profile": DESK["id"], "control": "keys.4"}
+        self.own = True
+        for _ in range(3):
+            self.runs.down()
+            self.runs.up()
+        self.runs.wait()
+        self.assertEqual(self.api.runs, [])
+        self.assertEqual(len(self.alerts), 3)
+        self.assertEqual(self.log.count("is HubDeck's Deck Link action, which would press this deck again; not run."), 1, self.log.lines)
+        # an action picked from HubDeck's catalog is caught too
+        self.settings = {"action": HUBDECK_ACTION, "params": {}}
+        self.runs.down()
+        self.runs.wait()
+        self.assertEqual(self.api.runs, [])
+        # on another deck the same key runs: it presses Deck Link's deck, which is no loop
+        self.own = False
+        self.settings = {"profile": DESK["id"], "control": "keys.4"}
+        self.runs.down()
+        self.runs.wait()
+        self.assertEqual(len(self.api.runs), 1)
+
+    def test_the_lists_for_the_settings(self):
+        lists = self.service.lists()
+        self.assertTrue(lists["ok"])
+        self.assertTrue(lists["hasRun"])
+        self.assertEqual(lists["folder"], self.api.folder)
+        self.assertTrue(any(g["title"] == "Everyday desk" for g in lists["bindings"]["groups"]))
+        self.api.stop()
+        self.service.forget()
+        lists = self.service.lists(fresh=True)
+        self.assertFalse(lists["ok"])
+        self.assertEqual(lists["problem"], "not-running")
+        self.assertEqual(lists["looked"], [self.api.folder])
+
+
+class LinkTest(unittest.TestCase):
+    """The Python side of the link against the HubDeck plugin's own (lib/link.mjs)."""
+
+    def setUp(self):
+        self.scratch = tempfile.mkdtemp(prefix="decklink-link-")
+        self.folder = os.path.join(self.scratch, "deck-link", "streamcontroller")
+        os.makedirs(self.folder)
+        script = (
+            f"import {{ LinkServer }} from {json.dumps('file://' + os.path.join(HD_HALF, 'lib', 'link.mjs'))};"
+            "const server = new LinkServer({ folder: process.argv[1], side: 'streamcontroller', peer: 'StreamController', log: (l) => console.log(JSON.stringify({ log: l })) });"
+            "await server.start();"
+            "server.on('up', (i) => { console.log(JSON.stringify({ up: i })); server.send({ type: 'hello', version: '0.4.0' }); });"
+            "server.on('down', () => console.log(JSON.stringify({ down: true })));"
+            "server.on('message', (m) => { console.log(JSON.stringify({ got: m })); server.send({ type: 'echo', m }); });"
+            "console.log(JSON.stringify({ port: server.port }));"
+            "process.stdin.on('end', async () => { await server.close(); process.exit(0); }); process.stdin.resume();"
+        )
+        self.server = subprocess.Popen(["node", "--input-type=module", "-e", script, self.folder], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.out = []
+        threading.Thread(target=self._read, daemon=True).start()
+        until(lambda: any("port" in m for m in self.out), "the link server")
+
+    def _read(self):
+        for line in self.server.stdout:
+            self.out.append(json.loads(line))
+
+    def tearDown(self):
+        self.server.stdin.close()
+        self.server.wait(10)
+        self.server.stdout.close()
+        shutil.rmtree(self.scratch, ignore_errors=True)
+
+    def test_linked_both_ways_and_the_token_never_said(self):
+        with open(os.path.join(self.folder, "link.json"), encoding="utf-8") as f:
+            token = json.load(f)["token"]
+        self.assertEqual(oct(os.stat(os.path.join(self.folder, "link.json")).st_mode & 0o777), "0o600")
+        self.assertEqual(link_file(self.scratch), os.path.join(self.folder, "link.json"))
+        log = Lines()
+        got = []
+        ups = []
+        client = LinkClient(find=lambda: link_file(self.scratch), log=log, retry=0.2, on_up=ups.append, on_message=got.append)
+        client.start()
+        until(lambda: client.connected and got, "the link from Python's side")
+        self.assertEqual(got[0], {"type": "hello", "version": "0.4.0"})
+        client.send({"type": "deck", "keys": 32})
+        until(lambda: any(m.get("type") == "echo" for m in got), "the echo")
+        self.assertEqual(next(m for m in got if m.get("type") == "echo")["m"], {"type": "deck", "keys": 32})
+        client.close()
+        until(lambda: any("down" in m for m in self.out), "the server sees the link end")
+        for line in log.lines + [json.dumps(m) for m in self.out]:
+            self.assertNotIn(token, line)
+
+    def test_opendeck_s_side_cannot_take_streamcontroller_s_place(self):
+        log = Lines()
+        client = LinkClient(find=lambda: link_file(self.scratch), log=log, retry=0.2, side="opendeck")
+        client.start()
+        until(lambda: log.count("refused the link") >= 1, "the refusal")
+        time.sleep(0.8)
+        client.close()
+        self.assertFalse(client.connected)
+        self.assertEqual(log.count("refused the link"), 1, log.lines)
+        self.assertEqual(sum(1 for m in self.out if "log" in m and "refused a link to StreamController" in m["log"]), 1)
+
+    def test_the_proofs(self):
+        self.assertEqual(proof("t", "streamcontroller", "n"), node("import { proof } from " + json.dumps("file://" + os.path.join(HD_HALF, "lib", "link.mjs")) + "; console.log(proof('t', 'streamcontroller', 'n'))").stdout.strip())
+        self.assertNotEqual(proof("t", "streamcontroller", "n"), proof("t", "opendeck", "n"))
+
+
+class FakeLink:
+    connected = True
+
+    def __init__(self):
+        self.sent = []
+
+    def send(self, m):
+        self.sent.append(m)
+
+    def last(self, kind):
+        return next((m for m in reversed(self.sent) if m.get("type") == kind), None)
+
+
+class DeckSideTest(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.mkdtemp(prefix="decklink-side-")
+        self.data = os.path.join(self.scratch, "dev.hubdeck.app")
+        self.api = FakeHubDeck(self.data).start()
+        self.log = Lines()
+        self.hd = HubDeck(env={"DECKLINK_HUBDECK_FOLDER": self.data}, log=lambda line: None)
+        self.deck = StandInDeck(ready=False)
+        self.kept = {}
+        self.status = os.path.join(self.scratch, "status.json")
+        self.side = DeckSide(self.deck, self.hd, "0.4.0", self.log, store=(lambda: self.kept, self.keep), status_file=self.status, young=60, extra_status=lambda: {"daemonOnly": False})
+        self.link = FakeLink()
+        self.side._link = self.link
+
+    def tearDown(self):
+        self.api.stop()
+        shutil.rmtree(self.scratch, ignore_errors=True)
+
+    def keep(self, made):
+        """What the plugin keeps between starts (in StreamController, its settings)."""
+        self.kept.clear()
+        self.kept.update(made)
+
+    def install(self, version="0.4.0"):
+        folder = os.path.join(self.data, "plugins", "io.github.catjak.decklink.for-hubdeck.sdPlugin")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump({"UUID": "io.github.catjak.decklink.for-hubdeck", "Version": version, "Actions": []}, f)
+        return folder
+
+    def test_hubdeck_s_plugin_missing_old_then_there(self):
+        for _ in range(3):
+            self.assertIsNone(self.side._link_path())
+        self.assertEqual(self.log.count("is not installed"), 1)
+        self.install("0.3.0")
+        self.side._found = None
+        for _ in range(3):
+            self.assertIsNone(self.side._link_path())
+        self.assertEqual(self.log.count("links to StreamController from version 0.4.0 on"), 1)
+        self.assertEqual(self.deck.adds, 0)
+        self.install("0.4.0")
+        self.side._found = None
+        self.assertEqual(self.side._link_path(), os.path.join(self.data, "deck-link", "streamcontroller", "link.json"))
+        self.assertEqual(self.deck.adds, 1)
+        self.assertEqual(self.log.count("HubDeck's Deck Link plugin found in"), 1)
+        with open(self.status, encoding="utf-8") as f:
+            status = json.load(f)
+        self.assertEqual((status["version"], status["app"], status["deck"], status["daemonOnly"]), ("0.4.0", "1.5.0-beta.16", True, False))
+        self.assertTrue(abs(status["at"] - time.time() * 1000) < 5000)
+        self.assertEqual(status["hubdeck"]["version"], "0.4.0")
+
+    def test_0_2_s_plugin_is_named(self):
+        old = os.path.join(self.data, "plugins", "deck-link")
+        os.makedirs(old)
+        with open(os.path.join(old, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump({"id": "io.github.catjak.decklink", "version": "0.2.0"}, f)
+        self.assertEqual(find_hubdeck_plugin([self.data])["old"], old)
+        self.side._link_path()
+        self.side._link_path()
+        self.assertEqual(self.log.count("Deck Link 0.2's plugin"), 1)
+
+    def test_presses_turns_and_letting_go(self):
+        self.deck.is_ready = True
+        self.deck.put("key", 2, action=RUN_COMMAND)
+        self.side.describe()
+        self.side._input({"type": "key", "index": 2, "down": True})
+        self.assertEqual(self.link.last("pressed"), {"type": "pressed", "control": "key", "index": 2, "ok": True, "name": "Run Command"})
+        self.side._input({"type": "key", "index": 5, "down": True})
+        self.assertFalse(self.link.last("pressed")["ok"])
+        self.side._input({"type": "key", "index": 99, "down": True})
+        self.side._input({"type": "dial", "index": 1, "event": "turn", "ticks": 500})
+        self.side._input({"type": "dial", "index": 1, "event": "down"})
+        self.side._input({"type": "key", "index": 2, "down": False})
+        self.assertEqual(self.deck.events, [
+            {"event": "key", "index": 2, "down": True},
+            {"event": "key", "index": 5, "down": True},
+            {"event": "dial", "index": 1, "kind": "turn", "ticks": 127},
+            {"event": "dial", "index": 1, "kind": "down", "ticks": 0},
+            {"event": "key", "index": 2, "down": False},
+        ])
+        # the link ends while key 6 and dial 2 are held: both let go, in one line
+        self.side.released()
+        self.assertEqual(self.deck.events[-2:], [{"event": "dial", "index": 1, "kind": "up", "ticks": 0}, {"event": "key", "index": 5, "down": False}])
+        self.assertEqual(self.log.count("let go of Dial 2, Key 6: HubDeck went away while they were held."), 1, self.log.lines)
+        self.side.released()
+        self.assertEqual(self.log.count("let go of"), 1)
+
+    def test_picks_put_actions_on_the_deck(self):
+        self.deck.is_ready = True
+        lists = self.side._lists({})
+        self.assertEqual([g["title"] for g in lists["set"]["groups"]], ["Main"])
+        self.assertEqual(lists["set"]["hidden"]["own"], 1)
+        self.assertNotIn("Deck Link", [g["title"] for g in lists["any"]["groups"]])
+        source = {"device": "", "profile": "Main", "controller": "Keypad", "position": 0, "action": RUN_COMMAND}
+        placed = self.side._place_now({"kind": "set", "source": source})
+        self.assertEqual((placed["control"], placed["index"], placed["reused"]), ("key", 0, False))
+        self.assertEqual(placed["slot"]["from"]["where"], "Row 1 · key 1")
+        self.assertEqual(self.kept["key:0"]["action"], RUN_COMMAND)
+        self.assertEqual(self.link.last("slots")["slots"][0]["name"], "Run Command")
+        # the same key again is the one already there
+        self.assertTrue(self.side._place_now({"kind": "set", "source": source})["reused"])
+        # a dial of a page goes on a dial
+        dial = self.side._place_now({"kind": "set", "source": {"profile": "Main", "controller": "Encoder", "position": 0, "action": VOLUME}})
+        self.assertEqual((dial["control"], dial["index"]), ("dial", 0))
+        # any action: on a key, or a dial when it is only for dials, or on the dial a dial control prefers
+        self.assertEqual(self.side._place_now({"kind": "any", "action": VOLUME, "prefer": "key"})["control"], "dial")
+        change = self.side._place_now({"kind": "any", "action": CHANGE_PAGE, "prefer": "dial"})
+        self.assertEqual((change["control"], change["index"]), ("dial", 2))
+        # Deck Link's own action, and keys that run it, are never put there
+        with self.assertRaises(Exception) as e:
+            self.side._place_now({"kind": "any", "action": OWN_ACTION})
+        self.assertEqual(e.exception.problem, "gone")
+        with self.assertRaises(Exception) as e:
+            self.side._place_now({"kind": "set", "source": {"profile": "Main", "controller": "Keypad", "position": 1, "action": OWN_ACTION}})
+        self.assertEqual(e.exception.problem, "own")
+        with self.assertRaises(Exception) as e:
+            self.side._place_now({"kind": "set", "source": {"profile": "Gone", "controller": "Keypad", "position": 0, "action": RUN_COMMAND}})
+        self.assertEqual(e.exception.problem, "gone")
+        self.assertEqual(self.log.count("put Run Command on key 1"), 1)
+
+    def test_keys_no_hubdeck_control_uses_are_taken_off(self):
+        self.deck.is_ready = True
+        # keys put there are not taken off within a minute (their HubDeck control may not be saved yet); here at once
+        self.side._young = 0
+        first = self.side._place_now({"kind": "any", "action": RUN_COMMAND})
+        # HubDeck's keys.6 uses key 1; nothing uses the one put next
+        self.api.profiles[DESK["id"]]["controls"]["keys.6"] = {"action": HUBDECK_ACTION, "params": {"app": "streamcontroller", "control": "key", "index": first["index"]}, "look": {}}
+        second = self.side._place_now({"kind": "any", "action": RUN_COMMAND})
+        self.assertEqual((first["index"], second["index"]), (0, 1))
+        self.side._place_now({"kind": "any", "action": CHANGE_PAGE})
+        self.assertEqual(sorted(self.kept), ["key:0", "key:1"])
+        self.assertEqual([s["index"] for s in self.deck.slots() if s["control"] == "key"], [0, 1])
+        # an OpenDeck control on the same place does not keep a StreamController key
+        self.api.profiles[DESK["id"]]["controls"]["keys.6"]["params"] = {"control": "key", "index": 0}
+        self.side._place_now({"kind": "any", "action": CHANGE_PAGE})
+        self.assertEqual(list(self.kept), ["key:0"])
+        self.assertEqual(self.kept["key:0"]["action"], CHANGE_PAGE)
+
+    def test_a_full_deck(self):
+        self.deck.is_ready = True
+        for index in range(32):
+            self.deck.set("key", index, {"states": {"0": {"actions": [{"id": RUN_COMMAND, "settings": {}}]}}})
+        with self.assertRaises(Exception) as e:
+            self.side._place_now({"kind": "any", "action": RUN_COMMAND})
+        self.assertEqual(e.exception.problem, "full")
+
+    def test_an_action_s_settings_seen_and_changed(self):
+        self.deck.is_ready = True
+        placed = self.side._place_now({"kind": "any", "action": RUN_COMMAND})
+        seen = self.side._inspector({"control": "key", "index": placed["index"]})
+        self.assertEqual([f["key"] for f in seen["actions"][0]["fields"]], ["command", "detached"])
+        self.assertFalse(seen["copy"])
+        changed = self.side._configure({"control": "key", "index": placed["index"], "number": 0, "values": {"command": "xdg-open https://example.org"}})
+        self.assertEqual(changed["actions"][0]["settings"], {"command": "xdg-open https://example.org"})
+
+    def test_answers_go_back_with_their_id(self):
+        self.deck.is_ready = True
+        self.side._request({"type": "list", "id": 7})
+        self.assertEqual((self.link.last("lists")["id"], self.link.last("lists")["ok"]), (7, True))
+        self.side._request({"type": "place", "id": 8, "kind": "any", "action": "com_gone::Gone"})
+        answer = self.link.last("placed")
+        self.assertEqual((answer["id"], answer["ok"], answer["problem"]), (8, False, "gone"))
+
+    def test_pictures_go_to_hubdeck_once_each(self):
+        self.side.image("key", 3, "data:image/jpeg;base64,AAAA")
+        self.side.image("key", 3, "data:image/jpeg;base64,AAAA")
+        self.side.image("dial", 0, None)
+        self.assertEqual([m for m in self.link.sent if m["type"] == "image"], [
+            {"type": "image", "control": "key", "index": 3, "image": "data:image/jpeg;base64,AAAA"},
+            {"type": "image", "control": "dial", "index": 0, "image": None},
+        ])
+
+
+if __name__ == "__main__":
+    unittest.main()
