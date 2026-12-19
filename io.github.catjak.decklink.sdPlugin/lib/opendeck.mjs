@@ -133,6 +133,11 @@ export class OpenDeck extends EventEmitter {
     this.send({ event: "registerDevice", payload: device });
   }
 
+  /** Takes the device away again; OpenDeck saves its profile and forgets it until it registers anew. */
+  deregisterDevice(id) {
+    this.send({ event: "deregisterDevice", payload: id });
+  }
+
   keyDown(device, position) {
     this.send({ event: "keyDown", payload: { device, position } });
   }

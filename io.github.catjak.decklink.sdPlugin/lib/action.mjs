@@ -9,7 +9,7 @@
 
 import { existsSync } from "node:fs";
 
-import { isDeckLinkAction } from "./deck.mjs";
+import { isDeckLinkAction, isOwnDeck } from "./deck.mjs";
 import { UNREACHABLE } from "./hubdeck.mjs";
 import { actionGroups, bindingGroups, choices, lookOf, pickOf, runBody, shortTitle } from "./hubdeck-lists.mjs";
 
@@ -55,8 +55,6 @@ export class HubDeckKeys {
   /** while keys wait for HubDeck: the timer that asks whether it answers yet */
   #watch = null;
   #watchMs;
-  /** the id of the deck this plugin adds to OpenDeck (lib/deck.mjs), where HubDeck's OpenDeck keys may not be run */
-  #deck;
   /** profile id -> { at, loading } read to check presses on that deck */
   #profiles = new Map();
   /** "context pick" already logged as refused, so a key held to it is logged once */
@@ -66,14 +64,12 @@ export class HubDeckKeys {
    * `opendeck`: an OpenDeck (lib/opendeck.mjs); `hubdeck`: a HubDeck (lib/hubdeck.mjs);
    * `log(line)`: the plugin's log; `debugFile`: while this file exists, more is logged;
    * `watchMs`: while HubDeck can't be reached and keys show no picture of it, how often to ask
-   * whether it answers yet (OpenDeck may start before HubDeck, at login); `deck`: the id of the
-   * deck Deck Link adds to OpenDeck.
+   * whether it answers yet (OpenDeck may start before HubDeck, at login).
    */
-  constructor({ opendeck, hubdeck, log, debugFile = null, debug = false, watchMs = 15000, deck = null }) {
+  constructor({ opendeck, hubdeck, log, debugFile = null, debug = false, watchMs = 15000 }) {
     this.#od = opendeck;
     this.#hd = hubdeck;
     this.#watchMs = watchMs;
-    this.#deck = deck;
     hubdeck.onBack = () => {
       this.#stopWatching();
       this.#allPictures().catch((e) => this.#log(`pictures: ${e?.stack ?? e}`));
@@ -195,15 +191,16 @@ export class HubDeckKeys {
   }
 
   /**
-   * On Deck Link's own deck, a key may not run HubDeck's "OpenDeck key" or "OpenDeck dial": those
-   * press this deck again, and a key set to press itself would go round for ever (a turn has no
-   * held state to stop it). Such a press is not run: the key shows the alert, and it is logged
-   * once per key and pick. When HubDeck can't tell what a binding runs, the press goes on (HubDeck's
-   * Deck Link plugin also ignores a control that presses an OpenDeck key it already holds).
+   * On Deck Link's own deck (lib/deck.mjs; its id changes as actions are put on it), a key may not
+   * run HubDeck's "OpenDeck action": that presses this deck again, and a key set to press itself
+   * would go round for ever (a turn has no held state to stop it). Such a press is not run: the key
+   * shows the alert, and it is logged once per key and pick. When HubDeck can't tell what a binding
+   * runs, the press goes on (HubDeck's Deck Link plugin also ignores a control that presses an
+   * OpenDeck key it already holds).
    */
   async #echoes(m, pick) {
     const device = m.device ?? String(m.context).split(".")[0];
-    if (!this.#deck || device !== this.#deck) return false;
+    if (!isOwnDeck(device)) return false;
     let action = pick.action;
     if (pick.type === "binding") {
       try {
@@ -217,7 +214,7 @@ export class HubDeckKeys {
     const seen = `${m.context} ${JSON.stringify(pick)}`;
     if (!this.#refused.has(seen)) {
       this.#refused.add(seen);
-      const line = `${keyName(m.context)}: ${describe(pick)} is HubDeck's ${action.endsWith("/dial") ? "OpenDeck dial" : "OpenDeck key"}, which would press this deck again; not run.`;
+      const line = `${keyName(m.context)}: ${describe(pick)} is HubDeck's "OpenDeck action", which would press this deck again; not run.`;
       this.#log(line);
       this.#od.logMessage(line);
     }
