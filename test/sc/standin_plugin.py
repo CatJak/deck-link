@@ -20,7 +20,7 @@ import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from standin import OWN_ACTION, StandInDeck, key_coords, key_state  # noqa: E402
+from standin import OWN_ACTION, ROOT, StandInDeck, key_coords, key_state  # noqa: E402
 
 from decklink.deck_side import DeckSide  # noqa: E402
 from decklink.hubdeck import HubDeck  # noqa: E402
@@ -53,7 +53,10 @@ def main():
     hubdeck = HubDeck(log=log)
     service = HubDeckService(hubdeck, log)
     deck = StandInDeck(ready=False, page_file=page_file)
-    side = DeckSide(deck, hubdeck, "0.4.0", log, store=(load, save), status_file=status_file, retry=0.2, extra_status=lambda: {"daemonOnly": False, "flatpak": None})
+    # the version as the plugin itself reads it (main.py: its manifest.json)
+    with open(os.path.join(ROOT, "for-streamcontroller", "io_github_catjak_decklink", "manifest.json"), "r", encoding="utf-8") as f:
+        version = json.load(f)["version"]
+    side = DeckSide(deck, hubdeck, version, log, store=(load, save), status_file=status_file, retry=0.2, extra_status=lambda: {"daemonOnly": False, "flatpak": None})
     runs = {}
 
     def own_key(index):
