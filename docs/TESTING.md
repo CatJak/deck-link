@@ -36,6 +36,12 @@ start it as you usually do instead of `flatpak kill` and `flatpak run`, and skip
 
 ## 1. Check what is needed
 
+**One Stream Deck, one app.** While StreamController runs it holds your Stream Decks, and
+OpenDeck does not list them (it then shows only **HubDeck (Deck Link)**). Before the OpenDeck
+steps (18 and later), quit StreamController from its own menu: closing its window is not enough,
+and killing it leaves the deck without a driver. If OpenDeck still does not show a deck, the
+README's "One Stream Deck, one app" has the commands that hand it back.
+
 StreamController must be 1.5.0-beta.16 or later:
 
 ```bash
@@ -431,7 +437,9 @@ there, item 3 is expected to fail until the window is opened once; the page says
 
 ## 17. OpenDeck and StreamController at once
 
-Only if you use both.
+Only if you use both. Both apps run and both are linked to HubDeck, but each Stream Deck is held
+by StreamController while it runs, so OpenDeck shows only **HubDeck (Deck Link)** during this
+step. That is enough here: HubDeck's controls reach OpenDeck through that deck.
 
 1. In HubDeck, **App** shows both as **linked**.
 2. One HubDeck key set to an OpenDeck action (step 33) and one to a StreamController action (step

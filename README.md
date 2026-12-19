@@ -332,6 +332,10 @@ picture and title come before Deck Link's.
 
 ## If something doesn't work
 
+**OpenDeck shows only "HubDeck (Deck Link)" and not your Stream Deck:** that is not Deck Link.
+StreamController is running and holds the deck, or was killed and left it without a driver. See
+[One Stream Deck, one app](#one-stream-deck-one-app).
+
 1. Read the plugin's log. OpenDeck keeps it with its own logs, new at each start:
 
    ```bash
@@ -612,9 +616,56 @@ StreamController's actions:
   in HubDeck, choose **StreamController** under **App**, and pick a key that is already set in
   StreamController or any action of its plugins.
 
-OpenDeck and StreamController can be used at the same time, or only one of them. The plugin is
+OpenDeck and StreamController can both be linked to HubDeck at the same time, or only one of
+them. **A Stream Deck itself belongs to one of the two apps at a time**: see
+[One Stream Deck, one app](#one-stream-deck-one-app). The plugin is
 written in Python and uses only what StreamController brings with it; it needs no Node and no
 extra packages.
+
+### One Stream Deck, one app
+
+This is how the two apps are built; Deck Link has no part in it and cannot change it.
+
+- OpenDeck opens a Stream Deck through the kernel's HID driver (`usbhid`, as hidraw).
+  StreamController opens it through libusb, which takes the deck away from that driver. (Read in
+  both apps' source: OpenDeck's `hidapi` with its default hidraw backend, StreamController's
+  `StreamDeck` library with `libhidapi-libusb`.)
+- So **while StreamController runs, OpenDeck does not list the deck**. OpenDeck's window then
+  shows only **HubDeck (Deck Link)**, which is Deck Link's own deck and not a Stream Deck, and its
+  log has no line about a Stream Deck at all.
+- **Quit StreamController from its own menu** before you use the deck in OpenDeck. Closing its
+  window is not enough (it keeps running), and killing it (`flatpak kill`, `kill`) leaves the deck
+  with no driver at all, so OpenDeck still does not see it.
+- Both apps can be set to start at login. If both are, they take the deck from each other.
+
+**A deck OpenDeck does not see any more.** Look for it:
+
+```bash
+lsusb -t
+```
+
+The Stream Deck is a `Human Interface Device` line. `Driver=usbhid`: the kernel has it and
+OpenDeck can open it (restart OpenDeck). `Driver=usbfs`: a program holds it through libusb
+(StreamController, if it runs). `Driver=[none]`: nobody has it; hand it back to the kernel. The
+deck's path is its bus and ports from that tree: `Bus 001`, then `Port 005`, `Port 002`,
+`Port 004` is `1-5.2.4`. With that path:
+
+```bash
+echo 0 | sudo tee /sys/bus/usb/devices/1-5.2.4/authorized
+```
+
+```bash
+echo 1 | sudo tee /sys/bus/usb/devices/1-5.2.4/authorized
+```
+
+```bash
+readlink /sys/bus/usb/devices/1-5.2.4:1.0/driver
+```
+
+The last one should print a path that ends in `usbhid`; then restart OpenDeck. Unplugging the
+deck's own cable for ten seconds does the same. This is what brought a Stream Deck XL back on
+2026-12-19, on the one computer it happened on; binding `usbhid` by hand
+(`/sys/bus/usb/drivers/usbhid/bind`) timed out there.
 
 ### What you need
 
