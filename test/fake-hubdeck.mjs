@@ -1,7 +1,8 @@
 // Stand-ins for HubDeck: its local HTTP API (`FakeHubDeck`) and its host of Stream Deck-format
 // plugins with their settings pages (`FakePluginHost`, further down).
 // The API answers with what a real HubDeck test copy answered
-// (test/fixtures, captured 2026-12-17 from the branch personal/multi-hub-linux; the catalog trimmed
+// (test/fixtures, captured 2026-12-17 from the branch personal/multi-hub-linux; the catalog's
+// actions and special keys again on 2026-12-19 from feature/run-action, its lists of icons trimmed
 // to keep it small). It checks `run` the way HubDeck does for what the tests need (HubDeck:
 // app/src-tauri/src/engine/run.rs `check`, api.rs `preview`, plugins.rs `serve_http`).
 
@@ -27,11 +28,19 @@ export const fixture = {
 
 const ON_ITS_CONTROL = ["core.timer", "core.clock", "core.pomodoro"];
 
+/** HubDeck's answer to any `run` while it is switched off (HubDeck: engine/run.rs, `OFF`). */
+export const RUN_OFF_ANSWER = { error: 'run is switched off: switch on "Let other programs run your controls and actions" in HubDeck\'s Settings > Plugins' };
+
+/** A 1 x 1 PNG, for a picture given to HubDeck. */
+export const TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
 export class FakeHubDeck {
   /**
    * `folder`: the data folder it writes `api-token` and `api-http-port` into.
-   * `mode`: "run" (a HubDeck with `run`) or "no-run" (one without: every POST to /api/<event>
-   * is taken with 202, as HubDeck's generic route does).
+   * `mode`: "run" (a HubDeck with `run`, switched on), "off" (with `run`, switched off in its
+   * settings: every run is refused with 403 before it is read) or "no-run" (a HubDeck without
+   * `run`: every POST to /api/<event> is taken with 202, as HubDeck's generic route does). It can
+   * be set while the stand-in runs, as the switch in HubDeck's window can.
    */
   constructor({ folder, token = "fake-token-0123456789abcdef", mode = "run" }) {
     this.folder = folder;
@@ -47,6 +56,18 @@ export class FakeHubDeck {
     this.catalog = structuredClone(fixture.catalog);
     this.index = structuredClone(fixture.profiles);
     this.profiles = new Map([fixture.desk, fixture.stream].map((p) => [p.id, structuredClone(p)]));
+    /** `GET /api/apps`, `/api/games`, `/api/spotify/playlists`, as a real test copy answered them (shortened) */
+    this.apps = {
+      installed: [
+        { exe: "libreoffice", name: "LibreOffice Writer", source: "startMenu", target: "libreoffice --writer" },
+        { exe: "uxterm", name: "UXTerm", source: "startMenu", target: "uxterm" },
+      ],
+      recent: [{ exe: "spotify", title: "Spotify", running: true }],
+    };
+    this.games = [{ exe: "", name: "Counter-Strike 2", source: "steam", target: "steam://rungameid/730" }];
+    this.playlists = { connected: false, playlists: [] };
+    /** pictures given with `POST /api/images` */
+    this.images = [];
     this.server = null;
     this.port = 0;
     mkdirSync(folder, { recursive: true });
@@ -111,6 +132,8 @@ export class FakeHubDeck {
       if (req.method === "GET") return this.#get(res, path);
       if (req.method === "POST" && parsed === null) return this.#reply(res, 400, { error: "not JSON" });
       if (req.method === "POST" && path === "/api/preview") return this.#preview(res, parsed);
+      if (req.method === "POST" && path === "/api/images") return this.#image(res, parsed);
+      if (req.method === "POST" && path === "/api/run" && this.mode === "off") return this.#reply(res, 403, RUN_OFF_ANSWER);
       if (req.method === "POST" && path === "/api/run" && this.mode === "run") {
         this.runs.push(parsed);
         if (this.runDelay) await new Promise((r) => setTimeout(r, this.runDelay));
@@ -133,13 +156,30 @@ export class FakeHubDeck {
   #get(res, path) {
     if (path === "/api/catalog") return this.#reply(res, 200, this.catalog);
     if (path === "/api/profiles") return this.#reply(res, 200, this.index);
-    if (path === "/api/state") return this.#reply(res, 200, fixture.state);
+    // `apiRun` came with the switch; a HubDeck without `run` does not have it
+    if (path === "/api/state") return this.#reply(res, 200, this.mode === "no-run" ? fixture.state : { ...fixture.state, apiRun: this.mode === "run" });
+    if (path === "/api/apps") return this.#reply(res, 200, this.apps);
+    if (path === "/api/games") return this.#reply(res, 200, this.games);
+    if (path === "/api/spotify/playlists") return this.#reply(res, 200, this.playlists);
     const m = /^\/api\/profiles\/([^/]+)$/.exec(path);
     if (m) {
       const p = this.profiles.get(decodeURIComponent(m[1]));
       return p ? this.#reply(res, 200, p) : this.#reply(res, 404, { error: `no profile ${m[1]}` });
     }
     this.#reply(res, 404, { error: "use GET /api/state or POST /api/<event>" });
+  }
+
+  /** As api.rs `add_image`: an SVG's text or a picture file in base64; the name HubDeck keeps it under. */
+  #image(res, b) {
+    const svg = typeof b.svg === "string";
+    const data = svg ? b.svg : typeof b.base64 === "string" ? b.base64 : typeof b.png === "string" ? b.png : null;
+    if (data === null) return this.#reply(res, 400, { error: "give svg (text) or base64 (a PNG, JPEG, GIF or WebP file)" });
+    if (svg ? !data.includes("<svg") : !/^[A-Za-z0-9+/=\s]+$/.test(data) || !Buffer.from(data, "base64").subarray(1, 4).equals(Buffer.from("PNG"))) {
+      return this.#reply(res, 400, { error: svg ? "not a readable SVG" : "not a picture" });
+    }
+    const name = `given-${this.images.length + 1}.${svg ? "svg" : "png"}`;
+    this.images.push({ name, bytes: svg ? data.length : Buffer.from(data, "base64").length });
+    return this.#reply(res, 200, { name });
   }
 
   #preview(res, b) {
