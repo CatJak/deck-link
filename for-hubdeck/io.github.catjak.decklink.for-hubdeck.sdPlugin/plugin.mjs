@@ -79,6 +79,7 @@ async function asHubDeckPlugin() {
   const { APPS, ACTION_NAME } = await import("./lib/words.mjs");
   const { lookAtOpenDeck } = await import("./lib/opendeck-side.mjs");
   const { lookAtStreamController } = await import("./lib/streamcontroller-side.mjs");
+  const { RunSwitch } = await import("./lib/run-switch.mjs");
 
   // more in the log while a file named debug.txt is in this folder (or with DECKLINK_DEBUG=1)
   const debugFile = join(here, "debug.txt");
@@ -137,7 +138,9 @@ async function asHubDeckPlugin() {
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => process.exit(0));
 
   const settleMs = process.env.DECKLINK_SETTLE_MS ? Number(process.env.DECKLINK_SETTLE_MS) : undefined;
-  const apps = new Apps({ host, ids: ["opendeck", "streamcontroller"], log });
+  // HubDeck's data folder is the one its plugins folder is in
+  const run = new RunSwitch({ folder: dirname(plugins), log, forMs: process.env.DECKLINK_RUN_SWITCH_MS ? Number(process.env.DECKLINK_RUN_SWITCH_MS) : undefined });
+  const apps = new Apps({ host, ids: ["opendeck", "streamcontroller"], run, log });
   const controls = new Controls({ host: apps.hostFor("opendeck"), link, app: APPS.opendeck, look: () => lookAtOpenDeck(), version, old, settleMs, log, debug });
   const scControls = new Controls({ host: apps.hostFor("streamcontroller"), link: scLink, app: APPS.streamcontroller, look: () => lookAtStreamController(), version, old, settleMs, log, debug });
   apps.summarize("opendeck", () => controls.summary());
@@ -162,4 +165,6 @@ async function asHubDeckPlugin() {
   if (old) log(`Deck Link 0.2's HubDeck plugin is still installed in ${old}: delete that folder and restart HubDeck. Controls set to its "OpenDeck key" or "OpenDeck dial" do nothing with this version: set them to "${ACTION_NAME}".`);
   controls.start();
   scControls.start();
+  // said once in HubDeck's log while the switch is off (and once more when it is on again)
+  run.now();
 }

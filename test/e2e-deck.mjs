@@ -67,7 +67,7 @@ const api = await new FakeHubDeck({ folder: data }).start();
 // StreamController's data folder: an empty one here (test/e2e-sc.mjs is about StreamController)
 const scData = join(dirname(proc), "streamcontroller");
 mkdirSync(scData);
-const hdEnv = { DECKLINK_OPENDECK_FOLDER: config, DECKLINK_STREAMCONTROLLER_FOLDER: scData, DECKLINK_PROC: proc, DECKLINK_DEBUG: "1", DECKLINK_SETTLE_MS: "0" };
+const hdEnv = { DECKLINK_OPENDECK_FOLDER: config, DECKLINK_STREAMCONTROLLER_FOLDER: scData, DECKLINK_PROC: proc, DECKLINK_DEBUG: "1", DECKLINK_SETTLE_MS: "0", DECKLINK_RUN_SWITCH_MS: "0" };
 const odEnv = { DECKLINK_HUBDECK_FOLDER: data, DECKLINK_OPENDECK_FOLDER: config, DECKLINK_DEBUG: "1", DECKLINK_WATCH_MS: "300", DECKLINK_LINK_MS: "200" };
 let od = null;
 let host = null;
@@ -179,6 +179,31 @@ try {
     await refresh();
     await refresh();
     assert.equal(count(host.logs, /OpenDeck was not found on this computer/), 1, "said once, however often it is looked at");
+  });
+
+  await check("HubDeck's `run` switch: the page is told how it stands; switched off, one line in HubDeck's log, and one when it is on again", async () => {
+    const said = (re) => count(host.logs, re);
+    const off = /HubDeck's switch "Let other programs run your controls and actions" is off: keys of OpenDeck and StreamController set to "HubDeck action" do nothing until it is on \(HubDeck's Settings > Plugins, under Advanced/;
+    assert.deepEqual(await page.ask({ type: "run" }, "run"), { type: "run", run: "on" });
+    assert.equal(said(off), 0, "nothing said while it is on");
+    api.mode = "off";
+    await sleep(60);
+    assert.deepEqual(await page.ask({ type: "run" }, "run"), { type: "run", run: "off" });
+    assert.deepEqual(await page.ask({ type: "run" }, "run"), { type: "run", run: "off" });
+    await host.until(() => said(off) === 1, "the line in HubDeck's log");
+    await sleep(60);
+    assert.deepEqual(await page.ask({ type: "run" }, "run"), { type: "run", run: "off" });
+    assert.equal(said(off), 1, "once, not at every question");
+    api.mode = "run";
+    await sleep(60);
+    assert.deepEqual(await page.ask({ type: "run" }, "run"), { type: "run", run: "on" });
+    await host.until(() => said(/is on: keys of OpenDeck and StreamController set to "HubDeck action" run again/) === 1, "the line that it is on again");
+    // a HubDeck from before the switch says nothing about it: no note, no line
+    api.mode = "no-run";
+    await sleep(60);
+    assert.deepEqual(await page.ask({ type: "run" }, "run"), { type: "run", run: "on" }, "as last heard");
+    api.mode = "run";
+    assert.ok(!host.logs.concat(host.pluginLog).some((l) => l.includes(api.token)), "HubDeck's token is in no log");
   });
 
   await check("OpenDeck there, Deck Link's OpenDeck plugin not installed: the message names the folder to put where", async () => {

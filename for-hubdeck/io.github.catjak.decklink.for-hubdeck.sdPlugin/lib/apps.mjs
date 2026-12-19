@@ -9,6 +9,8 @@
 // - A settings page talks to both: it shows how the link to each app stands, and lists the actions
 //   of the app chosen in it. What the page sends names the app (`app`); what goes back to the page
 //   is marked with the app it comes from, and each `state` carries how both links stand (`apps`).
+//   A page's question how HubDeck's `run` switch stands (lib/run-switch.mjs) is answered here: it
+//   is about HubDeck, not about one of the apps.
 
 import { EventEmitter } from "node:events";
 
@@ -30,11 +32,14 @@ export class Apps {
   #controllers = new Map();
   /** app id -> () => summary of where its link stands */
   #summaries = new Map();
+  /** how HubDeck's `run` switch stands (lib/run-switch.mjs `RunSwitch`), if given */
+  #run;
 
   /** `host`: the connection to HubDeck (lib/host.mjs); `ids`: the apps, e.g. ["opendeck", "streamcontroller"]. */
-  constructor({ host, ids, log = () => {} }) {
+  constructor({ host, ids, run = null, log = () => {} }) {
     this.#host = host;
     this.#log = log;
+    this.#run = run;
     for (const id of ids) this.#parts.set(id, new EventEmitter());
     for (const event of OWN) host.on(event, (m) => this.#own(event, m));
     for (const event of BOTH) host.on(event, (m) => this.#both(event, m));
@@ -116,6 +121,13 @@ export class Apps {
 
   #fromPage(m) {
     const context = typeof m?.context === "string" ? m.context : "";
+    if (m?.payload?.type === "run") {
+      Promise.resolve(this.#run ? this.#run.now() : "unknown").then(
+        (run) => this.#host.sendToPropertyInspector(context, { type: "run", run }),
+        () => {},
+      );
+      return;
+    }
     const wanted = m?.payload?.app;
     // the page names the app it means; a page of Deck Link 0.3 does not, and means OpenDeck
     const id = this.#parts.has(wanted) ? wanted : (this.#owner.get(context) ?? "opendeck");
