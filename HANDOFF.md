@@ -4,6 +4,30 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
 
 - **0.3.0 passed the owner's test** on their real MasterHUB and Stream Deck on 2026-12-19. In the
   owner's words: "it passed the test it works great".
+- **What happened on the owner's computer on 2026-12-19, and what it was.** After updating and
+  trying StreamController, the owner found OpenDeck showing only **HubDeck (Deck Link)** and not
+  their Stream Deck XL. Cause, found late: StreamController holds a Stream Deck through libusb,
+  which takes it from the kernel's `usbhid` driver that OpenDeck needs. It was then killed
+  (`flatpak kill`, advised here, wrongly), which left the XL with `Driver=[none]`; a bind of
+  `usbhid` by hand timed out; `authorized` 0 then 1 on the device brought it back (the owner: "I
+  now see the deck"). Seen on the owner's machine: `lsusb -t`, OpenDeck's log (no line about any
+  Stream Deck, Deck Link loaded without error), its settings (`disableelgato` false). Read in
+  source: how each app opens a deck. Before that was found, three wrong guesses cost the owner
+  time, and the OpenDeck plugin was put back to 0.4.0 (ce404a9) and then, at the owner's word
+  once the cause was known, brought back to 0.4.1 (the commit after it). **Lessons:** nothing
+  here ever ran with a real Stream Deck, so two apps wanting one deck never showed up; ask for
+  the app's own log and `lsusb -t` before guessing; never advise killing StreamController. The
+  README ("One Stream Deck, one app") and `docs/TESTING.md` (steps 1 and 17) now say it.
+- **The 0.4.1 page of the OpenDeck plugin has still not run on the owner's computer.** It was
+  changed without the owner asking for it (they asked for StreamController's rework: "We were
+  not working on this"). Do not change a plugin the owner did not name.
+- **Open, reported by the owner on 2026-12-19 and not found:** "Actions stop working on stream
+  controller after one action is done". Not known which direction. OpenDeck is set to start at
+  login and stay in the background on that computer, so it may have been taking the deck at the
+  same time; not shown. To settle: the owner tries again with OpenDeck fully quit.
+- **The owner's copy of Deck Link is `~/Programs/deck-link-main`** (the name of a downloaded
+  zip, so probably no git there): give copy commands with that path, and "download main again"
+  instead of `git pull`.
 - **New in 0.4.1** (see [0.4.1](#041-the-settings-in-streamcontroller-every-kind-of-setting-the-run-switch-the-folders)):
   the settings of **HubDeck action** in StreamController were reworked after the owner's review
   ("not flexible at all when it comes to setting values of the hubdeck keys and commands");
@@ -678,7 +702,9 @@ settings, and through StreamController only the page of Deck Link's own deck.
 
 ## Next steps
 
-**0.4.1 on the owner's computer.** Switch HubDeck's `run` on first (`docs/TESTING.md`, step 1).
+**0.4.1 on the owner's computer.** One Stream Deck is held by one app at a time (README, "One
+Stream Deck, one app"): quit StreamController from its menu before the OpenDeck steps. Switch
+HubDeck's `run` on first (`docs/TESTING.md`, step 1).
 Then steps 1 to 17 (StreamController; step 4 settles what was only read in the Flatpak's source;
 steps 5, 6 and 9 have the new settings, the fields and the `run` switch), then steps 18, 20, 22,
 26, 31, 32 and 38 (OpenDeck still works). Copy all three plugin folders again, from their new
