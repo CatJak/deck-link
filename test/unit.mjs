@@ -18,13 +18,17 @@ import { OpenDeckFiles, checkedVersion, configFolders, isOwnDeck, nextDeckId, pr
 import { Controls, targetOf } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/controls.mjs";
 import { startedByHubDeck } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/host.mjs";
 import { NEEDS, OPENDECK_HALF, atLeast, configFolders as openDeckFoldersFromHubDeck } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/opendeck-side.mjs";
+import { SC_NEEDS } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/streamcontroller-side.mjs";
 import { alertPicture, fitted, screenOf, shortTitle as keyTitle } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/pictures.mjs";
 import { TITLES, chainOf, pluginLog, pressLine, standingOf, statusOf } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/words.mjs";
-import { fixture, placeOf, safeDataUri } from "./fake-hubdeck.mjs";
+import { RUN_SWITCH, RUN_SWITCH_PLACE, RunSwitch, readRunSwitch, runSwitchLine } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/run-switch.mjs";
+import { RUN_SWITCH as OD_RUN_SWITCH, RUN_SWITCH_PLACE as OD_RUN_SWITCH_PLACE } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
+import { FakeHubDeck, fixture, placeOf, safeDataUri } from "./fake-hubdeck.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sd = join(root, "for-opendeck", "io.github.catjak.decklink.sdPlugin");
 const hd = join(root, "for-hubdeck", "io.github.catjak.decklink.for-hubdeck.sdPlugin");
+const sc = join(root, "for-streamcontroller", "io_github_catjak_decklink");
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 
 let passed = 0;
@@ -227,13 +231,70 @@ await test("the link's proofs: each side's own, and only with the token", () => 
   assert.ok(!proof(token, "opendeck", "n1").includes(token));
 });
 
-await test("one version in both manifests and package.json", () => {
+await test("one version in the three manifests and package.json", () => {
   const version = json(join(root, "package.json")).version;
   assert.equal(version, "0.4.0");
   assert.equal(json(join(sd, "manifest.json")).Version, version);
   assert.equal(json(join(hd, "manifest.json")).Version, version);
+  assert.equal(json(join(sc, "manifest.json")).version, version);
   assert.equal(json(join(root, "package-lock.json")).version, version);
-  assert.equal(NEEDS, version, "HubDeck's half asks for this version of OpenDeck's half");
+  // nothing in the links changed since 0.4.0: a half of 0.4.0 still links with the others of this version
+  assert.deepEqual([NEEDS, SC_NEEDS], ["0.4.0", "0.4.0"], "the first versions of the other halves that HubDeck's half links with");
+  assert.ok(atLeast(version, NEEDS) && atLeast(version, SC_NEEDS));
+});
+
+await test("HubDeck's `run` switch as HubDeck's own plugin reads it: on, off, or not known; said once per change, and no token in it", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "decklink-run-"));
+  const api = await new FakeHubDeck({ folder }).start();
+  try {
+    assert.equal(await readRunSwitch(folder), "on");
+    assert.equal(api.requests.at(-1).path, "/api/state", "HubDeck's own word, from its local API");
+    api.mode = "off";
+    assert.equal(await readRunSwitch(folder), "off");
+    api.mode = "no-run";
+    assert.equal(await readRunSwitch(folder), "unknown", "a HubDeck from before the switch");
+    assert.equal(await readRunSwitch(join(folder, "nowhere")), "unknown", "no data folder");
+    writeFileSync(join(folder, "api-token"), "not-the-token");
+    assert.equal(await readRunSwitch(folder), "unknown", "refused");
+    api.writeFiles();
+    await api.stop();
+    assert.equal(await readRunSwitch(folder), "unknown", "HubDeck's API away");
+    await api.start();
+
+    const lines = [];
+    let stand = "off";
+    const run = new RunSwitch({ folder, log: (l) => lines.push(l), forMs: 0, read: async () => stand });
+    assert.equal(run.stand, "unknown");
+    assert.equal(await run.now(), "off");
+    assert.equal(await run.now(), "off");
+    assert.equal(lines.length, 1, "once, not at every look");
+    assert.ok(lines[0].includes(`"${RUN_SWITCH}" is off`) && lines[0].includes(RUN_SWITCH_PLACE) && /HubDeck's own controls are not affected/.test(lines[0]), lines[0]);
+    stand = "unknown";
+    assert.equal(await run.now(), "off", "the API not answering for a moment is no news about the switch");
+    stand = "on";
+    assert.equal(await run.now(), "on");
+    assert.equal(lines.length, 2);
+    assert.match(lines[1], /is on: keys of OpenDeck and StreamController set to "HubDeck action" run again/);
+    assert.equal(await run.now(), "on");
+    assert.equal(lines.length, 2);
+    // found on at the start: nothing to say
+    const quiet = [];
+    await new RunSwitch({ folder, log: (l) => quiet.push(l), read: async () => "on" }).now();
+    assert.deepEqual(quiet, []);
+    assert.equal(runSwitchLine("unknown", "on"), "");
+    // asked at most every `forMs`, however many pages ask
+    let asked = 0;
+    const slow = new RunSwitch({ folder, forMs: 60000, read: async () => (asked++, "off") });
+    await Promise.all([slow.now(), slow.now(), slow.now()]);
+    await slow.now();
+    assert.equal(asked, 1);
+    assert.ok(!lines.join(" ").includes(api.token));
+    // the three plugins name the switch alike
+    assert.deepEqual([RUN_SWITCH, RUN_SWITCH_PLACE], [OD_RUN_SWITCH, OD_RUN_SWITCH_PLACE]);
+  } finally {
+    await api.stop();
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 await test("the deck: its id is in the plugin's namespace, and it fits OpenDeck's window", () => {

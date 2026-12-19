@@ -175,6 +175,27 @@
     if (oldFolder) old.textContent = `Deck Link 0.2's HubDeck plugin is still installed (${oldFolder}). Delete that folder and restart HubDeck: controls set to its "OpenDeck key" or "OpenDeck dial" do nothing with this version.`;
   }
 
+  // HubDeck's switch as its window names it, and where it is (lib/run-switch.mjs)
+  const RUN_SWITCH = "Let other programs run your controls and actions";
+  const RUN_SWITCH_PLACE = "Settings > Plugins, under Advanced";
+
+  /** HubDeck's `run` switch is off: said here, in HubDeck's own window, where the switch is. */
+  function showRun() {
+    const box = $("run-note");
+    box.replaceChildren();
+    box.hidden = page.run !== "off";
+    if (box.hidden) return;
+    box.append("HubDeck does not let other programs run anything yet: keys of OpenDeck and StreamController set to \"HubDeck action\" do nothing. Open ", el("b", { text: RUN_SWITCH_PLACE }), " in HubDeck and switch on ", el("b", { text: `"${RUN_SWITCH}"` }), ".");
+    box.append(el("div", { class: "note", text: "What this control runs does not need the switch. Nothing has to be restarted: this note goes by itself." }));
+  }
+
+  /** Ask how the switch stands: often while it is off, so that the note goes by itself; now and then otherwise. */
+  function watchRun() {
+    if (document.hidden) return;
+    page.runTicks = (page.runTicks || 0) + 1;
+    if (page.run === "off" || page.runTicks % 5 === 0) toPlugin({ type: "run" });
+  }
+
   function showPicked() {
     const box = $("picked");
     box.replaceChildren();
@@ -741,7 +762,12 @@
     const p = m.payload;
     // what the plugin sends is marked with its app (lib/apps.mjs); a 0.3 plugin only had OpenDeck
     const app = p.app === "streamcontroller" ? "streamcontroller" : "opendeck";
-    if (p.type === "state") onState(p);
+    if (p.type === "run") {
+      if (p.run !== page.run) {
+        page.run = p.run;
+        showRun();
+      }
+    } else if (p.type === "state") onState(p);
     else if (p.type === "pictures") {
       page.pictures[app] = p.images || {};
       page.drawn.deck = "";
@@ -812,6 +838,7 @@
       page.formKey = "";
       render();
       for (const app of APPS) toPlugin({ type: "state", fresh: app === page.app, settings: page.settings, controller: page.controller }, app);
+      toPlugin({ type: "run" });
       if (current() && current().linked) askLists(true);
     });
     for (const app of APPS) {
@@ -844,6 +871,8 @@
     socket.addEventListener("open", () => {
       socket.send(JSON.stringify({ event: registerEvent, uuid }));
       for (const app of APPS) toPlugin({ type: "state", settings: page.settings, controller: page.controller }, app);
+      toPlugin({ type: "run" });
+      setInterval(watchRun, 4000);
       setTimeout(silent, 2500);
     });
     socket.addEventListener("message", onMessage);
