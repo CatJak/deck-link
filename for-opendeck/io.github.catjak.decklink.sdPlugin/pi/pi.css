@@ -266,8 +266,130 @@ button:hover {
   line-height: 1.35;
 }
 
+.form .hint {
+  margin: 2px 0 0;
+  color: var(--dim);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.form .hint:empty {
+  display: none;
+}
+
 .form textarea.json.invalid {
   border-color: var(--bad);
+}
+
+.form textarea.json {
+  font-family: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  font-size: 8.5pt;
+}
+
+/* a typed field with what goes beside it: a list to pick from, a button */
+.with-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.with-pick > input[type="text"],
+.with-pick > input[type="password"] {
+  flex: 1 1 8em;
+  width: auto;
+}
+
+.with-pick > select.pick {
+  flex: 0 1 8.5em;
+  width: auto;
+  color: var(--dim);
+}
+
+.with-pick > button {
+  flex: 0 0 auto;
+}
+
+.with-pick > input.color {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 25px;
+  padding: 1px 2px;
+}
+
+/* a setting that is a list (steps, modes): its label above it, the list as wide as the page */
+.item-row.wide {
+  display: block;
+}
+
+.item-row.wide > .row-label {
+  display: block;
+  text-align: left;
+  padding: 2px 0 4px;
+}
+
+.parts {
+  display: flex;
+  gap: 6px;
+}
+
+.part {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--dim);
+}
+
+.part span {
+  display: block;
+  margin: 0 0 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nested-item {
+  margin: 0 0 6px;
+  padding: 6px 6px 1px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: #292929;
+}
+
+.nested-head {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin: 0 0 6px;
+}
+
+.nested-head .n {
+  flex: 0 0 1.4em;
+  color: var(--dim);
+  text-align: center;
+  font-weight: 600;
+}
+
+.nested-head select,
+.nested-head input {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+button.mini {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.nested-body .row-label {
+  flex-basis: 76px;
+}
+
+button.add {
+  margin: 0 0 2px;
 }
 
 details {

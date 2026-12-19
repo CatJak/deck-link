@@ -24,6 +24,12 @@
     tab: "bindings",
     query: "",
     reported: false,
+    /** HubDeck's programs, games and playlists, which come a moment after the lists */
+    more: null,
+    /** the "Pick…" lists of the form shown, to fill again when `more` comes */
+    pickers: [],
+    /** pictures being given to HubDeck: request id -> what to do with the answer */
+    pictures: {},
   };
   const saveTimers = {};
 
@@ -105,12 +111,15 @@
   // ---------- the top: status and what is picked ----------
 
   const PROBLEMS = {
-    "no-folder": "HubDeck's data folder was not found. Start HubDeck once on this computer, or set its folder at the bottom of this page, then press Refresh.",
-    "not-running": "HubDeck is not running. Start it, then press Refresh.",
-    timeout: "HubDeck did not answer in time. Press Refresh to ask again.",
-    token: "HubDeck refused Deck Link's token: the data folder in use may belong to another HubDeck. Check the folder at the bottom of this page, then press Refresh.",
-    "bad-answer": "Something that is not HubDeck answers on HubDeck's port. Restart HubDeck, then press Refresh.",
+    "no-folder": "HubDeck's data folder was not found. Start HubDeck once on this computer, or set its folder at the bottom of this page. This page asks again by itself.",
+    "not-running": "HubDeck is not running. Start it: this page notices by itself.",
+    timeout: "HubDeck did not answer in time. This page asks again by itself.",
+    token: "HubDeck refused Deck Link's token: the data folder in use may belong to another HubDeck. Check the folder at the bottom of this page.",
+    "bad-answer": "Something that is not HubDeck answers on HubDeck's port. Restart HubDeck.",
   };
+  // the switch as HubDeck's window names it, and where it is (lib/hubdeck.mjs, RUN_SWITCH)
+  const RUN_SWITCH = "Let other programs run your controls and actions";
+  const RUN_SWITCH_PLACE = "Settings > Plugins, under Advanced";
 
   function showStatus() {
     const box = $("status");
@@ -128,12 +137,26 @@
       box.hidden = false;
       return;
     }
-    if (!lists.hasRun) {
-      box.append("This HubDeck cannot run actions for other decks: it has no ", el("code", { text: "run" }), ". You can pick here, but presses do nothing until HubDeck is a build with ", el("code", { text: "run" }), " (see Deck Link's README).");
+    if (lists.run === "off") {
+      box.classList.add("bad");
+      box.append("HubDeck does not let other programs run anything yet, so a press of this key does nothing. In HubDeck, open ", el("b", { text: RUN_SWITCH_PLACE }), " and switch on ", el("b", { text: `"${RUN_SWITCH}"` }), ". Nothing has to be restarted: this page notices by itself.");
+      box.hidden = false;
+      return;
+    }
+    if (lists.run === "none" || lists.hasRun === false) {
+      box.append("This HubDeck is too old to run anything for other decks: it has no ", el("code", { text: "run" }), ". You can pick here, but presses do nothing until HubDeck is a build with ", el("code", { text: "run" }), " (see Deck Link's README).");
       box.hidden = false;
       return;
     }
     box.hidden = true;
+  }
+
+  /** While something is in the way, ask again now and then, so that the page recovers by itself. */
+  function watch() {
+    const lists = page.lists;
+    if (!lists || document.hidden) return;
+    if (!lists.ok) askLists(false);
+    else if (lists.run === "off") toPlugin({ type: "run" });
   }
 
   function showPicked() {
@@ -275,17 +298,39 @@
   }
 
   // ---------- the action's settings ----------
+  //
+  // Every setting comes with its field already worked out by the plugin (`fields` of an action in
+  // the lists; lib/hubdeck-fields.mjs says what each means). The page only draws them.
 
-  const TEXT_HINTS = {
-    target: "A file, a folder, a program or a URL",
-    hotkey: "e.g. Ctrl+Shift+F13",
-    app: "A program's name, e.g. spotify",
-  };
+  /** The largest picture sent through OpenDeck to the plugin (lib/action.mjs, MAX_PICTURE_FROM_PAGE). */
+  const MAX_PICTURE = 8 * 1024 * 1024;
 
-  function shownNow(param, params) {
-    if (!Array.isArray(param.when) || param.when.length < 2) return true;
-    const [other, values] = param.when;
-    return Array.isArray(values) && values.map(String).includes(String(params[other] ?? ""));
+  function clone(value) {
+    return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+  }
+
+  function shownNow(field, params) {
+    if (field.needs && !String(params[field.needs] ?? "").trim()) return false;
+    if (!Array.isArray(field.when)) return true;
+    return field.when[1].includes(String(params[field.when[0]] ?? ""));
+  }
+
+  /** What a field picks from, as `{value, label}`. */
+  function listOf(from) {
+    const choices = (page.lists && page.lists.ok && page.lists.choices) || {};
+    const plain = (list) => (Array.isArray(list) ? list : []).map((v) => ({ value: String(v), label: String(v) }));
+    if (from === "profiles") return (choices.profiles || []).map((p) => ({ value: p.id, label: p.name }));
+    if (from === "pages") return (choices.pages || []).map((p) => ({ value: p.id, label: `${p.name} (${p.profile})` }));
+    if (from === "specialKeys") return plain(choices.specialKeys);
+    if (typeof from === "string" && from.startsWith("used:")) return plain((choices.used || {})[from.slice(5)]);
+    if (from === "programs" || from === "apps" || from === "games" || from === "playlists") return (page.more && Array.isArray(page.more[from]) ? page.more[from] : []).map((i) => ({ value: String(i.value), label: String(i.label) }));
+    return [];
+  }
+
+  function defaultsOf(item) {
+    const params = {};
+    for (const p of (item && item.params) || []) if (p && typeof p.key === "string") params[p.key] = p.default === undefined ? "" : clone(p.default);
+    return params;
   }
 
   function setParam(key, value, later) {
@@ -293,68 +338,203 @@
     clearTimeout(saveTimers[key]);
     if (later) saveTimers[key] = setTimeout(saveSettings, 400);
     else saveSettings();
-    refreshVisibility();
   }
 
-  function finite(n) {
-    return typeof n === "number" && Number.isFinite(n) && Math.abs(n) < 1e15;
+  /** A list to pick from; a stored value the list does not have stays, so nothing is lost. */
+  function choiceField(id, options, value, set, empty) {
+    const select = el("select", { id, onchange: () => set(select.value) });
+    if (empty != null) select.append(el("option", { value: "", text: empty }));
+    for (const o of options) select.append(el("option", { value: o.value, text: o.label }));
+    const now = String(value ?? "");
+    if (![...select.options].some((o) => o.value === now)) select.append(el("option", { value: now, text: now }));
+    select.value = now;
+    return select;
   }
 
-  /** One param's field: a form field for the types HubDeck's plugins use and profiles and pages; JSON for the others. */
-  function field(param, value) {
-    const id = `param-${param.key}`;
-    const type = param.type;
-    if (type === "select") {
-      const options = Array.isArray(param.options) ? param.options : [];
-      const select = el("select", { id, onchange: () => setParam(param.key, select.value) });
-      for (const [v, label] of options) select.append(el("option", { value: v, text: label }));
-      if (!options.some(([v]) => String(v) === String(value))) select.append(el("option", { value: String(value ?? ""), text: String(value ?? "") }));
-      select.value = String(value ?? "");
-      return select;
-    }
-    if (type === "number") {
-      const input = el("input", { id, type: "number", min: finite(param.min) ? param.min : null, max: finite(param.max) ? param.max : null, step: finite(param.step) ? param.step : "any" });
-      input.value = value ?? "";
-      input.addEventListener("change", () => {
-        const n = Number(input.value);
-        if (input.value !== "" && Number.isFinite(n)) setParam(param.key, n);
+  /** "Pick…" beside a typed field: fills it from a list; hidden while the list is empty. Lists that come later fill it then. */
+  function pickFor(input, from, set, label) {
+    const select = el("select", { class: "pick", "aria-label": label });
+    const fill = () => {
+      const items = listOf(from);
+      select.replaceChildren(el("option", { value: "", text: label }));
+      for (const i of items) select.append(el("option", { value: i.value, text: i.label }));
+      select.hidden = !items.length;
+      select.value = "";
+    };
+    select.addEventListener("change", () => {
+      if (!select.value) return;
+      input.value = select.value;
+      set(select.value);
+      select.value = "";
+    });
+    fill();
+    page.pickers.push({ node: select, fill });
+    return select;
+  }
+
+  function textField(id, field, value, set) {
+    const input = el("input", { id, type: "text", spellcheck: "false", autocomplete: "off" });
+    input.value = value == null ? "" : String(value);
+    input.addEventListener("input", () => set(input.value, true));
+    const line = el("div", { class: "with-pick" }, input);
+    if (field.color) {
+      const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v : "#808080");
+      const color = el("input", { type: "color", class: "color", "aria-label": `${field.label}: pick a colour` });
+      color.value = hex(input.value);
+      color.addEventListener("input", () => {
+        input.value = color.value;
+        set(color.value, true);
       });
-      return input;
+      input.addEventListener("input", () => (color.value = hex(input.value)));
+      line.append(color);
     }
-    if (type === "text" && param.multiline) {
-      const area = el("textarea", { id, rows: "3" });
-      area.value = value ?? "";
-      area.addEventListener("input", () => setParam(param.key, area.value, true));
-      return area;
-    }
-    if (type === "text" || type === "target" || type === "hotkey" || type === "app") {
-      const input = el("input", { id, type: "text", placeholder: TEXT_HINTS[type] || null, spellcheck: "false" });
-      input.value = value ?? "";
-      input.addEventListener("input", () => setParam(param.key, input.value, true));
-      return input;
-    }
-    if (type === "profile" || type === "page") {
-      const select = el("select", { id, onchange: () => setParam(param.key, select.value) });
-      const choices = (page.lists && page.lists.ok && page.lists.choices) || { profiles: [], pages: [] };
-      if (type === "profile") {
-        select.append(el("option", { value: "", text: "—" }));
-        for (const p of choices.profiles) select.append(el("option", { value: p.id, text: p.name }));
-      } else {
-        select.append(el("option", { value: "", text: "The main page" }));
-        for (const p of choices.pages) select.append(el("option", { value: p.id, text: `${p.name} (${p.profile})` }));
+    if (field.from) line.append(pickFor(input, field.from, (v) => set(v), "Pick…"));
+    return line;
+  }
+
+  /** The name HubDeck takes for a pressed key (HubDeck: engine/hotkey.rs, `parse`), or null for a key it has no name for. */
+  function hotkeyName(e) {
+    const k = e.key;
+    if (k === "Control" || k === "Shift" || k === "Alt" || k === "Meta" || k === "OS" || k === "AltGraph") return null;
+    const named = { " ": "Space", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Esc: "Escape" };
+    if (named[k]) return named[k];
+    if (k.length === 1) return /[a-z0-9]/i.test(k) ? k.toUpperCase() : null;
+    return /^(F([1-9]|1[0-9]|2[0-4])|Escape|Enter|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Insert|CapsLock|NumLock|ScrollLock|Pause|PrintScreen)$/.test(k) ? k : null;
+  }
+
+  function hotkeyField(id, field, value, set) {
+    const input = el("input", { id, type: "text", spellcheck: "false", autocomplete: "off" });
+    input.value = value == null ? "" : String(value);
+    const record = el("button", { type: "button", text: "Record", title: "Then press the keys" });
+    let recording = false;
+    const stop = () => {
+      recording = false;
+      record.textContent = "Record";
+      input.placeholder = "";
+    };
+    record.addEventListener("click", () => {
+      recording = !recording;
+      record.textContent = recording ? "Stop" : "Record";
+      input.placeholder = recording ? "Press the keys…" : "";
+      if (recording) input.focus();
+    });
+    input.addEventListener("keydown", (e) => {
+      if (!recording) return;
+      e.preventDefault();
+      const key = hotkeyName(e);
+      if (!key) return;
+      const keys = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", key].filter(Boolean).join("+");
+      input.value = keys;
+      set(keys);
+      stop();
+    });
+    input.addEventListener("blur", () => setTimeout(() => recording && document.activeElement !== record && stop(), 0));
+    input.addEventListener("input", () => set(input.value, true));
+    return el("div", { class: "with-pick" }, input, record, pickFor(input, field.from, (v) => set(v), "Special key…"));
+  }
+
+  /** Typed, never shown again: the page does not put the stored value back into the field. */
+  function secretField(id, value, set) {
+    const has = () => Boolean(String(value ?? ""));
+    const input = el("input", { id, type: "password", autocomplete: "off", spellcheck: "false", placeholder: has() ? "Set (not shown)" : "Not set" });
+    const clear = el("button", { type: "button", text: "Clear" });
+    clear.hidden = !has();
+    input.addEventListener("input", () => {
+      if (!input.value) return;
+      value = input.value;
+      set(input.value, true);
+      clear.hidden = false;
+    });
+    clear.addEventListener("click", () => {
+      value = "";
+      input.value = "";
+      input.placeholder = "Not set";
+      clear.hidden = true;
+      set("");
+    });
+    return el("div", { class: "with-pick" }, input, clear);
+  }
+
+  function pictureField(id, value, set) {
+    const input = el("input", { id, type: "text", spellcheck: "false", autocomplete: "off", placeholder: "None" });
+    input.value = value == null ? "" : String(value);
+    input.addEventListener("input", () => set(input.value, true));
+    const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.png,.jpg,.jpeg,.gif,.webp,.svg", hidden: true });
+    const choose = el("button", { type: "button", text: "Choose a picture…" });
+    const remove = el("button", { type: "button", text: "Remove" });
+    const said = el("div", { class: "hint" });
+    remove.hidden = !input.value;
+    choose.addEventListener("click", () => file.click());
+    remove.addEventListener("click", () => {
+      input.value = "";
+      remove.hidden = true;
+      set("");
+    });
+    file.addEventListener("change", () => {
+      const picked = file.files && file.files[0];
+      file.value = "";
+      if (!picked) return;
+      if (picked.size > MAX_PICTURE) {
+        said.textContent = `${picked.name} is larger than ${MAX_PICTURE / 1048576} MB; set a larger picture in HubDeck's own window.`;
+        return;
       }
-      if (![...select.options].some((o) => o.value === String(value ?? ""))) select.append(el("option", { value: String(value ?? ""), text: String(value ?? "") }));
-      select.value = String(value ?? "");
-      return select;
-    }
-    // anything else (lists of steps, devices, names a service knows...): its value as JSON
-    const area = el("textarea", { id, class: "json", rows: "2", spellcheck: "false" });
-    area.value = JSON.stringify(value === undefined ? null : value);
+      const svg = /\.svg$/i.test(picked.name) || picked.type === "image/svg+xml";
+      const reader = new FileReader();
+      reader.onerror = () => (said.textContent = `${picked.name} could not be read.`);
+      reader.onload = () => {
+        const requestId = `p${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
+        said.textContent = `Giving ${picked.name} to HubDeck…`;
+        page.pictures[requestId] = (answer) => {
+          if (!answer.ok) {
+            said.textContent = `HubDeck did not take ${picked.name}: ${answer.message}`;
+            return;
+          }
+          input.value = answer.name;
+          remove.hidden = false;
+          said.textContent = `HubDeck keeps ${picked.name} as ${answer.name}.`;
+          set(answer.name);
+        };
+        toPlugin(svg ? { type: "picture", id: requestId, svg: String(reader.result) } : { type: "picture", id: requestId, base64: String(reader.result).split("base64,").pop() });
+      };
+      if (svg) reader.readAsText(picked);
+      else reader.readAsDataURL(picked);
+    });
+    return el("div", {}, el("div", { class: "with-pick" }, input, choose, remove, file), said);
+  }
+
+  function numberInput(id, min, max, step, value, set) {
+    const input = el("input", { id, type: "number", min, max, step: step == null ? "any" : step });
+    input.value = value ?? "";
+    input.addEventListener("change", () => {
+      const n = Number(input.value);
+      if (input.value !== "" && Number.isFinite(n)) set(n);
+    });
+    return input;
+  }
+
+  /** Numbers side by side, kept as one object. */
+  function fitField(id, field, value, set) {
+    const now = value && typeof value === "object" && !Array.isArray(value) ? { ...value } : {};
+    const box = el("div", { class: "parts" });
+    (field.parts || []).forEach(([key, label, min, max, step], i) => {
+      const input = numberInput(i ? `${id}-${key}` : id, min, max, step, now[key], (n) => {
+        now[key] = Math.max(min, Math.min(max, n));
+        set({ ...now });
+      });
+      box.append(el("label", { class: "part" }, el("span", { text: label }), input));
+    });
+    return box;
+  }
+
+  /** The value as JSON, for a kind of setting this page has no field for. */
+  function jsonField(id, value, set) {
+    const area = el("textarea", { id, class: "json", rows: "3", spellcheck: "false" });
+    area.value = JSON.stringify(value === undefined ? null : value, null, 1);
     area.addEventListener("input", () => {
       try {
         const parsed = JSON.parse(area.value);
         area.classList.remove("invalid");
-        setParam(param.key, parsed, true);
+        set(parsed, true);
       } catch (e) {
         area.classList.add("invalid");
       }
@@ -362,43 +542,189 @@
     return area;
   }
 
-  function refreshVisibility() {
-    const form = $("form");
-    const params = page.settings.params || {};
-    for (const row of form.querySelectorAll("[data-param]")) {
-      const param = row.paramDef;
-      row.hidden = !shownNow(param, params);
+  /**
+   * The steps of a multi action (`{action, params, delay, when}`) or the modes of a dial
+   * (`{label, action, params}`): each with the settings of its own action. What else a step or a
+   * mode holds is kept as it is.
+   */
+  function nestedField(id, field, value, set, depth) {
+    const steps = field.widget === "steps";
+    const items = Array.isArray(value) ? clone(value).filter((i) => i && typeof i === "object") : [];
+    const actions = ((page.lists && page.lists.ok && page.lists.choices && page.lists.choices[steps ? "steps" : "modes"]) || []).filter((a) => findAction(a.action));
+    const box = el("div", { class: "nested", id });
+    const commit = (later) => set(clone(items), later);
+    const noun = steps ? "step" : "mode";
+
+    const draw = () => {
+      box.replaceChildren();
+      items.forEach((item, i) => {
+        if (!item.params || typeof item.params !== "object" || Array.isArray(item.params)) item.params = {};
+        const found = findAction(item.action);
+        const action = choiceField(null, actions.map((a) => ({ value: a.action, label: a.label })), item.action, (id2) => {
+          const next = findAction(id2);
+          item.action = id2;
+          item.params = defaultsOf(next && next.item);
+          if (!steps && next && (!item.label || (found && item.label === found.item.name))) item.label = next.item.name;
+          commit();
+          draw();
+        });
+        action.setAttribute("aria-label", `The action of ${noun} ${i + 1}`);
+        const tool = (text, title, disabled, onclick) => el("button", { type: "button", class: "mini", text, title, "aria-label": `${title} (${noun} ${i + 1})`, disabled, onclick });
+        const move = (by) => {
+          items.splice(i + by, 0, items.splice(i, 1)[0]);
+          commit();
+          draw();
+        };
+        const head = el(
+          "div",
+          { class: "nested-head" },
+          el("span", { class: "n", text: String(i + 1) }),
+          action,
+          steps ? tool("↑", "Move up", i === 0, () => move(-1)) : null,
+          steps ? tool("↓", "Move down", i === items.length - 1, () => move(1)) : null,
+          tool("✕", "Remove", false, () => {
+            items.splice(i, 1);
+            commit();
+            draw();
+          }),
+        );
+        const body = el("div", { class: "nested-body" });
+        if (steps) {
+          const wait = numberInput(null, 0, 10000, 50, Number(item.delay) || 0, (n) => {
+            item.delay = Math.max(0, Math.min(10000, Math.round(n)));
+            commit();
+          });
+          const when = choiceField(null, (field.conditions || [["", "Always"]]).map(([v, label]) => ({ value: v, label })), item.when || "", (v) => {
+            if (v) item.when = v;
+            else delete item.when;
+            commit();
+          });
+          body.append(fieldRowOf("Wait first (ms)", wait), fieldRowOf("Runs", when));
+        } else {
+          const name = el("input", { type: "text", spellcheck: "false" });
+          name.value = typeof item.label === "string" ? item.label : "";
+          name.addEventListener("input", () => {
+            item.label = name.value;
+            commit(true);
+          });
+          body.append(fieldRowOf("Name", name));
+        }
+        if (found && depth < 2) {
+          const inner = found.item.fields.filter((f) => f.widget !== field.widget && f.widget !== "steps" && f.widget !== "modes");
+          const refresh = buildFields(
+            body,
+            inner,
+            () => item.params,
+            (key, v, later) => {
+              item.params = { ...item.params, [key]: v };
+              commit(later);
+              refresh();
+            },
+            depth + 1,
+            `${id}-${i}`,
+          );
+        } else if (!found) {
+          body.append(el("div", { class: "hint", text: `HubDeck has no action ${item.action} (a plugin removed?).` }));
+        }
+        box.append(el("div", { class: "nested-item" }, head, body));
+      });
+      if (!items.length) box.append(el("div", { class: "hint", text: steps ? "No steps yet: this runs nothing." : "No modes yet: this turns nothing." }));
+      const add = el("button", { type: "button", class: "add", text: steps ? "Add a step" : "Add a mode" });
+      add.disabled = !actions.length;
+      add.addEventListener("click", () => {
+        const first = actions.find((a) => a.action === (steps ? "core.hotkey" : "core.volume")) || actions[0];
+        const found = findAction(first.action);
+        items.push(steps ? { action: first.action, params: defaultsOf(found.item), delay: items.length ? 100 : 0 } : { label: found.item.name, action: first.action, params: defaultsOf(found.item) });
+        commit();
+        draw();
+      });
+      box.append(add);
+    };
+    draw();
+    return box;
+  }
+
+  function fieldRowOf(label, control, id) {
+    return el("div", { class: "item-row" }, el("label", { class: "row-label", for: id || null, text: label }), el("div", { class: "row-value" }, control));
+  }
+
+  /** One setting: its label, its field, a line on what to type and HubDeck's own help. */
+  function fieldRow(field, value, set, depth, idPrefix) {
+    const id = `${idPrefix}-${field.key}`;
+    let control;
+    let wide = false;
+    if (field.widget === "choice") {
+      const options = field.from ? listOf(field.from) : (field.options || []).map(([v, label]) => ({ value: v, label }));
+      control = choiceField(id, options, value, (v) => set(v), field.from ? field.empty : null);
+    } else if (field.widget === "number") control = numberInput(id, field.min, field.max, field.step, value, (n) => set(n));
+    else if (field.widget === "lines") {
+      control = el("textarea", { id, rows: "3" });
+      control.value = value == null ? "" : String(value);
+      control.addEventListener("input", () => set(control.value, true));
+    } else if (field.widget === "text") control = textField(id, field, value, set);
+    else if (field.widget === "hotkey") control = hotkeyField(id, field, value, set);
+    else if (field.widget === "secret") control = secretField(id, value, set);
+    else if (field.widget === "picture") control = pictureField(id, value, set);
+    else if (field.widget === "fit") control = fitField(id, field, value, set);
+    else if (field.widget === "steps" || field.widget === "modes") {
+      control = nestedField(id, field, value, set, depth);
+      wide = true;
+    } else control = jsonField(id, value, set);
+    const row = el(
+      "div",
+      { class: wide ? "item-row wide" : "item-row", "data-param": field.key },
+      el("label", { class: "row-label", for: id, text: field.widget === "json" ? `${field.label} (as JSON)` : field.label }),
+      el("div", { class: "row-value" }, control, field.hint ? el("div", { class: "hint", text: field.hint }) : null, field.help ? el("div", { class: "help", text: field.help }) : null),
+    );
+    row.fieldDef = field;
+    return row;
+  }
+
+  /** Draws `fields` into `container`; returns what hides and shows them as the settings change. */
+  function buildFields(container, fields, params, set, depth, idPrefix) {
+    const rows = [];
+    for (const field of fields) {
+      const row = fieldRow(field, params()[field.key], (value, later) => set(field.key, value, later), depth, idPrefix);
+      rows.push(row);
+      container.append(row);
     }
+    const refresh = () => {
+      for (const row of rows) row.hidden = !shownNow(row.fieldDef, params() || {});
+    };
+    refresh();
+    return refresh;
   }
 
   function showForm() {
     const form = $("form");
     form.replaceChildren();
+    page.pickers = [];
     if (!pickedAction()) {
       form.hidden = true;
       return;
     }
     const found = findAction(page.settings.action);
-    const params = page.settings.params || {};
     if (!found) {
       if (!page.lists || !page.lists.ok) {
         form.hidden = true;
         return;
       }
     }
-    const defs = found ? found.item.params : [];
+    const fields = found ? found.item.fields || [] : [];
     form.append(el("h2", { text: found ? `${found.item.name}: its settings` : "Its settings" }));
-    if (found && !defs.length) form.append(el("div", { class: "note", text: "This action has no settings." }));
-    for (const param of defs) {
-      if (!param || typeof param.key !== "string") continue;
-      const known = ["select", "number", "text", "target", "hotkey", "app", "profile", "page"].includes(param.type);
-      const label = known ? param.label : `${param.label} (as JSON)`;
-      const row = el("div", { class: "item-row", "data-param": param.key }, el("label", { class: "row-label", for: `param-${param.key}`, text: label }), el("div", { class: "row-value" }, field(param, params[param.key]), param.help ? el("div", { class: "help", text: param.help }) : null));
-      row.paramDef = param;
-      form.append(row);
-    }
+    if (found && !fields.length) form.append(el("div", { class: "note", text: "This action has no settings." }));
+    const refresh = buildFields(
+      form,
+      fields,
+      () => page.settings.params || {},
+      (key, value, later) => {
+        setParam(key, value, later);
+        refresh();
+      },
+      0,
+      "param",
+    );
     form.hidden = false;
-    refreshVisibility();
   }
 
   // ---------- the whole page ----------
@@ -424,16 +750,34 @@
     } catch (e) {
       return;
     }
-    if (m.event === "sendToPropertyInspector" && m.payload && m.payload.type === "lists") {
+    if (m.event === "sendToPropertyInspector" && m.payload && m.payload.type === "more") {
+      page.more = m.payload;
+      page.pickers = page.pickers.filter((p) => p.node.isConnected);
+      for (const p of page.pickers) p.fill();
+    } else if (m.event === "sendToPropertyInspector" && m.payload && m.payload.type === "picture") {
+      const done = page.pictures[m.payload.id];
+      delete page.pictures[m.payload.id];
+      if (done) done(m.payload);
+    } else if (m.event === "sendToPropertyInspector" && m.payload && m.payload.type === "run") {
+      if (page.lists && page.lists.ok && m.payload.run && m.payload.run !== page.lists.run) {
+        page.lists = { ...page.lists, run: m.payload.run, hasRun: m.payload.run !== "none" };
+        showStatus();
+      }
+    } else if (m.event === "sendToPropertyInspector" && m.payload && m.payload.type === "lists") {
+      // asked again while HubDeck was away: nothing to draw anew while it still is
+      const same = page.lists && !page.lists.ok && !m.payload.ok && page.lists.problem === m.payload.problem && page.lists.message === m.payload.message;
       page.lists = m.payload;
-      render();
+      if (!same) render();
       if (!page.reported && page.lists.ok) {
         page.reported = true;
         const count = (groups) => groups.reduce((n, g) => n + g.items.length, 0);
         toPlugin({ type: "pageShown", bindings: count(page.lists.bindings.groups), actions: count(page.lists.actions.groups) });
       }
     } else if (m.event === "didReceiveSettings" && m.context === page.uuid) {
-      page.settings = (m.payload && m.payload.settings) || {};
+      const settings = (m.payload && m.payload.settings) || {};
+      // what the page itself just stored comes back unchanged: the fields stay as they are
+      if (JSON.stringify(settings) === JSON.stringify(page.settings)) return;
+      page.settings = settings;
       render();
     } else if (m.event === "didReceiveGlobalSettings") {
       page.global = (m.payload && m.payload.settings) || {};
@@ -487,6 +831,7 @@
       askLists(false);
     });
     socket.addEventListener("message", onMessage);
+    setInterval(watch, 4000);
   }
 
   /** Called by OpenDeck (and the Stream Deck software) once the page has loaded. */
