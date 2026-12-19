@@ -1,6 +1,7 @@
 # Handoff
 
-State on 2026-12-19: Deck Link 0.4.0, on the branch `wip/streamcontroller` (`main` is 0.3.0).
+State on 2026-12-19: Deck Link 0.4.0, on `main`. The branch `wip/streamcontroller` on GitHub is
+left over (one commit behind `main`); the owner deletes it.
 
 - **0.3.0 passed the owner's test** on their real MasterHUB and Stream Deck on 2026-12-19. In the
   owner's words: "it passed the test it works great".
@@ -14,6 +15,11 @@ State on 2026-12-19: Deck Link 0.4.0, on the branch `wip/streamcontroller` (`mai
   seen in the run).
 - **Next:** the owner tries `docs/TESTING.md` steps 1 to 17 (StreamController, the version and the
   Flatpak's sandbox first), and steps 18, 20, 31, 32 and 38 to see that OpenDeck still works.
+- **The owner's Stream Decks are an XL and an MK.2: keys only.** Nothing that starts from a
+  dial of a Stream Deck (the steps marked "Stream Deck + only") can be tried on their hardware.
+  Those paths ran only against a stand-in deck in OpenDeck and a fake Stream Deck + in
+  StreamController from source. A MasterHUB dial or knob running an OpenDeck or StreamController
+  action goes through Deck Link's own deck and needs no Stream Deck +.
 
 ## HubDeck's side
 
@@ -30,6 +36,37 @@ and 6 to 8. Step 5 (the second hub) and step 9 (the log) are not for this branch
 `{"action": "core.monitor"}` should open the system's monitor, and
 `{"action": "core.monitor", "params": {"press": "next"}}` should answer `400` with
 "core.monitor shows its values on its own control".
+
+### A switch for `run`, off by default (2026-12-19, not pushed when this was written)
+
+The owner asked for `run` to be optional, so it is easier for the main project to take, and chose
+off by default. Built as one commit on top of `feature/run-action` (fafc702, "api: `run` is off
+until the user switches it on in Settings > Plugins"). When this was written it was only in the
+working clone, not on GitHub: the owner had not yet said whether it goes onto
+`feature/run-action` before their test or after. If `git log origin/feature/run-action` does not
+show it, it has to be built again from this description.
+
+- Setting `apiRun` in HubDeck's `settings.json` (left out while off). Switch: Settings > Plugins,
+  under Advanced, "Let other programs run your controls and actions". Takes effect at once.
+- While off, every `run` is refused before it is read: `403` over HTTP, `error` on the WebSocket,
+  with a message that names the switch. `GET /api/state` has `apiRun`. An empty
+  `POST /api/run {}` answers 403 (off), 400 (on) or 202 (a HubDeck without `run`).
+- Checked on 2026-12-19 on that commit: `cargo fmt --check`, `cargo test -p mh-protocol
+  -p mh-device -p hubdeck` (393 + 14 + 15 passed), the window's typecheck and its 36 tests, run
+  twice (by the one who built it, who also ran clippy, and again in review). In a test copy
+  under Xvfb the switch was clicked in the real window: off refuses, on runs at once, kept over
+  a restart (seen by the builder; the screenshot of the switch was looked at in review).
+- **What it means for Deck Link, not done:** with `run` off, Deck Link 0.4.0's settings pages
+  say nothing; each press fails with HubDeck's message in the log and an alert on the key.
+  To say "switch it on in HubDeck's Settings > Plugins" on the page: `lib/hubdeck.mjs` (`run()`,
+  `hasRun()`: 403 is "off"), `lib/action.mjs` and `pi/pi.js` (`showStatus`), and in the
+  StreamController plugin `decklink/hubdeck.py`, `hubdeck_keys.py`, `hubdeck_action.py`; the
+  stand-in `test/fake-hubdeck.mjs` needs a 403 mode. `check:hubdeck` and `check:hubdeck-deck`
+  need `"apiRun": true` in the test copy's `settings.json` before it starts (there is no API
+  call to switch it on, on purpose).
+- **The proposal to the main project** was drafted in conversation (what the switch opens for
+  the user: shortcuts and scripts, automation, other decks, holds and turns; Deck Link as one
+  example) and put aside by the owner until after their test. It is not in a file.
 
 ### HubDeck's `run`, checked on 2026-12-17
 
