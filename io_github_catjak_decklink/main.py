@@ -27,7 +27,7 @@ from src.backend.PluginManager.ActionInputSupport import ActionInputSupport
 from src.backend.PluginManager.PluginBase import PluginBase
 from src.Signals.Signals import AppQuit
 
-from .decklink.deck_side import DeckSide
+from .decklink.deck_side import STATUS_EVERY_S, DeckSide, app_at_least, disabled_status, write_json
 from .decklink.flatpak import NETWORK_COMMAND, flatpak_info
 from .decklink.hubdeck import HubDeck
 from .decklink.hubdeck_action import HubDeckAction
@@ -73,12 +73,25 @@ class DeckLink(PluginBase):
             },
         ))
         self.register()
-        if not self.registered:
-            # StreamController disabled the plugin (its version is not one this plugin is made for): nothing more
-            self.log(f"Deck Link {self.version} is not made for StreamController {gl.app_version}; StreamController disabled it.")
-            return
-
         self.flatpak = flatpak_info()
+        needs = str(self.get_manifest().get("minimum-app-version") or "")
+        if not self.registered:
+            # StreamController turned the plugin off (PluginBase.py `register`): only the status file says
+            # why, so that HubDeck's settings page can tell; nothing else of the plugin runs
+            turned_off = PluginBase.disabled_plugins.get(self.plugin_id)
+            reason = (turned_off or {}).get("reason") or ("app-out-of-date" if turned_off else "not-registered")
+            if reason == "not-registered":
+                self.log(f"StreamController did not take Deck Link {self.version} (its log says why, just above).")
+            elif reason == "plugin-out-of-date":
+                self.log(f"StreamController {gl.app_version} turned Deck Link {self.version} off: it is made for StreamController {needs} up to the next major version. Look for a newer Deck Link.")
+            else:
+                self.log(f"StreamController {gl.app_version} turned Deck Link {self.version} off: Deck Link needs StreamController {needs} or later. Update StreamController, then quit it and start it again.")
+            self._disabled_heartbeat(reason, needs)
+            return
+        if not app_at_least(gl.app_version, needs):
+            # StreamController leaves "-beta.N" out of its check (PluginBase.py `_get_parsed_base_version`), so an older beta loads the plugin
+            self.log(f"StreamController {gl.app_version} is older than {needs}, the version Deck Link was made and checked for. If something does not work, update StreamController.")
+
         if self.flatpak and self.flatpak.get("network") is False:
             self.log(f"StreamController's Flatpak may not use the network, which Deck Link needs to reach HubDeck on 127.0.0.1. Allow it with: {NETWORK_COMMAND} — then restart StreamController.")
         daemon_only = bool(getattr(gl.argparser.parse_args(), "daemon_only", False))
@@ -146,6 +159,31 @@ class DeckLink(PluginBase):
             return False
 
         GLib.idle_add(start)
+
+    # ---------- turned off by StreamController ----------
+
+    def _disabled_heartbeat(self, reason, needs):
+        """While StreamController runs with the plugin turned off, the status file says so (and goes when it quits)."""
+        path = os.path.join(self.PATH, "status.json")
+        stop = threading.Event()
+
+        def beat():
+            while not stop.is_set():
+                try:
+                    write_json(path, disabled_status(self.version, gl.app_version, reason, needs, {"network": self.flatpak.get("network")} if self.flatpak else None))
+                except OSError:
+                    pass
+                stop.wait(STATUS_EVERY_S)
+
+        def quit_(*args, **kwargs):
+            stop.set()
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+        gl.signal_manager.connect_signal(AppQuit, quit_)
+        threading.Thread(target=beat, name="DeckLinkDisabled", daemon=True).start()
 
     # ---------- HubDeck going and coming back ----------
 

@@ -136,6 +136,8 @@
     if (code === "no-opendeck" || code === "no-app") return { text: "not found", level: "" };
     if (code === "half-missing") return { text: "Deck Link not installed", level: "" };
     if (code === "half-old") return { text: "Deck Link too old", level: "bad" };
+    if (code === "app-old") return { text: "too old for Deck Link", level: "bad" };
+    if (code === "app-new") return { text: "too new for Deck Link", level: "bad" };
     if (code === "not-running") return { text: "not running", level: "" };
     return { text: "not linked", level: "bad" };
   }

@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from standin import CHANGE_PAGE, DESK, OWN_ACTION, ROOT, RUN_COMMAND, VOLUME, FakeHubDeck, StandInDeck, fixture  # noqa: E402
 
 from decklink import flatpak  # noqa: E402
-from decklink.deck_side import HUBDECK_ACTION, NEEDS_HUBDECK_HALF, DeckSide, find_hubdeck_plugin, is_deck_link_action, version_tuple  # noqa: E402
+from decklink.deck_side import HUBDECK_ACTION, NEEDS_HUBDECK_HALF, DeckSide, app_at_least, disabled_status, find_hubdeck_plugin, is_deck_link_action, version_tuple, write_json  # noqa: E402
 from decklink.hubdeck import UNREACHABLE, HubDeck, HubDeckError, default_folders  # noqa: E402
 from decklink.hubdeck_keys import HubDeckService, KeyRuns  # noqa: E402
 from decklink.hubdeck_lists import action_groups, binding_groups, choices, control_name, look_of, parse_control, pick_of, run_body, short_title  # noqa: E402
@@ -94,6 +94,51 @@ class ListsTest(unittest.TestCase):
         self.assertFalse(is_deck_link_action(None))
         self.assertLess(version_tuple("0.3.0"), version_tuple(NEEDS_HUBDECK_HALF))
         self.assertEqual(version_tuple("1.5.0-beta.16"), (1, 5, 0))
+
+    def test_streamcontroller_versions_with_their_betas(self):
+        manifest = json.load(open(os.path.join(ROOT, "io_github_catjak_decklink", "manifest.json"), encoding="utf-8"))
+        needs = manifest["minimum-app-version"]
+        self.assertEqual((needs, manifest["app-version"]), ("1.5.0-beta.16", "1.5.0-beta.16"))
+        self.assertTrue(app_at_least("1.5.0-beta.16", needs))
+        for newer in ["1.5.0-beta.17", "1.5.0-rc.1", "1.5.0", "1.5.1", "2.0.0"]:
+            self.assertTrue(app_at_least(newer, needs), newer)
+        for older in ["1.5.0-beta.10", "1.5.0-alpha.20", "1.4.11", "1.4.11-beta.3"]:
+            self.assertFalse(app_at_least(older, needs), older)
+        # the same answers as HubDeck's plugin gives (lib/streamcontroller-side.mjs `appAtLeast`)
+        versions = ["1.5.0-beta.16", "1.5.0-beta.10", "1.5.0", "1.4.11", "1.5.0-rc.1", "2.0.0"]
+        script = f"import {{ SC_APP_NEEDS, appAtLeast }} from {json.dumps('file://' + os.path.join(HD_HALF, 'lib', 'streamcontroller-side.mjs'))}; console.log(JSON.stringify({{ needs: SC_APP_NEEDS, answers: {json.dumps(versions)}.map((v) => appAtLeast(v, {json.dumps(needs)})) }}));"
+        theirs = json.loads(node(script).stdout)
+        self.assertEqual(theirs["needs"], needs, "HubDeck's plugin names the same StreamController as the manifest")
+        self.assertEqual(theirs["answers"], [app_at_least(v, needs) for v in versions])
+
+    def test_the_status_file_while_streamcontroller_has_turned_the_plugin_off(self):
+        scratch = tempfile.mkdtemp(prefix="decklink-off-")
+        try:
+            path = os.path.join(scratch, "status.json")
+            write_json(path, disabled_status("0.4.0", "1.4.11", "app-out-of-date", "1.5.0-beta.16", {"network": True}))
+            with open(path, encoding="utf-8") as f:
+                status = json.load(f)
+            self.assertEqual((status["disabled"], status["app"], status["needs"], status["linked"], status["deck"]), ("app-out-of-date", "1.4.11", "1.5.0-beta.16", False, False))
+            self.assertTrue(abs(status["at"] - time.time() * 1000) < 5000)
+            self.assertEqual(os.listdir(scratch), ["status.json"], "no file of its own is left behind")
+            # HubDeck's plugin reads it as "StreamController turned it off" (lib/streamcontroller-side.mjs)
+            script = (
+                f"import {{ lookAtStreamController }} from {json.dumps('file://' + os.path.join(HD_HALF, 'lib', 'streamcontroller-side.mjs'))};"
+                f"import {{ APPS }} from {json.dumps('file://' + os.path.join(HD_HALF, 'lib', 'words.mjs'))};"
+                f"const side = await lookAtStreamController({{ folders: [{json.dumps(scratch)}], proc: null }});"
+                "console.log(JSON.stringify({ side, status: APPS.streamcontroller.statusOf({ version: '0.4.0', linked: false, side }) }));"
+            )
+            plugin = os.path.join(scratch, "plugins", "io_github_catjak_decklink")
+            os.makedirs(plugin)
+            with open(os.path.join(plugin, "manifest.json"), "w", encoding="utf-8") as f:
+                json.dump({"version": "0.4.0"}, f)
+            write_json(os.path.join(plugin, "status.json"), status | {"at": int(time.time() * 1000)})
+            seen = json.loads(node(script).stdout)
+            self.assertEqual((seen["side"]["running"], seen["side"]["disabled"]), ("plugin", "app-out-of-date"))
+            self.assertEqual(seen["status"]["code"], "app-old")
+            self.assertIn("StreamController 1.4.11 turned Deck Link's plugin off: Deck Link needs StreamController 1.5.0-beta.16 or later. Update it (flatpak update com.core447.StreamController)", seen["status"]["text"])
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
 
 
 class HubDeckClientTest(unittest.TestCase):
