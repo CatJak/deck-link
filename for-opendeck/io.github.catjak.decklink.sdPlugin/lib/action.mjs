@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 
 import { isDeckLinkAction, isOwnDeck } from "./deck.mjs";
 import { UNREACHABLE } from "./hubdeck.mjs";
+import { paramsForLog, pickLists } from "./hubdeck-fields.mjs";
 import { actionGroups, bindingGroups, choices, lookOf, pickOf, runBody, shortTitle } from "./hubdeck-lists.mjs";
 
 export const ACTION_UUID = "io.github.catjak.decklink.hubdeck";
@@ -20,6 +21,10 @@ const LISTS_FOR_MS = 5000;
 const CATALOG_FOR_MS = 60000;
 /** How long a profile read to check a press on Deck Link's own deck is reused. */
 const PROFILE_FOR_MS = 3000;
+/** How long HubDeck's lists of programs, games and playlists are reused. */
+const PICK_LISTS_FOR_MS = 60000;
+/** The largest picture the settings page may send through OpenDeck to give to HubDeck. */
+const MAX_PICTURE_FROM_PAGE = 8 * 1024 * 1024;
 
 function describe(pick) {
   if (!pick) return "nothing";
@@ -59,6 +64,11 @@ export class HubDeckKeys {
   #profiles = new Map();
   /** "context pick" already logged as refused, so a key held to it is logged once */
   #refused = new Set();
+  /** why HubDeck takes no run at all ("run-off", "no-run"), said once until a run goes through again */
+  #noRuns = null;
+  #pickLists = null;
+  #pickListsAt = 0;
+  #pickListsLoading = null;
 
   /**
    * `opendeck`: an OpenDeck (lib/opendeck.mjs); `hubdeck`: a HubDeck (lib/hubdeck.mjs);
@@ -230,17 +240,44 @@ export class HubDeckKeys {
     return loading;
   }
 
+  /**
+   * HubDeck takes no run at all: `run` is switched off in its settings, or it is a build without
+   * it. Said once, not at every press, and once more when runs go through again.
+   */
+  #runsStand(kind, message) {
+    if (this.#noRuns === kind) return;
+    const was = this.#noRuns;
+    this.#noRuns = kind;
+    const line = kind ? `HubDeck takes no presses: ${message}` : was === "run-off" ? "HubDeck's `run` is switched on: presses go through again." : "HubDeck takes presses again.";
+    this.#log(line);
+    this.#od.logMessage(line);
+  }
+
   /** One run; true when HubDeck took it. A failure shows the alert on the key and is logged. */
   async #run(context, pick, kind, value) {
     const body = runBody(pick, kind, value);
-    this.#debug(`run ${JSON.stringify(body)}`);
+    // never an action's settings themselves in the log: one of them may name a token
+    this.#debug(`run ${pick.type === "binding" ? `${body.control} of profile ${body.profile}` : `action ${body.action} (${paramsForLog(body.params)})`} ${kind}${kind === "turn" ? ` ${value}` : ""}`);
     try {
       await this.#hd.run(body);
+      this.#runsStand(null);
       return true;
     } catch (e) {
       this.#od.showAlert(context);
+      if (e?.kind === "run-off" || e?.kind === "no-run") {
+        this.#runsStand(e.kind, e.message);
+        // an open settings page of this key says so too, without being asked
+        const run = e.kind === "run-off" ? "off" : "none";
+        if (this.#lists) this.#lists = { ...this.#lists, run, hasRun: run !== "none" };
+        this.#od.sendToPropertyInspector(context, { type: "run", run });
+        return false;
+      }
       // HubDeck down is logged once by the HubDeck client, not at every press
-      if (!UNREACHABLE.has(e?.kind)) {
+      if (UNREACHABLE.has(e?.kind)) {
+        // an open settings page of this key asks for the lists again, and says so
+        this.#lists = null;
+        this.#od.sendToPropertyInspector(context, { type: "away" });
+      } else {
         const line = `${keyName(context)}: ${describe(pick)} (${kind}) failed: ${e?.message ?? e}`;
         this.#log(line);
         this.#od.logMessage(line);
@@ -346,15 +383,18 @@ export class HubDeckKeys {
       const wanted = (index?.profiles ?? []).filter((p) => !p.draft);
       const loaded = await Promise.all(wanted.map((p) => this.#hd.profile(p.id).then((profile) => [p.id, profile], () => null)));
       const profiles = new Map(loaded.filter(Boolean));
-      const hasRun = await this.#hd.hasRun();
+      const run = await this.#hd.runState();
+      if (run === "on") this.#runsStand(null);
       const lists = {
         type: "lists",
         ok: true,
         folder: await this.#hd.folder(),
-        hasRun,
+        // "on", "off" (switched off in HubDeck's settings) or "none" (a HubDeck without `run`)
+        run,
+        hasRun: run !== "none",
         bindings: bindingGroups(index, profiles, catalog),
         actions: actionGroups(catalog),
-        choices: choices(index, profiles),
+        choices: choices(index, profiles, catalog),
       };
       this.#lists = lists;
       this.#listsAt = Date.now();
@@ -363,9 +403,57 @@ export class HubDeckKeys {
     return this.#listsLoading;
   }
 
+  /**
+   * HubDeck's programs, games and playlists for the fields that pick from them; each list that
+   * cannot be read is left empty (its field is typed then). Asked after the lists, so that a slow
+   * one (Spotify) never holds the page up.
+   */
+  #pickListsNow(fresh) {
+    if (this.#pickListsLoading) return this.#pickListsLoading;
+    if (!fresh && this.#pickLists && Date.now() - this.#pickListsAt < PICK_LISTS_FOR_MS) return Promise.resolve(this.#pickLists);
+    const none = () => null;
+    this.#pickListsLoading = Promise.all([this.#hd.apps().catch(none), this.#hd.games().catch(none), this.#hd.playlists().catch(none)])
+      .then(([apps, games, playlists]) => {
+        this.#pickLists = { type: "more", ...pickLists(apps, games, playlists) };
+        this.#pickListsAt = Date.now();
+        return this.#pickLists;
+      })
+      .finally(() => (this.#pickListsLoading = null));
+    return this.#pickListsLoading;
+  }
+
+  /** A picture chosen in the settings page, given to HubDeck; the page gets its name there, or why not. */
+  async #pictureFromPage(m) {
+    const payload = m.payload ?? {};
+    const answer = { type: "picture", id: payload.id, ok: false };
+    try {
+      const data = typeof payload.svg === "string" ? payload.svg : typeof payload.base64 === "string" ? payload.base64 : "";
+      if (!data) throw new Error("the page sent no picture");
+      if (data.length > (MAX_PICTURE_FROM_PAGE * 4) / 3 + 64) throw new Error(`the picture is larger than ${MAX_PICTURE_FROM_PAGE / 1048576} MB; set a larger one in HubDeck's own window`);
+      answer.name = await this.#hd.addImage(typeof payload.svg === "string" ? { svg: data } : { base64: data });
+      answer.ok = true;
+    } catch (e) {
+      answer.message = e?.message ?? String(e);
+    }
+    this.#od.sendToPropertyInspector(m.context, answer);
+  }
+
   async #fromSettingsPage(m) {
     const payload = m.payload ?? {};
-    if (payload.type === "lists") {
+    if (payload.type === "run") {
+      // the page asks again while `run` is switched off, to notice the switch by itself
+      let run = null;
+      try {
+        run = await this.#hd.runState();
+        if (run === "on") this.#runsStand(null);
+        if (this.#lists) this.#lists = { ...this.#lists, run, hasRun: run !== "none" };
+      } catch {
+        /* HubDeck away: the page asks for the lists and says so */
+      }
+      this.#od.sendToPropertyInspector(m.context, { type: "run", run });
+    } else if (payload.type === "picture") {
+      await this.#pictureFromPage(m);
+    } else if (payload.type === "lists") {
       let answer;
       try {
         answer = await this.#listsNow(Boolean(payload.fresh));
@@ -377,6 +465,7 @@ export class HubDeckKeys {
       this.#debug(`lists sent to the settings page of ${keyName(m.context)} (${answer.ok ? "ok" : answer.problem})`);
       // Refresh on the page: the key's picture too, for a binding changed in HubDeck since
       if (payload.fresh) await this.#picture(m.context);
+      if (answer.ok) this.#od.sendToPropertyInspector(m.context, await this.#pickListsNow(Boolean(payload.fresh)));
     } else if (payload.type === "pageError") {
       this.#log(`settings page error: ${String(payload.message).slice(0, 500)}`);
     } else if (payload.type === "pageShown") {
@@ -389,6 +478,7 @@ export class HubDeckKeys {
     this.#hd.setFolder(typeof folder === "string" ? folder.trim() : "");
     this.#lists = null;
     this.#catalog = null;
+    this.#pickLists = null;
     return this.#allPictures();
   }
 }

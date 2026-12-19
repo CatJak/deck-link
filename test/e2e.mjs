@@ -9,7 +9,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { FakeOpenDeck, PLUGIN_UUID } from "./fake-opendeck.mjs";
-import { FakeHubDeck, fixture } from "./fake-hubdeck.mjs";
+import { FakeHubDeck, TINY_PNG, fixture } from "./fake-hubdeck.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pluginFolder = join(here, "..", "for-opendeck", "io.github.catjak.decklink.sdPlugin");
@@ -100,6 +100,52 @@ try {
     assert.ok(lists.actions.groups.find((g) => g.title === "Example: counter").plugin);
     assert.deepEqual(lists.choices.profiles.map((p) => p.name).sort(), ["Deck Link check: Stream", "Everyday desk"]);
     assert.ok(!JSON.stringify(lists).includes(hub.token), "the token never goes to the settings page");
+  });
+
+  await check("every setting of every action comes with its field; none is left as JSON", async () => {
+    const lists = await listsFor(binding);
+    const items = lists.actions.groups.flatMap((g) => g.items);
+    const fields = items.flatMap((i) => i.fields.map((f) => ({ ...f, action: i.action })));
+    assert.equal(fields.length, items.reduce((n, i) => n + i.params.length, 0), "one field per setting");
+    assert.deepEqual(fields.filter((f) => f.widget === "json"), [], "no setting of this catalog is left as JSON");
+    const kinds = [...new Set(fields.map((f) => f.kind))].sort();
+    assert.deepEqual(kinds, ["app", "audioDevice", "game", "hotkey", "midiPort", "modes", "named", "number", "page", "petFit", "picture", "place", "profile", "secret", "select", "steps", "target", "text"]);
+    const field = (action, key) => fields.find((f) => f.action === action && f.key === key);
+    assert.equal(field("core.launch", "target").from, "programs");
+    assert.equal(field("core.game", "game").from, "games");
+    assert.equal(field("core.volume", "app").from, "apps");
+    assert.equal(field("core.hotkey", "keys").widget, "hotkey");
+    assert.equal(field("core.audioDevice", "device").from, "used:audioDevice");
+    assert.equal(field("obs.scene", "scene").from, "used:named:obs.scene");
+    assert.equal(field("spotify.add", "playlist").from, "playlists");
+    assert.equal(field("core.live", "secret").widget, "secret");
+    assert.equal(field("core.multi", "steps").widget, "steps");
+    assert.equal(field("core.modes", "modes").widget, "modes");
+    assert.equal(field("core.pet", "bodyFit").needs, "body");
+    assert.ok(lists.choices.specialKeys.includes("F13"));
+    assert.ok(lists.choices.steps.some((a) => a.action === "core.hotkey") && !lists.choices.steps.some((a) => a.action === "core.multi" || a.action === "core.timer"));
+    assert.ok(lists.choices.modes.some((a) => a.action === "core.volume") && !lists.choices.modes.some((a) => a.action === "core.modes"));
+  });
+
+  await check("after the lists come HubDeck's programs and games to pick from", async () => {
+    const more = await answerFor(binding, { type: "lists" }, "more");
+    assert.deepEqual(more.programs, [
+      { value: "libreoffice --writer", label: "LibreOffice Writer" },
+      { value: "uxterm", label: "UXTerm" },
+    ]);
+    assert.deepEqual(more.apps.map((a) => a.value), ["spotify", "libreoffice", "uxterm"]);
+    assert.deepEqual(more.games, [{ value: "steam://rungameid/730", label: "Counter-Strike 2" }]);
+    assert.deepEqual(more.playlists, []);
+    assert.equal(more.playlistsConnected, false);
+  });
+
+  await check("a picture chosen in the settings page is given to HubDeck; one HubDeck does not take is said", async () => {
+    const given = await answerFor(action, { type: "picture", id: "p1", base64: TINY_PNG });
+    assert.deepEqual(given, { type: "picture", id: "p1", ok: true, name: "given-1.png" });
+    assert.equal(hub.images.length, 1);
+    const refused = await answerFor(action, { type: "picture", id: "p2", base64: "bm90IGEgcGljdHVyZQ==" });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.message, "not a picture");
   });
 
   await check("many settings pages at once share one load of HubDeck's lists", async () => {
@@ -215,6 +261,7 @@ try {
     await od.until(() => od.alerts[action] === 3, "three alerts");
     const lines = od.pluginLog.slice(logged).filter((l) => !l.includes("debug:"));
     assert.equal(lines.filter((l) => /not running/.test(l)).length, 1, `one line, not one per press: ${lines.join(" | ")}`);
+    assert.ok(od.toPI[action].some((m) => m.type === "away"), "an open settings page of the key is told, so that it asks again and says so");
     const lists = await listsFor(binding, { type: "lists", fresh: true });
     assert.equal(lists.ok, false);
     assert.equal(lists.problem, "not-running");
@@ -290,6 +337,45 @@ try {
     assert.equal(lists.ok, true);
     assert.equal(lists.hasRun, false);
     hub.mode = "run";
+  });
+
+  await check("`run` switched off in HubDeck: the page is told, presses say it once; switched on, it goes on by itself", async () => {
+    hub.mode = "off";
+    const logged = od.pluginLog.length;
+    const alerts = od.alerts[action] ?? 0;
+    const runs = hub.runs.length;
+    for (let i = 0; i < 3; i++) await od.press(action);
+    await od.press(binding);
+    await od.until(() => (od.alerts[action] ?? 0) >= alerts + 3, "an alert for each press");
+    assert.equal(hub.runs.length, runs, "nothing ran");
+    const said = od.pluginLog.slice(logged).filter((l) => /Let other programs run your controls and actions/.test(l));
+    assert.equal(said.length, 1, "one line for four presses");
+    assert.match(said[0], /is off\. Switch it on in HubDeck's Settings > Plugins, under Advanced/);
+    assert.deepEqual(od.toPI[action].at(-1), { type: "run", run: "off" }, "an open settings page of the key is told without asking");
+    assert.doesNotMatch(logSince(logged), /has no `run`/, "not taken for a HubDeck without `run`");
+    const lists = await listsFor(binding, { type: "lists", fresh: true });
+    assert.equal(lists.ok, true);
+    assert.equal(lists.run, "off");
+    assert.equal(lists.hasRun, true, "it has `run`; it is switched off");
+    assert.deepEqual(await answerFor(binding, { type: "run" }), { type: "run", run: "off" });
+    hub.mode = "run";
+    assert.deepEqual(await answerFor(binding, { type: "run" }), { type: "run", run: "on" });
+    assert.match(logSince(logged), /`run` is switched on: presses go through again/);
+    assert.equal((await listsFor(binding)).run, "on", "the lists kept for a moment know it too");
+    const n = hub.runs.length;
+    await od.press(action);
+    await od.until(() => hub.runs.length >= n + 2, "runs again");
+  });
+
+  await check("an action's settings are never in the log, only which are set", async () => {
+    const secret = od.addKey({ position: 5, settings: { action: "core.live", params: { source: "url", url: "https://example.org/value", secret: "tname-not-for-logs" }, label: "Live value", inputs: ["press"] } });
+    const n = hub.runs.length;
+    await od.press(secret);
+    await od.until(() => hub.runs.length >= n + 2, "the runs");
+    assert.equal(hub.runs.at(-2).params.secret, "tname-not-for-logs", "HubDeck gets the settings");
+    assert.ok(!od.pluginLog.join("\n").includes("tname-not-for-logs"), "the log does not");
+    assert.match(od.pluginLog.join("\n"), /run action core\.live \(settings source, url, secret\) down/);
+    od.removeKey(secret);
   });
 
   await check("HubDeck's folder set in the plugin's global settings", async () => {

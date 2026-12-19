@@ -228,7 +228,7 @@ try {
     furnishConfig(config, { source: sdSource });
     let state = await refresh();
     assert.deepEqual([state.status.code, state.status.text], ["not-running", "OpenDeck is not running. Start it, then press Refresh."]);
-    assert.ok(state.chain.some((c) => c.ok === true && /is installed in OpenDeck \(0\.4\.0, /.test(c.text)));
+    assert.ok(state.chain.some((c) => c.ok === true && /is installed in OpenDeck \(0\.4\.1, /.test(c.text)));
     mkdirSync(join(proc, "4242"));
     writeFileSync(join(proc, "4242", "comm"), "opendeck\n");
     state = await refresh();
@@ -273,7 +273,7 @@ try {
     assert.equal(count(host.logs, /^OpenDeck's Deck Link plugin linked\.$/), 1);
     assert.equal(count(od.pluginLog, /HubDeck still has Deck Link 0\.2's plugin in .*deck-link: this version does not link to it/), 1);
     const status = json(join(half, "status.json"));
-    assert.deepEqual([status.version, status.linked, status.hubdeck.plugin, status.hubdeck.old], ["0.4.0", true, installed, oldFolder]);
+    assert.deepEqual([status.version, status.linked, status.hubdeck.plugin, status.hubdeck.old], ["0.4.1", true, installed, oldFolder]);
   });
 
   let lists;

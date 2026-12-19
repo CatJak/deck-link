@@ -31,14 +31,10 @@ What works now (version 0.4.1):
   [HubDeck's controls running OpenDeck's actions](#hubdecks-controls-running-opendecks-actions).
 - Since 0.4.0: all of this with StreamController too, in both directions. See
   [StreamController](#streamcontroller).
-- New in 0.4.1, in StreamController only: its settings are laid out anew, and every kind of
-  setting a HubDeck action has gets a field of its own there (see
-  [The settings of a HubDeck action](#the-settings-of-a-hubdeck-action)). StreamController's
-  plugin and HubDeck's say so when HubDeck's `run` switch is off (see
-  [What you need](#what-you-need)).
-- **OpenDeck's plugin is the one of 0.4.0, file for file**, and says 0.4.0 in OpenDeck and in its
-  log. The changes 0.4.1 first made to it were taken out again on 2026-12-19: it worked, and it
-  was not what was being worked on.
+- New in 0.4.1: every kind of setting a HubDeck action has gets a field of its own in both
+  settings pages (see [The settings of a HubDeck action](#the-settings-of-a-hubdeck-action)), the
+  settings in StreamController are laid out anew, and all three plugins say so when HubDeck's
+  `run` switch is off (see [What you need](#what-you-need)).
 
 ## Contents
 
@@ -162,11 +158,9 @@ Under Flatpak the sandbox may not see the folder the link points to. Copy there 
   programs run its controls and actions only when you allow it, and a fresh HubDeck starts with
   the switch off. In HubDeck, open **Settings > Plugins**, and under **Advanced** switch on
   **"Let other programs run your controls and actions"**. Nothing has to be restarted. While it
-  is off, a press of a **HubDeck action** key does nothing but show the app's alert. The
-  settings in StreamController and the page in HubDeck's own window say so and name the switch,
-  and the note goes by itself when the switch is on. OpenDeck's plugin (0.4.0) has no note for
-  it: its log has HubDeck's reason, `run is switched off: switch on "Let other programs run your
-  controls and actions" in HubDeck's Settings > Plugins`. HubDeck's controls running OpenDeck's or StreamController's actions do not need
+  is off, a press of a **HubDeck action** key does nothing but show the app's alert, and all
+  three plugins' settings pages say so and name the switch; the note goes by itself when the
+  switch is on. HubDeck's controls running OpenDeck's or StreamController's actions do not need
   it. (The `personal/multi-hub-linux` build has no such switch; its `run` is always on.)
 - **HubDeck running on the same computer, as the same user.** Deck Link talks to it only on
   `127.0.0.1`, with the token HubDeck keeps in its data folder.
@@ -235,12 +229,15 @@ What was tried, on one Linux computer (Ubuntu 24.04, Node 22.23.5), with no scre
   every setting got the field of its kind, kept what was set, and fitted the width the window
   gives. By mouse and keyboard there: a control picked from the list, a program and a file
   picked, a key combination recorded, a picture chosen and given to HubDeck, and a double click
-  on the key, which ran it in HubDeck. With HubDeck's `run` switched off and on again, and with
-  HubDeck stopped and started again, StreamController's settings and the page in HubDeck's own
-  window said so and recovered by themselves, with one line in each log. The presses for that
-  came from StreamController's own handling of a key press. OpenDeck's plugin was put back to
-  0.4.0 after these runs; with it, only Deck Link's own checks ran again (stand-ins, and the
-  HubDeck test copy), not OpenDeck's window.
+  on the key, which ran it in HubDeck. In OpenDeck's panel the page listed HubDeck's actions; 17
+  of them, which between them have every kind of setting, were picked there and looked at beside
+  StreamController's form; a typed value, a pick and two steps were stored by OpenDeck, and a
+  token typed there was neither in the page after it was opened again nor in a log. With
+  HubDeck's `run` switched off and on again, and with HubDeck stopped and started again, the
+  settings of both plugins and the page in HubDeck's own window said so and recovered by
+  themselves, with one line in each log. The presses for that came from StreamController's own
+  handling of a key press; for OpenDeck they were made with the plugin's own process against the
+  stand-in OpenDeck and the real HubDeck test copy, not in OpenDeck's window.
 
 Not tried: a real Stream Deck (XL, MK.2 or +) under StreamController, a real HubDeck deck with
 StreamController (the test copy's key screen was read back through its API, and its presses came
@@ -263,21 +260,17 @@ system.
      The key then does whatever that control does in HubDeck, and follows it when you change it
      there.
    - **Any HubDeck action**: HubDeck's actions, grouped as HubDeck groups them (a plugin's
-     actions under the plugin's name). Its settings show below the list.
+     actions under the plugin's name). Its settings show below the list; **Its settings ↓** in
+     the **Runs** row at the top goes there.
 4. Type in **Find** to narrow the list. **Refresh** reads HubDeck's lists again and redraws the
    key.
 
 ### The settings of a HubDeck action
 
-An action picked under **Any HubDeck action** has the settings HubDeck's own window has for it.
-What is set is stored at once; there is no save button.
-
-**In OpenDeck** (the plugin of 0.4.0): a field for a choice, a number, text, a file or program,
-a key combination, a program's name, a profile and a page. Any other kind of setting is shown as
-its value in JSON.
-
-**In StreamController** each kind of setting gets a field made for it, with HubDeck's help text
-under it. The table is StreamController's:
+An action picked under **Any HubDeck action** has the settings HubDeck's own window has for it,
+and each kind of setting gets a field made for it, the same in OpenDeck's page and in
+StreamController's. HubDeck's help text for a setting is written under its field. What is set is
+stored at once; there is no save button.
 
 | Kind of setting | The field | Where the choices come from |
 | --- | --- | --- |
@@ -287,7 +280,7 @@ under it. The table is StreamController's:
 | Text, several lines | A text box of several lines | Typed |
 | A profile | A list | HubDeck's profiles |
 | A page | A list (**The main page** and the pages by name) | The pages of HubDeck's profiles |
-| A file, folder, program or address | A text field, **Pick…** with the installed programs, and **Browse…** for a file | HubDeck's list of installed programs; a file chooser |
+| A file, folder, program or address | A text field, **Pick…** with the installed programs, and in StreamController **Browse…** for a file | HubDeck's list of installed programs; a file chooser in StreamController. OpenDeck's page cannot open a file chooser that gives a path, so there the path is typed. |
 | A game | A text field with **Pick…** | The games HubDeck found on this computer; a launcher's link can be typed |
 | A program by the name it runs under | A text field with **Pick…** | The programs HubDeck saw running and the installed ones |
 | A key combination | A text field, **Record** (press the keys) and **Special key…** | Typed or recorded; the special keys are HubDeck's (F13 to F24, media keys and such) |
@@ -353,9 +346,6 @@ picture and title come before Deck Link's.
 
    The first line says which Node runs it. A press HubDeck refuses is logged with HubDeck's
    reason. HubDeck stopping and coming back is logged once each, not at every press.
-   `run is switched off: switch on "Let other programs run your controls and actions" in
-   HubDeck's Settings > Plugins` means just that: switch it on in HubDeck (under **Advanced**);
-   nothing has to be restarted. The settings page has no note for it.
 
 2. Look at the top of the key's settings page. It says what is wrong:
 
@@ -364,6 +354,7 @@ picture and title come before Deck Link's.
    | HubDeck is not running | Start HubDeck, then press **Refresh**. |
    | HubDeck's data folder was not found | Start HubDeck once. If its data is somewhere else, set the folder under **HubDeck's data folder**. |
    | HubDeck refused Deck Link's token | The folder in use belongs to another HubDeck: check the folder under **HubDeck's data folder**. |
+   | HubDeck does not let other programs run anything yet | HubDeck's `run` switch is off. In HubDeck, open **Settings > Plugins**, and under **Advanced** switch on **"Let other programs run your controls and actions"**. Nothing has to be restarted; the note goes by itself within a few seconds. |
    | This HubDeck cannot run actions for other decks | HubDeck is a build without `run`: see [What you need](#what-you-need). |
 
    The page learns that the switch went off at the next press of a key, when it is opened and on
@@ -908,6 +899,10 @@ The OpenDeck plugin, `for-opendeck/io.github.catjak.decklink.sdPlugin`:
   once more when HubDeck restarted). It knows nothing of OpenDeck, so other decks can use it.
 - `lib/hubdeck-lists.mjs`: HubDeck's profiles and catalog made into the settings page's lists,
   what a pick sends, short titles. Nothing of OpenDeck either.
+- `lib/hubdeck-fields.mjs`: what field each kind of HubDeck setting gets and where its choices
+  come from (`fieldOf`), the names the user's profiles already use, HubDeck's lists of programs,
+  games and playlists. The settings page draws from these descriptions, and the StreamController
+  plugin has the same in Python; a test holds the two together.
 - `lib/opendeck.mjs`: OpenDeck's side (its WebSocket, the messages a plugin sends). Nothing of
   HubDeck.
 - `lib/action.mjs`: the **HubDeck action**: keys, presses, pictures, the settings page's
@@ -959,9 +954,7 @@ is also its id: StreamController imports a plugin as `plugins.<folder>.main`):
   `lib/hubdeck.mjs`, `lib/hubdeck-lists.mjs` and the presses of `lib/action.mjs`, in Python.
 - `decklink/hubdeck_action.py`: **HubDeck action** (`ActionCore`), its events, its key face and
   its settings (GTK): the status box, **Runs**, the lists, the picked action's form.
-- `decklink/hubdeck_fields.py`: what field each kind of HubDeck setting gets and where its
-  choices come from, the names the user's profiles already use, HubDeck's lists of programs,
-  games and playlists;
+- `decklink/hubdeck_fields.py`: the same as `lib/hubdeck-fields.mjs`, in Python;
   `decklink/hubdeck_form.py`: the GTK form drawn from those descriptions;
   `decklink/form_values.py`: what the form needs that is not GTK (key names for a recorded key
   combination, a file's real path under the Flatpak's document portal, numbers and defaults), so
