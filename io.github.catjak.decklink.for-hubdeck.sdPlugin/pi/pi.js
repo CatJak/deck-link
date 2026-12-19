@@ -395,7 +395,7 @@
     $("deck-summary").textContent = `Deck Link's deck in ${name}`;
     $("deck-note").textContent =
       `Deck Link keeps the ${name} actions that HubDeck runs on a deck of its own in ${name}, "${state ? state.deck.name : "HubDeck (Deck Link)"}", and fills it by itself. An action dragged onto that deck in ${name}'s window can be picked here too.` +
-      (page.app === "streamcontroller" ? " After a login, StreamController runs without its window and loads Deck Link's plugin only once its window has been opened, or if one of its pages has a \"HubDeck action\"; until then HubDeck's controls cannot reach it." : "");
+      (page.app === "streamcontroller" ? " After a login, StreamController runs without its window and loads Deck Link's plugin only once its window has been opened, or if one of its pages has a \"HubDeck action\" (only a deck's default page counts, where one is set); until then HubDeck's controls cannot reach it." : "");
     if (!doc || page.drawn.deck === key) return;
     page.drawn.deck = key;
     doc.body.replaceChildren();

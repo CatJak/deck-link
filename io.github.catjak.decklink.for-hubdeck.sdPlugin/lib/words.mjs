@@ -270,7 +270,9 @@ export function scStatusOf({ version, linked, hello, side }) {
   }
   if (side.running === "app") {
     // StreamController loads plugins when it starts and when its window first opens after a start
-    // without it (StreamController: main.py, `load_plugins`; src/app.py, "Load remaining plugins")
+    // without it (StreamController: main.py, `load_plugins`; src/app.py, "Load remaining plugins").
+    // Started without its window, it loads only the plugins whose actions are on its pages, and only
+    // on the decks' default pages where any is set (main.py, `get_referenced_plugin_ids_from_pages`).
     return {
       code: "not-started",
       level: "bad",
@@ -318,7 +320,7 @@ export function scChainOf({ version, node, linked, since, hello, side, standing,
   if (standing) chain.push({ ok: standing.code === "ok" ? true : standing.code === "waiting" || (standing.code === "away" && !linked) ? null : false, text: `This control: ${standing.text}` });
   chain.push({ ok: last ? last.ok : null, text: `Last press: ${pressLine(last)}` });
   if (old) chain.push({ ok: false, text: `Deck Link 0.2's HubDeck plugin is still installed (${old}): delete that folder and restart HubDeck. Controls set to its "OpenDeck key" or "OpenDeck dial" do nothing with this version: set them to "${ACTION_NAME}".` });
-  chain.push({ ok: null, text: 'After a login, StreamController runs without its window and loads Deck Link\'s plugin only once its window has been opened, or if one of its pages has a "HubDeck action". Until then HubDeck\'s controls cannot reach it.' });
+  chain.push({ ok: null, text: 'After a login, StreamController runs without its window and loads Deck Link\'s plugin only once its window has been opened, or if one of its pages has a "HubDeck action" (only a deck\'s default page counts, where one is set). Until then HubDeck\'s controls cannot reach it.' });
   return chain;
 }
 
