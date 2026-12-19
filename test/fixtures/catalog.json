@@ -2198,39 +2198,6 @@
    "params": []
   },
   {
-   "description": "One Claude Code session per key, in the order they started: blue while it works, orange blinking when it needs your permission, green when it is your turn. A press says on the dial which session it is and what it waits for. Connect Claude Code in Settings first.",
-   "group": "Claude Code",
-   "icon": "bot",
-   "id": "claude.session",
-   "inputs": [
-    "press"
-   ],
-   "name": "Session",
-   "params": [
-    {
-     "default": 1,
-     "key": "slot",
-     "label": "Session number",
-     "max": 15.0,
-     "min": 1.0,
-     "step": 1.0,
-     "type": "number"
-    }
-   ]
-  },
-  {
-   "description": "The dial (or a knob) goes through your Claude Code sessions: turn to pick one, the screen tells what it does and what it waits for.",
-   "group": "Claude Code",
-   "icon": "bot",
-   "id": "claude.sessions",
-   "inputs": [
-    "press",
-    "turn"
-   ],
-   "name": "All sessions",
-   "params": []
-  },
-  {
    "description": "Shows another page of keys, like a folder. Put a key back to the main page on that page.",
    "group": "HubDeck",
    "icon": "folder",

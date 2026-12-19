@@ -196,6 +196,15 @@ a regular user". Found in 0.4.0:
   Deck, a real HubDeck deck, OpenDeck from Flathub. The owner's XL and MK.2 have no dials: the
   dial's settings ran only on the fake Stream Deck +.
 
+**Run again in review, before the push** (2026-12-19): `npm test` (same counts, exit 0); a fresh
+HubDeck test copy of the same build with `apiRun` on: `hubdeck-check` 24 passed, 0 failed, 5
+skipped, `hubdeck-deck-check` 20 passed, 0 failed; with `apiRun` off both stopped with the
+instruction (exit 2) and an empty `POST /api/run` answered 403. The StreamController and OpenDeck
+runs above were not repeated in review: their screenshots were looked at and the code read.
+Two changes came out of it: one check in `test/e2e-sc.mjs` now waits for the deck's size too
+(it failed once in about seven runs, reading the size between two messages; eight runs in a row
+passed after), and the stand-in catalog has 82 actions instead of 84.
+
 ### Open points (0.4.1)
 
 Questions for the owner:

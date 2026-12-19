@@ -233,9 +233,9 @@ try {
     sc.start();
     await linked();
     assert.equal(statSync(linkFile).mode & 0o777, 0o600);
-    // the plugin's hello (with StreamController's version) comes right after the link is up
+    // the plugin's hello (with StreamController's version) comes right after the link is up, its deck's size in the message after it
     let s = await state("keys.0");
-    for (let i = 0; i < 20 && !s.status.text.includes("1.5.0"); i++) {
+    for (let i = 0; i < 20 && !(s.status.text.includes("1.5.0") && s.deck?.keys === 32); i++) {
       await sleep(100);
       s = await state("keys.0");
     }
