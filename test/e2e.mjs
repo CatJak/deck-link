@@ -12,7 +12,7 @@ import { FakeOpenDeck, PLUGIN_UUID } from "./fake-opendeck.mjs";
 import { FakeHubDeck, fixture } from "./fake-hubdeck.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const pluginFolder = join(here, "..", "io.github.catjak.decklink.sdPlugin");
+const pluginFolder = join(here, "..", "for-opendeck", "io.github.catjak.decklink.sdPlugin");
 const scratch = mkdtempSync(join(tmpdir(), "decklink-"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PNG = `data:image/png;base64,${fixture.answers.previewBinding.answer.png}`;

@@ -16,9 +16,9 @@ import { ACTION_UUID, FakeOpenDeck, PLUGIN_UUID, STANDIN_PLUGIN, furnishConfig, 
 import { FakeHubDeck, FakePluginHost, placeOf } from "./fake-hubdeck.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const sdSource = join(here, "..", PLUGIN_UUID);
+const sdSource = join(here, "..", "for-opendeck", PLUGIN_UUID);
 const HD = "io.github.catjak.decklink.for-hubdeck";
-const hdSource = join(here, "..", `${HD}.sdPlugin`);
+const hdSource = join(here, "..", "for-hubdeck", `${HD}.sdPlugin`);
 /** Deck Link's action in HubDeck, as HubDeck names it in a profile. */
 const ACTION = `${HD}/${HD}.opendeck`;
 const LAMP = "com.example.standin.lamp";

@@ -8,22 +8,22 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { defaultFolders, HUBDECK_ID } from "../io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
-import { actionGroups, bindingGroups, controlName, defaultsOf, inputsOf, lookOf, parseControl, pickOf, runBody, shortTitle } from "../io.github.catjak.decklink.sdPlugin/lib/hubdeck-lists.mjs";
-import { parseArgs } from "../io.github.catjak.decklink.sdPlugin/lib/opendeck.mjs";
-import { DEVICE, HUBDECK_ACTION, HUBDECK_PLUGIN_FOLDER, HUBDECK_PLUGIN_UUID, OLD_HUBDECK_PLUGIN_ID, OWN_PLUGIN, findHubDeckPlugin, isDeckLinkAction } from "../io.github.catjak.decklink.sdPlugin/lib/deck.mjs";
-import { proof } from "../io.github.catjak.decklink.sdPlugin/lib/link.mjs";
-import { OpenDeckFiles, checkedVersion, configFolders, isOwnDeck, nextDeckId, profileProblem, slotName, summary } from "../io.github.catjak.decklink.sdPlugin/lib/opendeck-files.mjs";
-import { Controls, targetOf } from "../io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/controls.mjs";
-import { startedByHubDeck } from "../io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/host.mjs";
-import { NEEDS, OPENDECK_HALF, atLeast, configFolders as openDeckFoldersFromHubDeck } from "../io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/opendeck-side.mjs";
-import { alertPicture, fitted, screenOf, shortTitle as keyTitle } from "../io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/pictures.mjs";
-import { TITLES, chainOf, pluginLog, pressLine, standingOf, statusOf } from "../io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/words.mjs";
+import { defaultFolders, HUBDECK_ID } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
+import { actionGroups, bindingGroups, controlName, defaultsOf, inputsOf, lookOf, parseControl, pickOf, runBody, shortTitle } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck-lists.mjs";
+import { parseArgs } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/opendeck.mjs";
+import { DEVICE, HUBDECK_ACTION, HUBDECK_PLUGIN_FOLDER, HUBDECK_PLUGIN_UUID, OLD_HUBDECK_PLUGIN_ID, OWN_PLUGIN, findHubDeckPlugin, isDeckLinkAction } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/deck.mjs";
+import { proof } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/link.mjs";
+import { OpenDeckFiles, checkedVersion, configFolders, isOwnDeck, nextDeckId, profileProblem, slotName, summary } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/opendeck-files.mjs";
+import { Controls, targetOf } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/controls.mjs";
+import { startedByHubDeck } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/host.mjs";
+import { NEEDS, OPENDECK_HALF, atLeast, configFolders as openDeckFoldersFromHubDeck } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/opendeck-side.mjs";
+import { alertPicture, fitted, screenOf, shortTitle as keyTitle } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/pictures.mjs";
+import { TITLES, chainOf, pluginLog, pressLine, standingOf, statusOf } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/words.mjs";
 import { fixture, placeOf, safeDataUri } from "./fake-hubdeck.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const sd = join(root, "io.github.catjak.decklink.sdPlugin");
-const hd = join(root, "io.github.catjak.decklink.for-hubdeck.sdPlugin");
+const sd = join(root, "for-opendeck", "io.github.catjak.decklink.sdPlugin");
+const hd = join(root, "for-hubdeck", "io.github.catjak.decklink.for-hubdeck.sdPlugin");
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 
 let passed = 0;
@@ -171,7 +171,7 @@ await test("the two halves: ids, folders and actions of their own, and each mani
   const forOpenDeck = json(join(sd, "manifest.json"));
   // HubDeck (sdplugins.rs `parse`): the id is the manifest's UUID; a folder named <id>.sdPlugin; started with Node
   assert.equal(forHubDeck.UUID, HUBDECK_PLUGIN_UUID);
-  assert.ok(existsSync(join(root, HUBDECK_PLUGIN_FOLDER, "manifest.json")));
+  assert.ok(existsSync(join(root, "for-hubdeck", HUBDECK_PLUGIN_FOLDER, "manifest.json")));
   assert.equal(HUBDECK_PLUGIN_FOLDER, `${forHubDeck.UUID}.sdPlugin`);
   assert.ok(forHubDeck.CodePath.endsWith(".mjs") && existsSync(join(hd, forHubDeck.CodePath)));
   assert.ok(forHubDeck.OS.some((o) => o.Platform === "mac"), "HubDeck calls itself mac on every system");

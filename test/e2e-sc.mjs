@@ -16,9 +16,9 @@ import { FakeHubDeck, FakePluginHost } from "./fake-hubdeck.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const HD = "io.github.catjak.decklink.for-hubdeck";
-const hdSource = join(here, "..", `${HD}.sdPlugin`);
+const hdSource = join(here, "..", "for-hubdeck", `${HD}.sdPlugin`);
 const SC_HALF = "io_github_catjak_decklink";
-const scSource = join(here, "..", SC_HALF);
+const scSource = join(here, "..", "for-streamcontroller", SC_HALF);
 /** Deck Link's action in HubDeck, as HubDeck names it in a profile. */
 const ACTION = `${HD}/${HD}.opendeck`;
 const RUN_COMMAND = "com_core447_OSPlugin::RunCommand";
@@ -284,7 +284,7 @@ try {
   });
 
   await check("StreamController draws the key: HubDeck's control shows that picture", async () => {
-    const picture = "data:image/jpeg;base64," + readFileSync(join(here, "..", "io_github_catjak_decklink", "assets", "action.png")).toString("base64");
+    const picture = "data:image/jpeg;base64," + readFileSync(join(here, "..", "for-streamcontroller", "io_github_catjak_decklink", "assets", "action.png")).toString("base64");
     sc.order({ do: "image", control: "key", index: 0, image: picture });
     // a key's picture on a key goes as it is (lib/pictures.mjs `fitted`); on a dial it is framed
     await host.until(() => host.looks.get("keys.0")?.image === picture, "the picture on the control");
