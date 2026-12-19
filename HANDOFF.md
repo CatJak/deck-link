@@ -21,10 +21,31 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
 - **The 0.4.1 page of the OpenDeck plugin has still not run on the owner's computer.** It was
   changed without the owner asking for it (they asked for StreamController's rework: "We were
   not working on this"). Do not change a plugin the owner did not name.
-- **Open, reported by the owner on 2026-12-19 and not found:** "Actions stop working on stream
-  controller after one action is done". Not known which direction. OpenDeck is set to start at
-  login and stay in the background on that computer, so it may have been taking the deck at the
-  same time; not shown. To settle: the owner tries again with OpenDeck fully quit.
+- **"Actions stop working on stream controller after one action is done"** (the owner,
+  2026-12-19). What the owner's log and answers showed: a StreamController key with a **HubDeck
+  action** ran its push (HubDeck took it), then nothing more arrived, no release, no later
+  press, no error line; **every key of the Stream Deck XL was dead** until StreamController was
+  started again. Five presses in a row had worked just before; then it stopped at the next one,
+  and again after one press with the action alone on a key.
+  **Not reproduced here**: with StreamController 1.5.0-beta.16 from source and its stand-in
+  Stream Deck XL, 17 presses (quick, held, fast, an action and a control of a profile) all sent
+  push and release. So it needs a real deck.
+  **A suspect, fixed, not proven to be the cause**: at every press the plugin asked the deck for
+  its serial number (`_on_own_deck`), on its own thread, without the deck's lock, at the moment
+  StreamController draws the pressed key. On a stand-in deck that is a stored text; on a real
+  Stream Deck it is a USB request. The deck library (`StreamDeck`, `_read`) stops listening for
+  keys and closes the deck on any transport error, without a log line, which is what the
+  owner's log looks like. Now the plugin tells its own deck by its controller's class
+  (`HubDeckController`; not by the deck's class, StreamController wraps decks in `RotatedDeck`),
+  and the one other place that needs a serial number (`sc_deck.py`, `_serial`) asks each deck
+  once, with the deck's lock held, and keeps the answer. A test holds the press path free of
+  such requests.
+  Checked: `npm test` (40 Python tests now); in StreamController from source with stand-in
+  decks, 7 presses sent 7 pushes and 7 releases, no serial request came from a Deck Link thread
+  during them, Deck Link's own deck was still told apart, and 9 name lookups asked each of the 3
+  decks once. **Only the owner's Stream Deck XL can show whether the stop is gone.** If it is
+  not: the next things the plugin does to a real deck after a press are the key's redraw 0.4 s
+  later (`_ran`, `draw`) and the alert (`show_error`); ask for StreamController's log again.
 - **The owner's copy of Deck Link is `~/Programs/deck-link-main`** (the name of a downloaded
   zip, so probably no git there): give copy commands with that path, and "download main again"
   instead of `git pull`.

@@ -198,6 +198,7 @@ class ScDeck:
         self._debug = debug
         self.side = None
         self.controller = None
+        self._serials = {}
         self._adding = threading.Lock()
         self._page_path = os.path.join(os.path.dirname(plugin.settings_path), PAGE_FILE)
         self._pending = {}
@@ -407,9 +408,26 @@ class ScDeck:
 
     # ---------- the lists for HubDeck's settings page ----------
 
+    def _serial(self, controller):
+        """
+        A deck's serial number, asked from the deck once and kept. On a real Stream Deck it is a USB
+        request; it is made with the deck's own lock held, as StreamController holds it while it
+        sends a picture, so that it never falls into the middle of one.
+        """
+        serial = self._serials.get(controller)
+        if serial is None:
+            deck = controller.deck
+            if hasattr(deck, "__enter__"):
+                with deck:
+                    serial = deck.get_serial_number()
+            else:
+                serial = deck.get_serial_number()
+            self._serials[controller] = serial
+        return serial
+
     def _deck_name(self, controller):
         try:
-            serial = controller.deck.get_serial_number()
+            serial = self._serial(controller)
             name = gl.settings_manager.get_deck_settings(serial).get("name")
             return name or controller.deck.deck_type()
         except Exception:  # noqa: BLE001
