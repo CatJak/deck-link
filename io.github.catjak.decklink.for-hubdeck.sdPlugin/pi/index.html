@@ -8,6 +8,14 @@
     <script src="pi.js"></script>
   </head>
   <body>
+    <div class="item-row">
+      <div class="row-label">App</div>
+      <div class="row-value apps" role="tablist" aria-label="The app whose actions this control runs">
+        <button id="app-opendeck" type="button" role="tab" aria-selected="true"><span class="app-name">OpenDeck</span><span id="app-opendeck-link" class="app-link"></span></button>
+        <button id="app-streamcontroller" type="button" role="tab" aria-selected="false"><span class="app-name">StreamController</span><span id="app-streamcontroller-link" class="app-link"></span></button>
+      </div>
+    </div>
+
     <div id="status" class="status" role="status">Asking Deck Link's plugin…</div>
     <div id="old" class="status bad" hidden></div>
 
@@ -20,7 +28,7 @@
       <div class="row-label">Find</div>
       <div class="row-value tools">
         <input id="search" type="search" placeholder="Name, key, plugin…" autocomplete="off" spellcheck="false" />
-        <button id="refresh" type="button" title="Ask OpenDeck for its lists again">Refresh</button>
+        <button id="refresh" type="button" title="Ask the app for its lists again">Refresh</button>
       </div>
     </div>
 
@@ -35,9 +43,9 @@
     <div id="form" class="form" hidden></div>
 
     <details id="deck">
-      <summary>Deck Link's deck in OpenDeck</summary>
+      <summary id="deck-summary">Deck Link's deck in OpenDeck</summary>
       <div id="deck-note" class="note"></div>
-      <iframe id="deck-list" class="list short" title="What is on Deck Link's deck in OpenDeck" srcdoc="<!doctype html><html><head></head><body></body></html>"></iframe>
+      <iframe id="deck-list" class="list short" title="What is on Deck Link's deck in the app" srcdoc="<!doctype html><html><head></head><body></body></html>"></iframe>
     </details>
 
     <details id="checks">

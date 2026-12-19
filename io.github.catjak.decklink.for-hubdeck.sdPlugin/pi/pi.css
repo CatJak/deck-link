@@ -200,6 +200,80 @@ button:hover {
   font-size: 8.5pt;
 }
 
+.apps {
+  display: flex;
+  gap: 4px;
+}
+
+.apps button {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 3px 6px;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.25;
+  background: transparent;
+  border-color: var(--line);
+  color: var(--dim);
+}
+
+.apps button[aria-selected="true"] {
+  background: var(--field);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.apps .app-link {
+  font-size: 8pt;
+  color: var(--dim);
+}
+
+.apps .app-link.ok {
+  color: var(--good);
+}
+
+.apps .app-link.bad {
+  color: var(--bad);
+}
+
+.form .field {
+  margin: 6px 0 0;
+}
+
+.form .field label {
+  display: block;
+  color: var(--dim);
+  margin: 0 0 2px;
+}
+
+.form .field input[type="checkbox"] {
+  width: auto;
+  margin: 0 6px 0 0;
+  vertical-align: middle;
+}
+
+.form .field.wrong input,
+.form .field.wrong textarea {
+  border-color: var(--bad);
+}
+
+.form h3 {
+  font-size: 9pt;
+  font-weight: 600;
+  margin: 10px 0 0;
+}
+
+.form .buttons {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0 0;
+}
+
 .tabs {
   display: flex;
   gap: 2px;

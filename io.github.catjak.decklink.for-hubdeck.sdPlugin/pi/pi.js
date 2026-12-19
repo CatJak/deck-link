@@ -1,7 +1,11 @@
-// Deck Link's settings page for one HubDeck control. It never talks to OpenDeck itself: it asks
-// the plugin (`sendToPlugin {type}`: `state`, `lists`, `pick`, `update`, `inspect`) and the plugin
-// answers with `sendToPropertyInspector` (lib/controls.mjs). The one exception is the picked
-// action's own settings page, which is OpenDeck's to serve and to talk to (see `embed`).
+// Deck Link's settings page for one HubDeck control. A control runs an action of OpenDeck or of
+// StreamController; the page shows how the link to each stands and lists the actions of the one
+// chosen at its top. It never talks to either app itself: it asks the plugin (`sendToPlugin
+// {type, app}`: `state`, `lists`, `pick`, `update`, `inspect`, `configure`) and the plugin answers
+// with `sendToPropertyInspector`, each answer marked with its app (lib/controls.mjs,
+// lib/apps.mjs). The one exception is an OpenDeck action's own settings page, which is OpenDeck's
+// to serve and to talk to (see `embed`); a StreamController action's settings are fields here,
+// from what the action says about them (`scForm`).
 //
 // HubDeck loads this page in a frame of its inspector and calls `connectElgatoStreamDeckSocket(port,
 // uuid, registerEvent, info, actionInfo)` once it has loaded; it makes the frame as tall as what the
@@ -14,15 +18,25 @@
 (function () {
   "use strict";
 
+  const APPS = ["opendeck", "streamcontroller"];
+  const NAMES = { opendeck: "OpenDeck", streamcontroller: "StreamController" };
+
   const page = {
     socket: null,
     uuid: "",
     action: "",
     controller: "Keypad",
     settings: {},
-    state: null,
+    /** the app whose actions are listed; chosen by the page until the owner picks one at the top */
+    app: "opendeck",
+    appChosen: false,
+    /** app -> the last `state` from its part of the plugin */
+    states: {},
+    /** how both links stand (`apps` of every state) */
+    apps: {},
     lists: null,
-    pictures: {},
+    /** app -> "key:3" -> that app's picture */
+    pictures: { opendeck: {}, streamcontroller: {} },
     tab: "set",
     query: "",
     busy: "",
@@ -39,9 +53,17 @@
     if (page.socket && page.socket.readyState === WebSocket.OPEN) page.socket.send(JSON.stringify(message));
   }
 
-  function toPlugin(payload) {
-    send({ event: "sendToPlugin", action: page.action, context: page.uuid, payload });
+  function toPlugin(payload, app = page.app) {
+    send({ event: "sendToPlugin", action: page.action, context: page.uuid, payload: { ...payload, app } });
   }
+
+  const appName = (app = page.app) => NAMES[app] || NAMES.opendeck;
+  /** The app the control's settings name (none: OpenDeck). */
+  const settingsApp = () => (page.settings && page.settings.app === "streamcontroller" ? "streamcontroller" : "opendeck");
+  const pickedSomething = () => Boolean(page.settings) && (page.settings.control === "key" || page.settings.control === "dial");
+  /** The state of the app chosen at the top. */
+  const current = () => page.states[page.app] || null;
+  const pictures = (app = page.app) => page.pictures[app] || {};
 
   // script errors go to the plugin's log, where they can be found later
   function reportError(message) {
@@ -69,7 +91,7 @@
   }
   const el = (tag, attrs, ...children) => make(document, tag, attrs, ...children);
 
-  /** OpenDeck's picture of a key or dial, or an empty box of the same size. */
+  /** The app's picture of a key or dial, or an empty box of the same size. */
   function thumb(doc, image, dial, big) {
     const cls = `thumb${dial ? " dial" : ""}${big ? " big" : ""}`;
     return typeof image === "string" && image.startsWith("data:image/") ? make(doc, "img", { class: cls, src: image, alt: "" }) : make(doc, "span", { class: cls });
@@ -82,8 +104,11 @@
     return words.every((w) => hay.includes(w));
   }
 
-  const control = () => (page.state && page.state.control) || null;
+  /** The control as the app of its settings sees it. */
+  const control = () => (page.states[settingsApp()] && page.states[settingsApp()].control) || null;
   const slotNow = () => (control() && control().standing && control().standing.code === "ok" ? control().slot : null);
+  /** The picked slot, when the lists shown are of its app (to mark it in them). */
+  const slotHere = () => (page.app === settingsApp() ? slotNow() : null);
   const placeOf = (c, index) => `${c === "dial" ? "Dial" : "Key"} ${Number(index) + 1}`;
 
   function sameSource(from, item) {
@@ -91,21 +116,49 @@
   }
 
   /** Where a slot of Deck Link's deck came from, in words. */
-  function origin(slot) {
+  function origin(slot, app) {
+    const state = page.states[app];
+    const deck = state ? state.deck.name : "HubDeck (Deck Link)";
+    if (slot.from && app === "streamcontroller") return `A copy of ${slot.from.where || "a key"} of the page ${slot.from.profile}.`;
     if (slot.from) return `A copy of ${slot.from.where || "a key"} of ${slot.from.deviceName || slot.from.device}, profile ${slot.from.profile}.`;
     if (slot.made) return "Made for HubDeck by Deck Link.";
-    return `Put on the deck "${page.state.deck.name}" in OpenDeck's window.`;
+    return `Put on the deck "${deck}" in ${appName(app)}'s window.`;
   }
 
-  // ---------- the top: where the link stands, and what is picked ----------
+  // ---------- the top: the apps, where the link stands, and what is picked ----------
+
+  /** A few words on where the link to an app stands, for its button at the top. */
+  function linkWords(summary) {
+    if (!summary) return { text: "…", level: "" };
+    if (summary.linked) return { text: "linked", level: "ok" };
+    const code = summary.code;
+    if (code === "looking") return { text: "looking…", level: "" };
+    if (code === "no-opendeck" || code === "no-app") return { text: "not found", level: "" };
+    if (code === "half-missing") return { text: "Deck Link not installed", level: "" };
+    if (code === "half-old") return { text: "Deck Link too old", level: "bad" };
+    if (code === "not-running") return { text: "not running", level: "" };
+    return { text: "not linked", level: "bad" };
+  }
+
+  function showApps() {
+    for (const app of APPS) {
+      $(`app-${app}`).setAttribute("aria-selected", page.app === app ? "true" : "false");
+      const words = linkWords(page.apps[app]);
+      const runs = pickedSomething() && settingsApp() === app ? " · this control" : "";
+      const box = $(`app-${app}-link`);
+      box.textContent = words.text + runs;
+      box.className = `app-link${words.level ? ` ${words.level}` : ""}`;
+    }
+  }
 
   function showStatus() {
     const box = $("status");
-    const state = page.state;
+    const state = current();
     box.replaceChildren();
     box.className = "status";
+    showApps();
     if (!state) {
-      box.append(page.answered ? "Asking Deck Link's plugin…" : page.silent || "Asking Deck Link's plugin…");
+      box.append(page.answered ? `Asking Deck Link's plugin about ${appName()}…` : page.silent || "Asking Deck Link's plugin…");
       if (page.silent) box.classList.add("bad");
       return;
     }
@@ -113,9 +166,11 @@
     if (status.level !== "warn") box.classList.add(status.level);
     box.append(status.text);
     for (const line of status.more || []) box.append(el("div", { class: "note", text: line }));
+    if (pickedSomething() && settingsApp() !== page.app) box.append(el("div", { class: "note", text: `This control runs an action of ${appName(settingsApp())} (see "Runs"). Picking here sets it to an action of ${appName()} instead.` }));
+    const oldFolder = APPS.map((app) => page.states[app] && page.states[app].old).find(Boolean);
     const old = $("old");
-    old.hidden = !state.old;
-    if (state.old) old.textContent = `Deck Link 0.2's HubDeck plugin is still installed (${state.old}). Delete that folder and restart HubDeck: controls set to its "OpenDeck key" or "OpenDeck dial" do nothing with this version.`;
+    old.hidden = !oldFolder;
+    if (oldFolder) old.textContent = `Deck Link 0.2's HubDeck plugin is still installed (${oldFolder}). Delete that folder and restart HubDeck: controls set to its "OpenDeck key" or "OpenDeck dial" do nothing with this version.`;
   }
 
   function showPicked() {
@@ -127,34 +182,36 @@
       return;
     }
     const s = (c && c.settings) || page.settings || {};
+    const app = settingsApp();
+    const owner = page.states[app];
     const standing = c && c.standing;
     if (!standing || standing.code === "nothing") {
-      box.append(c || !page.state ? "Nothing yet: pick it below." : "Nothing yet.");
+      box.append(pickedSomething() && !owner ? `An action of ${appName(app)}; asking Deck Link's plugin about it…` : c || !current() ? "Nothing yet: pick it below." : "Nothing yet.");
     } else if (standing.code === "ok") {
       const slot = c.slot;
-      const about = el("div", { class: "about" }, el("div", { class: "title", text: slot.title || slot.name }), el("div", { class: "note one", text: joined(slot.title ? slot.name : null, slot.plugin) }));
+      const about = el("div", { class: "about" }, el("div", { class: "title", text: slot.title || slot.name }), el("div", { class: "note one", text: joined(slot.title ? slot.name : null, slot.plugin, appName(app)) }));
       if (slot.summary) about.append(el("div", { class: "note one", text: slot.summary, title: slot.summary }));
-      about.append(el("div", { class: "note", text: origin(slot) }));
-      if (slot.from && page.state.place) {
+      about.append(el("div", { class: "note", text: origin(slot, app) }));
+      if (slot.from && owner && owner.place) {
         about.append(
           el("button", {
             type: "button",
             text: "Update from the original",
-            title: "Copy that key again, as it is set in OpenDeck now",
+            title: `Copy that key again, as it is set in ${appName(app)} now`,
             onclick: () => {
-              page.busy = `Copying ${slot.from.where || "the key"} of ${slot.from.deviceName || slot.from.device} again…`;
+              page.busy = app === "streamcontroller" ? `Copying ${slot.from.where || "the key"} of the page ${slot.from.profile} again…` : `Copying ${slot.from.where || "the key"} of ${slot.from.deviceName || slot.from.device} again…`;
               page.problem = "";
-              toPlugin({ type: "update" });
+              toPlugin({ type: "update" }, app);
               render();
             },
           }),
         );
       }
-      const picture = thumb(document, page.pictures[`${slot.control}:${slot.index}`], slot.control === "dial", true);
+      const picture = thumb(document, pictures(app)[`${slot.control}:${slot.index}`], slot.control === "dial", true);
       picture.id = "picked-picture";
       box.append(el("div", { class: "now" }, picture, about));
     } else {
-      box.append(el("div", { class: "title", text: s.title || s.name || "An OpenDeck action" }));
+      box.append(el("div", { class: "title", text: s.title || s.name || `An action of ${appName(app)}` }));
       if (s.name) box.append(el("div", { class: "note one", text: joined(s.title ? s.name : null, s.plugin) }));
       box.append(el("div", { class: standing.code === "waiting" ? "note" : "gone", text: standing.text }));
     }
@@ -225,11 +282,12 @@
   const joined = (...parts) => parts.filter(Boolean).join(" · ");
 
   function showList() {
-    const lists = page.lists;
-    const state = page.state;
-    const slot = slotNow();
+    const lists = page.lists && page.lists.app === page.app ? page.lists : null;
+    const state = current();
+    const slot = slotHere();
+    const name = appName();
     // drawn again only when what it shows changed: a list keeps its place while news comes in
-    const key = JSON.stringify([page.tab, page.query, lists && lists.stamp, state && state.linked, state && state.place, Boolean(page.busy), slot && [slot.control, slot.index, slot.action, slot.from]]);
+    const key = JSON.stringify([page.app, page.tab, page.query, lists && lists.stamp, state && state.linked, state && state.place, Boolean(page.busy), slot && [slot.control, slot.index, slot.action, slot.from]]);
     const doc = listDoc("list");
     if (!doc || page.drawn.list === key) return;
     page.drawn.list = key;
@@ -239,9 +297,9 @@
     note.textContent = "";
     const empty = (text) => doc.body.append(make(doc, "div", { class: "empty", text }));
     if (!state) empty("Asking Deck Link's plugin…");
-    else if (!state.linked) empty("No lists while OpenDeck is not linked.");
-    else if (!lists) empty("Asking OpenDeck…");
-    else if (!lists.ok) empty(`OpenDeck's lists could not be read: ${lists.message || lists.problem}`);
+    else if (!state.linked) empty(`No lists while ${name} is not linked.`);
+    else if (!lists) empty(`Asking ${name}…`);
+    else if (!lists.ok) empty(`${name}'s lists could not be read: ${lists.message || lists.problem}`);
     else {
       let shown = 0;
       let selectedRow = null;
@@ -254,9 +312,9 @@
             make(
               doc,
               "div",
-              { class: "group", title: `${group.title} · ${group.place}` },
+              { class: "group", title: joined(group.title, group.place) },
               group.title,
-              make(doc, "span", { class: "place", text: ` · ${group.place}` }),
+              group.place ? make(doc, "span", { class: "place", text: ` · ${group.place}` }) : null,
               group.shown ? make(doc, "span", { class: "tag", text: "shown now" }) : null,
               group.connected ? null : make(doc, "span", { class: "tag", text: "not connected" }),
             ),
@@ -279,7 +337,8 @@
         const h = lists.set.hidden || {};
         const parts = [];
         if (h.own) parts.push(`${h.own} key${h.own === 1 ? "" : "s"} that run${h.own === 1 ? "s" : ""} a HubDeck action (HubDeck would run itself)`);
-        if (h.unreadable) parts.push(`${h.unreadable} profile${h.unreadable === 1 ? "" : "s"} Deck Link cannot read`);
+        const kind = page.app === "streamcontroller" ? "page" : "profile";
+        if (h.unreadable) parts.push(`${h.unreadable} ${kind}${h.unreadable === 1 ? "" : "s"} Deck Link cannot read`);
         note.textContent = parts.length ? `Not listed: ${parts.join(", ")}.` : "";
       } else {
         for (const group of lists.any.groups) {
@@ -304,10 +363,13 @@
             shown++;
           }
         }
-        note.textContent = "Not listed: Deck Link's own action, what a plugin hides from OpenDeck's list, and Multi Action and Toggle Action (make those on a key in OpenDeck, then pick the key under \"Already set in OpenDeck\").";
+        note.textContent =
+          page.app === "streamcontroller"
+            ? 'Not listed: Deck Link\'s own action, and actions for neither keys nor dials. A key with several actions or states: make it in StreamController\'s window, then pick it under "Already set in StreamController".'
+            : "Not listed: Deck Link's own action, what a plugin hides from OpenDeck's list, and Multi Action and Toggle Action (make those on a key in OpenDeck, then pick the key under \"Already set in OpenDeck\").";
       }
-      if (!state.place) note.textContent = `Deck Link puts nothing on its deck by itself here, so nothing can be picked in this list. Use "Deck Link's deck in OpenDeck" below.`;
-      if (!shown) empty(page.query ? "Nothing matches." : page.tab === "set" ? "No keys or dials are set in OpenDeck's profiles." : "OpenDeck's plugins list no actions.");
+      if (!state.place) note.textContent = `Deck Link puts nothing on its deck by itself here, so nothing can be picked in this list. Use "Deck Link's deck in ${name}" below.`;
+      if (!shown) empty(page.query ? "Nothing matches." : page.tab === "set" ? (page.app === "streamcontroller" ? "No keys or dials are set on StreamController's pages." : "No keys or dials are set in OpenDeck's profiles.") : `${name}'s plugins list no actions.`);
       if (selectedRow) {
         // after the styles have been applied: only the list scrolls, the page stays where it is
         setTimeout(() => {
@@ -321,18 +383,22 @@
     setTimeout(() => sizeList("list", 264), 80);
   }
 
-  /** What is on Deck Link's deck in OpenDeck, with OpenDeck's pictures as they are now. */
+  /** What is on Deck Link's deck in the app, with the app's pictures as they are now. */
   function showDeck() {
-    const state = page.state;
-    const slot = slotNow();
-    const key = JSON.stringify([state && state.linked, state && state.slots, state && state.deck, Boolean(page.busy), slot && [slot.control, slot.index], page.query]);
+    const state = current();
+    const slot = slotHere();
+    const name = appName();
+    const key = JSON.stringify([page.app, state && state.linked, state && state.slots, state && state.deck, Boolean(page.busy), slot && [slot.control, slot.index], page.query]);
     const doc = listDoc("deck-list");
-    $("deck-note").textContent = `Deck Link keeps the OpenDeck actions that HubDeck runs on a deck of its own in OpenDeck, "${state ? state.deck.name : "HubDeck (Deck Link)"}", and fills it by itself. An action dragged onto that deck in OpenDeck's window can be picked here too.`;
+    $("deck-summary").textContent = `Deck Link's deck in ${name}`;
+    $("deck-note").textContent =
+      `Deck Link keeps the ${name} actions that HubDeck runs on a deck of its own in ${name}, "${state ? state.deck.name : "HubDeck (Deck Link)"}", and fills it by itself. An action dragged onto that deck in ${name}'s window can be picked here too.` +
+      (page.app === "streamcontroller" ? " After a login, StreamController runs without its window and loads Deck Link's plugin only once its window has been opened, or if one of its pages has a \"HubDeck action\"; until then HubDeck's controls cannot reach it." : "");
     if (!doc || page.drawn.deck === key) return;
     page.drawn.deck = key;
     doc.body.replaceChildren();
     doc.body.classList.toggle("waits", Boolean(page.busy));
-    if (!state || !state.linked) doc.body.append(make(doc, "div", { class: "empty", text: "Not known while OpenDeck is not linked." }));
+    if (!state || !state.linked) doc.body.append(make(doc, "div", { class: "empty", text: `Not known while ${name} is not linked.` }));
     else if (!state.slots.length) doc.body.append(make(doc, "div", { class: "empty", text: "Nothing is on it yet." }));
     else {
       const keys = state.slots.filter((s) => s.control === "key").length;
@@ -341,16 +407,17 @@
       for (const s of state.slots) {
         if (!matches(s.name, s.title, s.plugin, s.summary, placeOf(s.control, s.index))) continue;
         const selected = Boolean(slot) && slot.control === s.control && slot.index === s.index;
-        const picture = thumb(doc, page.pictures[`${s.control}:${s.index}`], s.control === "dial");
+        const picture = thumb(doc, pictures()[`${s.control}:${s.index}`], s.control === "dial");
         picture.setAttribute("data-slot", `${s.control}:${s.index}`);
+        const from = s.from ? (page.app === "streamcontroller" ? `copy of ${s.from.where}, page ${s.from.profile}` : `copy of ${s.from.where}, ${s.from.deviceName}`) : s.made ? "" : `put there in ${name}`;
         doc.body.append(
           itemRow(
             doc,
-            { selected, title: [placeOf(s.control, s.index), s.title, s.name, s.plugin, origin(s)].filter(Boolean).join(" · "), onpick: () => pick({ kind: "deck", control: s.control, index: s.index }, s.title || s.name) },
+            { selected, title: [placeOf(s.control, s.index), s.title, s.name, s.plugin, origin(s, page.app)].filter(Boolean).join(" · "), onpick: () => pick({ kind: "deck", control: s.control, index: s.index }, s.title || s.name) },
             picture,
             placeOf(s.control, s.index),
             s.title || s.name,
-            joined(s.title ? s.name : null, s.plugin, s.from ? `copy of ${s.from.where}, ${s.from.deviceName}` : s.made ? "" : "put there in OpenDeck"),
+            joined(s.title ? s.name : null, s.plugin, from),
           ),
         );
       }
@@ -359,14 +426,15 @@
     setTimeout(() => sizeList("deck-list", 200), 80);
   }
 
-  /** A picture of OpenDeck's changed: only the pictures on the page change. */
-  function showPicture(name) {
+  /** A picture of an app changed: only the pictures on the page change. */
+  function showPicture(app, name) {
     const slot = slotNow();
-    if (slot && `${slot.control}:${slot.index}` === name) showPicked();
+    if (slot && app === settingsApp() && `${slot.control}:${slot.index}` === name) showPicked();
+    if (app !== page.app) return;
     const doc = $("deck-list").contentDocument;
     const old = doc && doc.querySelector(`[data-slot="${name}"]`);
     if (old) {
-      const now = thumb(doc, page.pictures[name], name.startsWith("dial"));
+      const now = thumb(doc, pictures()[name], name.startsWith("dial"));
       now.setAttribute("data-slot", name);
       old.replaceWith(now);
     }
@@ -375,17 +443,19 @@
   function showChain() {
     const list = $("chain");
     list.replaceChildren();
-    if (!page.state) return;
-    for (const link of page.state.chain) list.append(el("li", { class: link.ok === true ? "yes" : link.ok === false ? "no" : "", text: link.text }));
-    list.append(el("li", { text: `Deck Link ${page.state.version}; this page is ${window.innerWidth} px wide.` }));
+    const state = current();
+    if (!state) return;
+    for (const link of state.chain) list.append(el("li", { class: link.ok === true ? "yes" : link.ok === false ? "no" : "", text: link.text }));
+    list.append(el("li", { text: `Deck Link ${state.version}; this page is ${window.innerWidth} px wide.` }));
   }
 
   // ---------- picking ----------
 
   function pick(what, label) {
     if (page.busy) return;
-    if (what.kind !== "deck" && !(page.state && page.state.place)) return;
-    page.busy = what.kind === "deck" ? `Setting it to "${label}"…` : `Putting "${label}" on Deck Link's deck in OpenDeck…`;
+    const state = current();
+    if (what.kind !== "deck" && !(state && state.place)) return;
+    page.busy = what.kind === "deck" ? `Setting it to "${label}"…` : `Putting "${label}" on Deck Link's deck in ${appName()}…`;
     page.problem = "";
     toPlugin({ type: "pick", ...what });
     render();
@@ -446,7 +516,8 @@
   function showForm() {
     const form = $("form");
     const slot = slotNow();
-    const state = page.state;
+    const app = settingsApp();
+    const state = page.states[app];
     if (!slot || page.busy) {
       if (!page.busy) {
         form.hidden = true;
@@ -455,7 +526,7 @@
       }
       return;
     }
-    const key = `${state.deck.id || ""}:${slot.control}:${slot.index}:${slot.action}`;
+    const key = `${app}:${state.deck.id || ""}:${slot.control}:${slot.index}:${slot.action}`;
     if (page.formKey === key) return;
     page.formKey = key;
     form.replaceChildren(el("h2", { text: `${slot.name}: its settings` }));
@@ -464,16 +535,112 @@
       form.append(el("div", { class: "note", text: "This action has no settings." }));
       return;
     }
-    form.append(el("div", { id: "form-note", class: "note", text: "Asking OpenDeck…" }));
-    toPlugin({ type: "inspect" });
+    form.append(el("div", { id: "form-note", class: "note", text: `Asking ${appName(app)}…` }));
+    toPlugin({ type: "inspect" }, app);
+  }
+
+  /** A StreamController action's setting as a field: what the action says of it (`actions.json`, or its ActionHolder). */
+  function scField(field, value) {
+    const type = String(field.type || "").toLowerCase();
+    const id = `field-${Math.random().toString(36).slice(2)}`;
+    const box = el("div", { class: "field" });
+    const label = el("label", { for: id, text: `${field.key}${field.required ? " (needed)" : ""}` });
+    let input;
+    let read;
+    if (Array.isArray(field.values) && field.values.length) {
+      const values = [...field.values];
+      if (value != null && !values.some((v) => String(v) === String(value))) values.unshift(value);
+      input = el("select", { id }, ...values.map((v) => el("option", { value: String(v), text: String(v), selected: String(v) === String(value) })));
+      read = () => values.find((v) => String(v) === input.value);
+    } else if (type.includes("bool")) {
+      input = el("input", { id, type: "checkbox", checked: value === true || value === "true" });
+      read = () => input.checked;
+      box.append(input, el("label", { for: id, text: label.textContent, style: "display:inline" }));
+      if (field.description) box.append(el("div", { class: "note", text: field.description }));
+      return { box, read };
+    } else if (/^(int|integer|number|float|double)$/.test(type)) {
+      input = el("input", { id, type: "number", value: value == null ? "" : String(value), placeholder: field.example == null ? null : String(field.example), step: type.startsWith("int") ? "1" : "any" });
+      read = () => (input.value.trim() === "" ? undefined : Number(input.value));
+    } else if (/^(object|array|dict|list|json)$/.test(type) || (value != null && typeof value === "object")) {
+      input = el("textarea", { id, rows: "3", spellcheck: "false" });
+      input.value = value == null ? "" : JSON.stringify(value, null, 1);
+      read = () => {
+        if (input.value.trim() === "") return undefined;
+        try {
+          box.classList.remove("wrong");
+          return JSON.parse(input.value);
+        } catch (e) {
+          box.classList.add("wrong");
+          throw new Error(`${field.key} is not JSON`);
+        }
+      };
+    } else {
+      input = el("input", { id, type: "text", value: value == null ? "" : String(value), placeholder: field.example == null ? null : String(field.example), spellcheck: "false" });
+      read = () => input.value;
+    }
+    box.append(label, input);
+    if (field.description) box.append(el("div", { class: "note", text: field.description }));
+    return { box, read };
+  }
+
+  /** The settings of the actions on a StreamController key, as fields, saved in StreamController with `configure`. */
+  function scForm(a, note) {
+    const form = $("form");
+    const where = `${a.deck ? `the deck "${a.deck}"` : "Deck Link's deck"}, ${a.where || "its key"}`;
+    note.textContent = (a.copy ? "These are the settings of the copy HubDeck runs; the original key in StreamController keeps its own." : "The settings of this action on Deck Link's deck in StreamController; they are saved there.") + (a.saved ? " Saved." : "");
+    form.querySelectorAll(".sc-action").forEach((n) => n.remove());
+    for (const action of a.actions || []) {
+      const part = el("div", { class: "sc-action" });
+      if ((a.actions || []).length > 1) part.append(el("h3", { text: action.name }));
+      if (!action.known) {
+        part.append(el("div", { class: "gone", text: `StreamController does not have this action's plugin (${action.id}) any more.` }));
+      } else if (!action.fields.length) {
+        part.append(el("div", { class: "note", text: `${action.name} does not say what its settings are. Set it up in StreamController's window: ${where}.` }));
+      } else {
+        const fields = action.fields.map((field) => ({ field, ...scField(field, field.key in (action.settings || {}) ? action.settings[field.key] : field.default) }));
+        for (const f of fields) part.append(f.box);
+        const said = el("span", { class: "note" });
+        const save = el("button", {
+          type: "button",
+          text: "Save in StreamController",
+          onclick: () => {
+            const values = {};
+            try {
+              for (const f of fields) {
+                const value = f.read();
+                if (value !== undefined) values[f.field.key] = value;
+              }
+            } catch (e) {
+              said.textContent = e.message;
+              return;
+            }
+            said.textContent = "Saving…";
+            toPlugin({ type: "configure", number: action.number, values }, "streamcontroller");
+          },
+        });
+        part.append(el("div", { class: "buttons" }, save, said));
+        part.append(el("div", { class: "note", text: `Anything else about it is set in StreamController's window: ${where}.` }));
+      }
+      form.append(part);
+    }
   }
 
   function showInspector(a) {
     const form = $("form");
     const slot = slotNow();
     const note = $("form-note");
-    if (!slot || !note || a.control !== slot.control || a.index !== slot.index) return;
-    const where = `${placeOf(slot.control, slot.index).toLowerCase()} of the deck "${page.state.deck.name}"`;
+    if (!slot || !note || a.app !== settingsApp() || a.control !== slot.control || a.index !== slot.index) return;
+    if (a.app === "streamcontroller") {
+      if (!a.ok) {
+        note.className = "gone";
+        note.textContent = `StreamController did not give this action's settings (${a.message || a.problem}). Set it up in StreamController's window: the deck "${page.states.streamcontroller.deck.name}", ${placeOf(slot.control, slot.index).toLowerCase()}.`;
+        return;
+      }
+      note.className = "note";
+      scForm(a, note);
+      return;
+    }
+    const where = `${placeOf(slot.control, slot.index).toLowerCase()} of the deck "${page.states.opendeck.deck.name}"`;
     if (!a.ok) {
       note.className = "gone";
       note.textContent = `OpenDeck did not give this action's settings page (${a.message || a.problem}). Set it up in OpenDeck: ${where}.`;
@@ -481,7 +648,7 @@
       note.textContent = "This action has no settings.";
     } else if (a.held) {
       note.className = "gone";
-      note.textContent = `OpenDeck's own window shows the deck "${page.state.deck.name}" and has this action's settings open. Set it up there (${where}), or choose another deck in OpenDeck's window and press Refresh.`;
+      note.textContent = `OpenDeck's own window shows the deck "${page.states.opendeck.deck.name}" and has this action's settings open. Set it up there (${where}), or choose another deck in OpenDeck's window and press Refresh.`;
     } else {
       note.textContent = a.copy ? "These are the settings of the copy HubDeck runs; the original key in OpenDeck keeps its own." : "The settings of this action, as its OpenDeck plugin shows them. They are saved in OpenDeck.";
       embed(form, a).catch((e) => {
@@ -496,6 +663,8 @@
   function render() {
     showStatus();
     showPicked();
+    $("tab-set").textContent = `Already set in ${appName()}`;
+    $("tab-any").textContent = `Any ${appName()} action`;
     for (const tab of ["set", "any"]) $(`tab-${tab}`).setAttribute("aria-selected", page.tab === tab ? "true" : "false");
     showList();
     showDeck();
@@ -507,22 +676,51 @@
     toPlugin({ type: "lists", fresh: Boolean(fresh) });
   }
 
+  /** Until the owner chooses at the top: the app of the control's pick; else the only one linked; else the only one with Deck Link installed. */
+  function chooseApp() {
+    if (page.appChosen) return;
+    let app = page.app;
+    if (pickedSomething()) app = settingsApp();
+    else {
+      const linked = APPS.filter((a) => page.apps[a] && page.apps[a].linked);
+      const installed = APPS.filter((a) => page.apps[a] && page.apps[a].installed);
+      if (linked.length === 1) app = linked[0];
+      else if (!linked.length && installed.length === 1) app = installed[0];
+    }
+    if (app !== page.app) switchTo(app, false);
+  }
+
+  function switchTo(app, chosen) {
+    if (chosen) page.appChosen = true;
+    if (app === page.app) return;
+    page.app = app;
+    page.lists = null;
+    page.drawn = {};
+    page.problem = "";
+    const state = current();
+    if (state && state.linked) askLists(false);
+    else if (!state) toPlugin({ type: "state", settings: page.settings, controller: page.controller });
+  }
+
   function onState(state) {
-    const was = page.state;
+    const app = state.app === "streamcontroller" ? "streamcontroller" : "opendeck";
+    const was = page.states[app];
     page.answered = true;
-    page.state = state;
+    page.states[app] = state;
+    if (state.apps) page.apps = state.apps;
     if (state.control) page.settings = state.control.settings || {};
-    // linked now and not before: OpenDeck's lists can be asked for
-    if (state.linked && (!was || !was.linked || !page.lists)) {
-      if (was && !was.linked) page.lists = null;
-      askLists(false);
+    chooseApp();
+    if (app === page.app) {
+      // linked now and not before: the app's lists can be asked for
+      if (state.linked && (!was || !was.linked || !page.lists)) {
+        if (was && !was.linked) page.lists = null;
+        askLists(false);
+      }
+      if (!state.linked) page.lists = null;
+      // without the lists that pick by themselves, the deck's own list is the way
+      if (state.linked && !state.place) $("deck").open = true;
     }
-    if (!state.linked) {
-      page.lists = null;
-      page.pictures = {};
-    }
-    // without the lists that pick by themselves, the deck's own list is the way
-    if (state.linked && !state.place) $("deck").open = true;
+    if (!state.linked) page.pictures[app] = {};
     render();
   }
 
@@ -539,17 +737,20 @@
     }
     if (m.event !== "sendToPropertyInspector" || !m.payload) return;
     const p = m.payload;
+    // what the plugin sends is marked with its app (lib/apps.mjs); a 0.3 plugin only had OpenDeck
+    const app = p.app === "streamcontroller" ? "streamcontroller" : "opendeck";
     if (p.type === "state") onState(p);
     else if (p.type === "pictures") {
-      page.pictures = p.images || {};
+      page.pictures[app] = p.images || {};
       page.drawn.deck = "";
       render();
     } else if (p.type === "picture") {
-      if (p.image) page.pictures[p.name] = p.image;
-      else delete page.pictures[p.name];
-      showPicture(p.name);
+      if (p.image) pictures(app)[p.name] = p.image;
+      else delete pictures(app)[p.name];
+      showPicture(app, p.name);
     } else if (p.type === "lists") {
-      page.lists = { ...p, stamp: Date.now() };
+      if (app !== page.app) return;
+      page.lists = { ...p, app, stamp: Date.now() };
       render();
       if (!page.reported && p.ok) {
         page.reported = true;
@@ -596,6 +797,7 @@
     page.action = info.action || "";
     page.settings = (info.payload && info.payload.settings) || {};
     page.controller = (info.payload && info.payload.controller) || "Keypad";
+    if (pickedSomething()) page.app = settingsApp();
 
     $("search").addEventListener("input", () => {
       page.query = $("search").value.trim();
@@ -607,9 +809,15 @@
       page.problem = "";
       page.formKey = "";
       render();
-      toPlugin({ type: "state", fresh: true, settings: page.settings, controller: page.controller });
-      if (page.state && page.state.linked) askLists(true);
+      for (const app of APPS) toPlugin({ type: "state", fresh: app === page.app, settings: page.settings, controller: page.controller }, app);
+      if (current() && current().linked) askLists(true);
     });
+    for (const app of APPS) {
+      $(`app-${app}`).addEventListener("click", () => {
+        switchTo(app, true);
+        render();
+      });
+    }
     for (const tab of ["set", "any"]) {
       $(`tab-${tab}`).addEventListener("click", () => {
         page.tab = tab;
@@ -633,7 +841,7 @@
     page.socket = socket;
     socket.addEventListener("open", () => {
       socket.send(JSON.stringify({ event: registerEvent, uuid }));
-      toPlugin({ type: "state", settings: page.settings, controller: page.controller });
+      for (const app of APPS) toPlugin({ type: "state", settings: page.settings, controller: page.controller }, app);
       setTimeout(silent, 2500);
     });
     socket.addEventListener("message", onMessage);
