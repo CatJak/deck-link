@@ -457,7 +457,7 @@
     if (what.kind !== "deck" && !(state && state.place)) return;
     page.busy = what.kind === "deck" ? `Setting it to "${label}"…` : `Putting "${label}" on Deck Link's deck in ${appName()}…`;
     page.problem = "";
-    toPlugin({ type: "pick", ...what });
+    toPlugin({ type: "pick", controller: page.controller, ...what });
     render();
   }
 

@@ -233,7 +233,12 @@ try {
     sc.start();
     await linked();
     assert.equal(statSync(linkFile).mode & 0o777, 0o600);
-    const s = await state("keys.0");
+    // the plugin's hello (with StreamController's version) comes right after the link is up
+    let s = await state("keys.0");
+    for (let i = 0; i < 20 && !s.status.text.includes("1.5.0"); i++) {
+      await sleep(100);
+      s = await state("keys.0");
+    }
     assert.deepEqual([s.linked, s.status.code, s.status.text], [true, "linked", "Linked to StreamController 1.5.0-beta.16."]);
     assert.deepEqual([s.apps.streamcontroller.linked, s.apps.opendeck.linked, s.apps.opendeck.code], [true, false, "no-opendeck"]);
     assert.equal(s.deck.name, "HubDeck (Deck Link)");
@@ -303,6 +308,10 @@ try {
       { event: "dial", index: 0, kind: "up", ticks: 0 },
     ]);
     assert.equal(count(host.logs, /^dial: first turn sent to StreamController \("Volume", dial 1 of its deck\)\.$/), 1);
+    // an action for keys and dials, picked for a knob (OpenDeck's until now), goes on a dial
+    host.show("knobs.0", ACTION, {});
+    const knob = await pick("knobs.0", { kind: "any", plugin: "com_core447_DeckPlugin", action: "com_core447_DeckPlugin::ChangePage" });
+    assert.deepEqual([knob.ok, knob.control], [true, "dial"]);
   });
 
   await check("the action's own settings, in HubDeck's page: seen, and changed in StreamController", async () => {
@@ -320,7 +329,7 @@ try {
     sc.order({ do: "own", index: 6, settings: { profile: api.desk, control: "keys.1" } });
     // key 6 of the deck runs HubDeck's keys.7, and keys.7 presses key 6: round for ever, unless refused
     sc.order({ do: "own", index: 5, settings: { profile: api.desk, control: "keys.7" } });
-    await host.until(() => [...host.pluginLog, ...host.logs].some((l) => /StreamController's deck has 4 actions/.test(l)), "the deck's list with both keys");
+    await host.until(() => [...host.pluginLog, ...host.logs].some((l) => /StreamController's deck has 5 actions/.test(l)), "the deck's list with both keys");
     bind("keys.8", { app: SC, control: "key", index: 6, action: OWN_ACTION, name: "HubDeck action", plugin: "Deck Link", title: "", from: null });
     bind("keys.7", { app: SC, control: "key", index: 5, action: OWN_ACTION, name: "HubDeck action", plugin: "Deck Link", title: "", from: null });
     const runs = api.runs.length;
@@ -393,6 +402,16 @@ try {
     assert.equal(host.looks.get("keys.3").title, "Pick an\naction");
     const s = await state("keys.3");
     assert.equal(s.control, null, "StreamController's side does not take a control that is not its own");
+    // HubDeck's window can open the page of keys.3 with the settings of the control selected before it (keys.0's)
+    const p = await pageOf("keys.3");
+    const stale = await answerOf(p, { type: "state", fresh: true, settings: host.saved.get("keys.0"), controller: "Keypad" }, "state");
+    assert.equal(stale.control, null, "a page's settings do not make another app's control StreamController's");
+    const own = await answerOf(p, { type: "state", fresh: true, settings: host.saved.get("keys.0"), controller: "Keypad" }, "state", "opendeck");
+    assert.deepEqual(own.control.settings, {}, "the settings HubDeck gave the control are the ones that count");
+    const n = sc.events.length;
+    await host.press("keys.3");
+    await sleep(300);
+    assert.equal(sc.events.length, n, "pressing it presses nothing in StreamController");
   });
 
   await check("no token in any log or status file", async () => {
