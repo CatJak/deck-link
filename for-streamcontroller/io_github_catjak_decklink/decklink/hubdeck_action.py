@@ -34,7 +34,7 @@ from .hubdeck import RUN_SWITCH, RUN_SWITCH_PLACE, UNREACHABLE, HubDeckError
 from .hubdeck_form import Form, label
 from .hubdeck_keys import KeyRuns, describe
 from .hubdeck_lists import pick_of, short_title
-from .sc_deck import SERIAL
+from .sc_deck import HubDeckController
 
 PROBLEMS = {
     "no-folder": "HubDeck's data folder was not found. Start HubDeck once on this computer, or set its folder at the bottom of these settings. Deck Link asks again by itself.",
@@ -105,8 +105,12 @@ class HubDeckAction(ActionCore):
             return "a key"
 
     def _on_own_deck(self):
+        # By the controller's class, never by asking the deck: on a real Stream Deck
+        # get_serial_number() is a USB request, and this runs at every press, on this plugin's
+        # thread, at the moment StreamController draws the pressed key. Nothing here may talk to a
+        # real deck. (Not by the deck's class: StreamController wraps every deck in a RotatedDeck.)
         try:
-            return self.deck_controller.deck.get_serial_number() == SERIAL
+            return isinstance(self.deck_controller, HubDeckController)
         except Exception:  # noqa: BLE001
             return False
 

@@ -192,6 +192,21 @@ class ListsTest(unittest.TestCase):
         self.assertEqual([params_for_log({"token": "s3cret", "text": "x"}), params_for_log({}), params_for_log(None)], theirs["log"])
         self.assertNotIn("s3cret", params_for_log({"token": "s3cret"}))
 
+    def test_a_press_never_asks_a_deck_for_anything(self):
+        # On a real Stream Deck get_serial_number() is a USB request. The code that runs at a press
+        # (the action, its runs, its form) must not make one: on the owner's Stream Deck XL every key
+        # went dead after a press (2026-12-19), and this request at every press was the one thing
+        # the plugin sent the deck itself. Elsewhere it is asked once per deck and kept (sc_deck.py).
+        plugin = os.path.join(ROOT, "for-streamcontroller", "io_github_catjak_decklink", "decklink")
+        for name in ("hubdeck_action.py", "hubdeck_keys.py", "hubdeck_form.py", "hubdeck.py", "hubdeck_lists.py", "hubdeck_fields.py"):
+            with open(os.path.join(plugin, name), encoding="utf-8") as f:
+                code = "\n".join(line for line in f.read().splitlines() if not line.strip().startswith("#"))
+            self.assertNotIn("get_serial_number(", code, name)
+            self.assertNotIn(".serial_number()", code, name)
+        with open(os.path.join(plugin, "sc_deck.py"), encoding="utf-8") as f:
+            code = "\n".join(line for line in f.read().splitlines() if not line.strip().startswith("#"))
+        self.assertEqual(code.count("get_serial_number("), 2, "only in _serial(), which asks once per deck")
+
     def test_picks_and_run_bodies(self):
         self.assertIsNone(pick_of({}))
         self.assertIsNone(pick_of({"control": "keys.1"}))
