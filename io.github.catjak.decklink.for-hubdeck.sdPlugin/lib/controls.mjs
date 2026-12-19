@@ -1,0 +1,590 @@
+// HubDeck's controls set to "OpenDeck action": what each one runs in OpenDeck, who holds which key
+// down, the pictures OpenDeck sends, and what the control's settings page is told.
+//
+// An OpenDeck action that a control runs lives on a key or dial of the deck Deck Link's OpenDeck
+// plugin adds to OpenDeck ("HubDeck (Deck Link)"). The owner never has to open that deck: picking
+// in the settings page makes OpenDeck's plugin put the action there by itself (lib/deck.mjs of the
+// OpenDeck plugin) and the control's settings then say where it is:
+//   `{control: "key" | "dial", index, action, name, plugin, title, from}`
+// (`index` from 0; `action` OpenDeck's uuid of the action, so that a control never runs something
+// else that came to be at that place; `name`, `plugin`, `title` and `from` are for people).
+//
+// Over the link (lib/link.mjs) OpenDeck's plugin sends `hello`, `deck` (its size), `slots` (what is
+// on it), `image` (a key's picture), `pressed` (what became of a press) and the answers `lists`,
+// `placed` and `inspector`; this side sends `hello`, `key`, `dial`, `list`, `place` and `inspect`.
+//
+// The settings page (pi/pi.js) talks only to this file: `sendToPlugin {type}` with `state`,
+// `lists`, `pick`, `update`, `inspect`, `pageShown` and `pageError`; answers and news go back with
+// `sendToPropertyInspector`.
+
+import { alertPicture, fitted, screenOf, shortTitle } from "./pictures.mjs";
+import { DECK_NAME, TITLES, chainOf, placeName, standingOf, statusOf } from "./words.mjs";
+
+/** How long a control shows the sign of a press that went nowhere. */
+const ALERT_MS = 700;
+/** How long OpenDeck's plugin gets for an answer (putting an action on its deck takes OpenDeck a moment). */
+const ANSWER_MS = 15_000;
+/** How often OpenDeck's side is looked at while not linked: with a settings page open, and without. */
+const LOOK_OPEN_MS = 4000;
+const LOOK_MS = 30_000;
+/** how long OpenDeck may take to start its plugin, and the plugin to link, before that is called a problem */
+const SETTLE_MS = 12_000;
+
+/** The deck until OpenDeck's plugin says otherwise. */
+const DECK = { id: "", keys: 24, dials: 4, columns: 8, name: DECK_NAME };
+
+/** What a control's settings run: `{control: "key" | "dial", index}` (index from 0), or null. */
+export function targetOf(settings) {
+  const control = settings?.control === "dial" ? "dial" : settings?.control === "key" ? "key" : null;
+  const index = Number(settings?.index);
+  if (!control || settings?.index == null || !Number.isInteger(index) || index < 0) return null;
+  return { control, index };
+}
+
+const slotKey = (target) => `${target.control}:${target.index}`;
+
+export class Controls {
+  #host;
+  #link;
+  #log;
+  #debug;
+  #look;
+  #version;
+  #node;
+  #old;
+  #deck = { ...DECK };
+  /** context -> { action, controller, settings, target, shown, last, saidFirst } */
+  #controls = new Map();
+  /** contexts whose settings page is open */
+  #pages = new Set();
+  /** "key:3" -> what OpenDeck's plugin says is there */
+  #slots = new Map();
+  #slotsKnown = false;
+  /** "key:3" -> the picture OpenDeck sent (null: none) */
+  #pictures = new Map();
+  /** "key:3" -> the contexts holding it down; it goes down with the first and up with the last */
+  #holders = new Map();
+  /** context -> the "key:3" it holds down */
+  #holding = new Map();
+  /** context -> timer of its sign for a press that went nowhere */
+  #alerts = new Map();
+  /** what was logged once and is not logged again until it is over */
+  #said = new Set();
+  /** what OpenDeck's plugin said when it linked */
+  #hello = null;
+  #since = 0;
+  /** what was last seen of OpenDeck's side while not linked */
+  #side = null;
+  #statusSaid = "";
+  /** what was last seen running on OpenDeck's side, and since when */
+  #running = { what: "", at: 0 };
+  #settleMs;
+  #lookTimer = null;
+  #looking = null;
+  /** id -> { resolve, timer } of what OpenDeck's plugin was asked */
+  #asked = new Map();
+  #nextId = 1;
+  #lists = null;
+  #listsAt = 0;
+
+  /**
+   * `host`: the connection to HubDeck (lib/host.mjs); `link`: the LinkServer OpenDeck's plugin
+   * connects to; `look()`: what lib/opendeck-side.mjs sees; `old`: the folder of Deck Link 0.2's
+   * HubDeck plugin if it is still installed; `log(line)`; `debug(line)`: more, while debugging is on.
+   */
+  constructor({ host, link, look, version, node = process.version, old = null, settleMs = SETTLE_MS, log, debug = () => {} }) {
+    this.#settleMs = settleMs;
+    this.#host = host;
+    this.#link = link;
+    this.#look = look;
+    this.#version = version;
+    this.#node = node;
+    this.#old = old;
+    this.#log = log;
+    this.#debug = debug;
+    link.on("up", () => this.#linked());
+    link.on("down", () => this.#unlinked());
+    link.on("message", (m) => {
+      try {
+        this.#fromOpenDeck(m);
+      } catch (e) {
+        this.#log(`from OpenDeck: ${e?.stack ?? e}`);
+      }
+    });
+    const on = (event, handler) =>
+      host.on(event, (m) => {
+        try {
+          handler.call(this, typeof m?.context === "string" ? m.context : "", m);
+        } catch (e) {
+          this.#log(`${event}: ${e?.stack ?? e}`);
+        }
+      });
+    on("willAppear", (context, m) => {
+      this.#known(context, m);
+      this.#draw(context);
+      this.#tell(context);
+    });
+    on("willDisappear", (context) => {
+      // a control that left the screen can't be let go of by hand any more
+      this.#release(context);
+      clearTimeout(this.#alerts.get(context));
+      this.#alerts.delete(context);
+      this.#controls.delete(context);
+    });
+    on("didReceiveSettings", (context, m) => {
+      this.#known(context, m);
+      this.#draw(context);
+      this.#tell(context);
+    });
+    on("keyDown", this.#down);
+    on("dialDown", this.#down);
+    on("keyUp", this.#release);
+    on("dialUp", this.#release);
+    on("dialRotate", this.#turn);
+    on("propertyInspectorDidAppear", (context) => {
+      this.#pages.add(context);
+      this.#lookSoon(0);
+    });
+    on("propertyInspectorDidDisappear", (context) => this.#pages.delete(context));
+    on("sendToPlugin", this.#fromPage);
+  }
+
+  /** Start looking at OpenDeck's side (until the link is up). */
+  start() {
+    this.#lookSoon(0);
+  }
+
+  // ---------- the controls ----------
+
+  /** The control of a message from HubDeck, with the settings the message carries. */
+  #known(context, m) {
+    const settings = m?.payload?.settings && typeof m.payload.settings === "object" ? m.payload.settings : null;
+    let c = this.#controls.get(context);
+    if (!c) {
+      c = { action: m?.action ?? "", controller: m?.payload?.controller === "Encoder" ? "Encoder" : "Keypad", settings: settings ?? {}, target: null, shown: null, last: null, saidFirst: false };
+      this.#controls.set(context, c);
+    } else if (settings && JSON.stringify(settings) !== JSON.stringify(c.settings)) {
+      c.settings = settings;
+      c.saidFirst = false;
+      this.#said.delete(`pick ${context}`);
+    }
+    c.target = targetOf(c.settings);
+    return c;
+  }
+
+  #standing(c) {
+    return standingOf({ target: c.target, settings: c.settings, linked: this.#link.connected, slotsKnown: this.#slotsKnown, slot: c.target ? this.#slots.get(slotKey(c.target)) : null });
+  }
+
+  #once(key, line) {
+    if (this.#said.has(key)) return;
+    this.#said.add(key);
+    this.#log(line);
+  }
+
+  // ---------- presses ----------
+
+  #down(context, m) {
+    const c = this.#known(context, m);
+    if (this.#holding.has(context)) {
+      // a press of a control that already holds its key (HubDeck's control runs through OpenDeck back to itself)
+      this.#debug(`${context}: down again while it holds ${this.#holding.get(context)}; ignored`);
+      return;
+    }
+    if (!this.#reachable(context, c)) return;
+    const name = slotKey(c.target);
+    let holders = this.#holders.get(name);
+    if (!holders) this.#holders.set(name, (holders = new Set()));
+    holders.add(context);
+    this.#holding.set(context, name);
+    const slot = this.#slots.get(name);
+    const place = placeName(c.target.control, c.target.index);
+    if (holders.size > 1) {
+      c.last = { at: Date.now(), ok: true, text: `"${slot.name}" (${place} of OpenDeck's deck) is held down by another control already; it stays down until both let go.` };
+      this.#debug(`${context}: ${name} is held already; not pressed again`);
+    } else {
+      // `waits`: OpenDeck's plugin has not said yet what became of it
+      c.last = { at: Date.now(), ok: true, waits: true, text: `sent to OpenDeck ("${slot.name}", ${place} of its deck).` };
+      this.#debug(`${context}: ${name} down`);
+      this.#link.send(c.target.control === "key" ? { type: "key", index: c.target.index, down: true } : { type: "dial", index: c.target.index, event: "down" });
+    }
+    this.#tell(context);
+  }
+
+  /** The control let go (or left the screen): its key goes up if nothing else holds it. */
+  #release(context) {
+    const name = this.#holding.get(context);
+    if (!name) return;
+    this.#holding.delete(context);
+    const holders = this.#holders.get(name);
+    holders?.delete(context);
+    if (holders?.size) return;
+    this.#holders.delete(name);
+    const [control, index] = name.split(":");
+    this.#debug(`${context}: ${name} up`);
+    this.#link.send(control === "key" ? { type: "key", index: Number(index), down: false } : { type: "dial", index: Number(index), event: "up" });
+  }
+
+  #turn(context, m) {
+    const c = this.#known(context, m);
+    const ticks = Math.trunc(Number(m.payload?.ticks) || 0);
+    if (!ticks) return;
+    if (c.target?.control === "key") {
+      if (this.#standing(c).code === "ok") this.#once(`turn ${context}`, `${context}: turned, but "${this.#slots.get(slotKey(c.target)).name}" is on a key of OpenDeck's deck, which can only be pressed. Turning does nothing.`);
+      return;
+    }
+    if (!this.#reachable(context, c)) return;
+    if (!c.saidFirst) {
+      c.saidFirst = true;
+      this.#log(`${context}: first turn sent to OpenDeck ("${this.#slots.get(slotKey(c.target)).name}", ${placeName("dial", c.target.index)} of its deck).`);
+    }
+    this.#link.send({ type: "dial", index: c.target.index, event: "turn", ticks });
+  }
+
+  /** Whether a press of this control can go to OpenDeck; if not, it shows on the control and is logged once. */
+  #reachable(context, c) {
+    const standing = this.#standing(c);
+    if (standing.code === "ok") return true;
+    this.#failed(context, c, standing.code === "waiting" ? "OpenDeck's list of its deck is not here yet." : standing.text);
+    if (standing.code === "away") this.#once("away", `${context}: not run: OpenDeck's Deck Link plugin is not linked. Presses go nowhere until it is; the settings page of the control says what is missing.`);
+    else this.#once(`pick ${context}`, `${context}: not run: ${standing.text}`);
+    return false;
+  }
+
+  /** A press that went nowhere: a sign on the control for a moment, and a line for the settings page. */
+  #failed(context, c, text) {
+    c.last = { at: Date.now(), ok: false, text: `not run: ${text}` };
+    this.#tell(context);
+    const screen = screenOf(context);
+    if (!screen) return;
+    clearTimeout(this.#alerts.get(context));
+    this.#host.setImage(context, alertPicture(screen));
+    this.#host.setTitle(context, "");
+    c.shown = null;
+    const timer = setTimeout(() => {
+      this.#alerts.delete(context);
+      this.#draw(context);
+    }, ALERT_MS);
+    timer.unref?.();
+    this.#alerts.set(context, timer);
+  }
+
+  // ---------- the link and what OpenDeck's plugin says ----------
+
+  #linked() {
+    this.#said.delete("away");
+    this.#pictures.clear();
+    this.#slots.clear();
+    this.#slotsKnown = false;
+    this.#hello = null;
+    this.#since = Date.now();
+    this.#lists = null;
+    clearTimeout(this.#lookTimer);
+    this.#link.send({ type: "hello", version: this.#version });
+    this.#log("OpenDeck's Deck Link plugin linked.");
+    this.#statusSaid = "linked";
+    this.#drawAll();
+    this.#tellAll();
+  }
+
+  #unlinked() {
+    // OpenDeck's plugin lets go of what it holds itself when the link ends
+    this.#holders.clear();
+    this.#holding.clear();
+    this.#pictures.clear();
+    this.#slots.clear();
+    this.#slotsKnown = false;
+    this.#hello = null;
+    this.#lists = null;
+    for (const [id, asked] of this.#asked) {
+      clearTimeout(asked.timer);
+      asked.resolve({ ok: false, problem: "away", message: "OpenDeck's Deck Link plugin went away." });
+      this.#asked.delete(id);
+    }
+    this.#log("OpenDeck's Deck Link plugin went away; HubDeck's OpenDeck actions wait for it.");
+    this.#drawAll();
+    for (const context of this.#pages) this.#host.sendToPropertyInspector(context, { type: "pictures", images: {} });
+    this.#tellAll();
+    this.#lookSoon(1000);
+  }
+
+  #fromOpenDeck(m) {
+    if (m.type === "image") {
+      const control = m.control === "dial" ? "dial" : "key";
+      const index = Number(m.index);
+      if (!Number.isInteger(index) || index < 0) return;
+      const name = `${control}:${index}`;
+      const image = typeof m.image === "string" ? m.image : null;
+      this.#pictures.set(name, image);
+      for (const [context, c] of this.#controls) if (c.target && slotKey(c.target) === name) this.#draw(context);
+      for (const context of this.#pages) this.#host.sendToPropertyInspector(context, { type: "picture", name, image });
+    } else if (m.type === "deck") {
+      const keys = Number(m.keys);
+      const dials = Number(m.dials);
+      if (Number.isInteger(keys) && keys >= 0) this.#deck.keys = keys;
+      if (Number.isInteger(dials) && dials >= 0) this.#deck.dials = dials;
+      if (Number.isInteger(Number(m.columns)) && Number(m.columns) > 0) this.#deck.columns = Number(m.columns);
+      if (typeof m.name === "string" && m.name) this.#deck.name = m.name;
+      this.#deck.id = typeof m.id === "string" ? m.id : "";
+      this.#debug(`OpenDeck's deck: ${this.#deck.keys} keys, ${this.#deck.dials} dials`);
+    } else if (m.type === "slots") {
+      this.#slots.clear();
+      for (const slot of Array.isArray(m.slots) ? m.slots : []) {
+        const target = targetOf(slot);
+        if (target && typeof slot.action === "string") this.#slots.set(slotKey(target), { ...slot, name: String(slot.name ?? slot.action) });
+      }
+      this.#slotsKnown = true;
+      this.#debug(`OpenDeck's deck has ${this.#slots.size} actions`);
+      for (const [context, c] of this.#controls) if (this.#standing(c).code === "ok") this.#said.delete(`pick ${context}`);
+      this.#drawAll();
+      this.#tellAll();
+    } else if (m.type === "hello") {
+      this.#hello = { version: String(m.version ?? ""), opendeck: String(m.opendeck ?? ""), place: m.place !== false, why: String(m.why ?? "") };
+      this.#debug(`OpenDeck's Deck Link plugin is ${this.#hello.version}, OpenDeck ${this.#hello.opendeck || "of an unknown version"}`);
+      if (!this.#hello.place) this.#log(`OpenDeck's plugin puts nothing on its deck by itself: ${this.#hello.why}. Actions dragged onto the deck "${this.#deck.name}" in OpenDeck's window can still be picked.`);
+      this.#tellAll();
+    } else if (m.type === "pressed") {
+      this.#pressed(m);
+    } else if (m.type === "lists" || m.type === "placed" || m.type === "inspector") {
+      const asked = this.#asked.get(m.id);
+      if (!asked) return this.#debug(`from OpenDeck: an answer nobody waits for (${m.type} ${m.id})`);
+      this.#asked.delete(m.id);
+      clearTimeout(asked.timer);
+      asked.resolve(m);
+    } else {
+      this.#debug(`from OpenDeck: unknown message ${m.type}`);
+    }
+  }
+
+  /** What became of a press in OpenDeck's plugin: `{control, index, ok, why}`. */
+  #pressed(m) {
+    const name = `${m.control === "dial" ? "dial" : "key"}:${Number(m.index)}`;
+    for (const [context, c] of this.#controls) {
+      if (!c.target || slotKey(c.target) !== name || !c.last?.waits) continue;
+      const place = placeName(c.target.control, c.target.index);
+      if (m.ok) {
+        c.last = { at: Date.now(), ok: true, text: `OpenDeck's plugin passed it on to "${m.name ?? c.settings.name ?? "the action"}" (${place} of its deck).` };
+        if (!c.saidFirst) {
+          c.saidFirst = true;
+          this.#log(`${context}: first press went through to OpenDeck ("${m.name ?? c.settings.name ?? "?"}", ${place} of its deck).`);
+        }
+        this.#tell(context);
+      } else {
+        this.#once(`pick ${context}`, `${context}: pressed, but OpenDeck has no action on ${place} of its deck any more: pick it again in the control's settings.`);
+        this.#failed(context, c, `OpenDeck has no action on ${place} of its deck any more.`);
+      }
+    }
+  }
+
+  /** Ask OpenDeck's plugin; resolves with its answer, or with `{ok: false, problem, message}`. */
+  #ask(message) {
+    if (!this.#link.connected) return Promise.resolve({ ok: false, problem: "away", message: "OpenDeck's Deck Link plugin is not linked." });
+    const id = this.#nextId++;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.#asked.delete(id);
+        resolve({ ok: false, problem: "timeout", message: "OpenDeck's Deck Link plugin did not answer in time." });
+      }, ANSWER_MS);
+      timer.unref?.();
+      this.#asked.set(id, { resolve, timer });
+      this.#link.send({ ...message, id });
+    });
+  }
+
+  // ---------- OpenDeck's side while not linked ----------
+
+  #lookSoon(ms) {
+    clearTimeout(this.#lookTimer);
+    if (this.#link.connected) return;
+    this.#lookTimer = setTimeout(() => this.#lookNow(), ms);
+    this.#lookTimer.unref?.();
+  }
+
+  #lookNow() {
+    this.#looking ??= Promise.resolve()
+      .then(() => this.#look())
+      .then((side) => {
+        if (side) {
+          if (side.running !== this.#running.what) this.#running = { what: side.running, at: Date.now() };
+          side.fresh = Date.now() - this.#running.at < this.#settleMs;
+        }
+        this.#side = side;
+      })
+      .catch((e) => this.#debug(`looking at OpenDeck's side: ${e?.message ?? e}`))
+      .then(() => {
+        this.#looking = null;
+        if (this.#link.connected) return;
+        const status = this.#status();
+        const said = `${status.code} ${status.text}`;
+        if (said !== this.#statusSaid) {
+          this.#statusSaid = said;
+          if (status.code !== "looking") this.#log([status.text, ...status.more].join(" "));
+          this.#tellAll();
+        }
+        const next = this.#pages.size ? LOOK_OPEN_MS : LOOK_MS;
+        this.#lookSoon(status.code === "looking" ? Math.min(next, Math.max(200, this.#settleMs / 4)) : next);
+      });
+    return this.#looking;
+  }
+
+  #status() {
+    return statusOf({ version: this.#version, linked: this.#link.connected, hello: this.#hello, side: this.#side });
+  }
+
+  // ---------- what the controls show ----------
+
+  #drawAll() {
+    for (const context of this.#controls.keys()) this.#draw(context);
+  }
+
+  /** Show on a control what OpenDeck shows for its action, or the plugin's own picture and a few words. */
+  #draw(context) {
+    const c = this.#controls.get(context);
+    const screen = screenOf(context);
+    if (!c || !screen || this.#alerts.has(context)) return;
+    const standing = this.#standing(c);
+    let image = "";
+    let title = TITLES[standing.code] ?? shortTitle(c.settings.name || "OpenDeck");
+    if (standing.code === "ok") {
+      const picture = this.#pictures.get(slotKey(c.target));
+      const fit = picture ? fitted(picture, c.target.control, screen) : null;
+      if (fit) {
+        image = fit;
+        title = "";
+      } else title = shortTitle(this.#slots.get(slotKey(c.target)).name);
+    }
+    const was = c.shown;
+    if (!was || was.image !== image) this.#host.setImage(context, image);
+    if (!was || was.title !== title) this.#host.setTitle(context, title);
+    c.shown = { image, title };
+  }
+
+  // ---------- the settings page ----------
+
+  #tellAll() {
+    for (const context of this.#pages) this.#tell(context);
+  }
+
+  /** The state of everything, for the settings page of one control. */
+  #tell(context) {
+    if (!this.#pages.has(context)) return;
+    this.#host.sendToPropertyInspector(context, this.stateFor(context));
+  }
+
+  stateFor(context) {
+    const c = this.#controls.get(context);
+    const linked = this.#link.connected;
+    const standing = c ? this.#standing(c) : null;
+    const facts = { version: this.#version, node: this.#node, linked, since: this.#since, hello: this.#hello, side: this.#side, standing, last: c?.last ?? null, old: this.#old };
+    return {
+      type: "state",
+      version: this.#version,
+      linked,
+      status: this.#status(),
+      chain: chainOf(facts),
+      place: linked && this.#hello?.place !== false,
+      deck: { ...this.#deck },
+      slots: [...this.#slots.values()],
+      slotsKnown: this.#slotsKnown,
+      old: this.#old,
+      control: c ? { context, controller: c.controller, settings: c.settings, target: c.target, standing, slot: c.target ? (this.#slots.get(slotKey(c.target)) ?? null) : null, last: c.last } : null,
+    };
+  }
+
+  #fromPage(context, m) {
+    const p = m.payload && typeof m.payload === "object" ? m.payload : {};
+    // a page that is open when the plugin starts again is not announced a second time
+    this.#pages.add(context);
+    const answer = (payload) => this.#host.sendToPropertyInspector(context, payload);
+    const picked = (work) =>
+      work.then(answer, (e) => {
+        this.#log(`pick: ${e?.stack ?? e}`);
+        answer({ type: "picked", ok: false, problem: "error", message: String(e?.message ?? e) });
+      });
+    switch (p.type) {
+      case "state":
+        if (!this.#controls.has(context)) this.#known(context, { action: m.action, payload: { settings: p.settings, controller: p.controller } });
+        if (this.#link.connected || !p.fresh) {
+          answer(this.stateFor(context));
+          answer({ type: "pictures", images: Object.fromEntries([...this.#pictures].filter(([, image]) => image)) });
+          if (!this.#link.connected) this.#lookSoon(0);
+        } else {
+          clearTimeout(this.#lookTimer);
+          this.#lookNow().then(() => answer(this.stateFor(context)));
+        }
+        break;
+      case "lists":
+        this.#listsFor(Boolean(p.fresh)).then((lists) => answer({ ...lists, type: "lists" }));
+        break;
+      case "pick":
+        picked(this.#pick(context, p));
+        break;
+      case "update": {
+        const c = this.#controls.get(context);
+        const slot = c?.target ? this.#slots.get(slotKey(c.target)) : null;
+        if (!slot?.from) return answer({ type: "picked", ok: false, problem: "gone", message: "This action is not a copy of another deck's key." });
+        picked(this.#pick(context, { kind: "set", source: { device: slot.from.device, profile: slot.from.profile, controller: slot.from.controller, position: slot.from.position, action: slot.action }, again: c.target }));
+        break;
+      }
+      case "inspect": {
+        const c = this.#controls.get(context);
+        if (!c?.target) return answer({ type: "inspector", ok: false, problem: "nothing", message: "Nothing picked yet." });
+        this.#ask({ type: "inspect", control: c.target.control, index: c.target.index }).then((a) => answer({ ...a, type: "inspector", id: undefined, control: c.target.control, index: c.target.index }));
+        break;
+      }
+      case "pageShown":
+        this.#debug(`settings page of ${context} shown: ${p.set ?? "?"} set in OpenDeck, ${p.any ?? "?"} actions of its plugins listed, ${p.width ?? "?"} px wide`);
+        break;
+      case "pageError":
+        this.#log(`settings page: ${String(p.message ?? "").slice(0, 500)}`);
+        break;
+      default:
+        this.#debug(`from the settings page: ${p.type}`);
+    }
+  }
+
+  /** OpenDeck's lists (what is set on its decks, and its plugins' actions), kept for a few seconds. */
+  async #listsFor(fresh) {
+    if (!fresh && this.#lists && Date.now() - this.#listsAt < 10_000) return this.#lists;
+    const lists = await this.#ask({ type: "list" });
+    if (lists.ok) {
+      this.#lists = lists;
+      this.#listsAt = Date.now();
+    }
+    return lists;
+  }
+
+  /**
+   * The page picked something for a control: `{kind: "set", source}` (a key of another deck),
+   * `{kind: "any", plugin, action}` (an action of a plugin) or `{kind: "deck", control, index}`
+   * (what is on Deck Link's deck already). The first two make OpenDeck's plugin put it on the deck.
+   */
+  async #pick(context, p) {
+    const c = this.#controls.get(context) ?? this.#known(context, {});
+    let slot;
+    if (p.kind === "deck") {
+      const target = targetOf(p);
+      slot = target ? this.#slots.get(slotKey(target)) : null;
+      if (!slot) return { type: "picked", ok: false, problem: "gone", message: "OpenDeck has no action there any more." };
+    } else {
+      const ask = p.kind === "set" ? { type: "place", kind: "set", source: p.source, again: p.again } : { type: "place", kind: "any", plugin: p.plugin, action: p.action, prefer: c.controller === "Encoder" ? "dial" : "key" };
+      const placed = await this.#ask(ask);
+      if (!placed.ok) return { type: "picked", ok: false, problem: placed.problem ?? "error", message: placed.message ?? "OpenDeck's plugin could not put it on its deck." };
+      slot = placed.slot ?? this.#slots.get(`${placed.control}:${placed.index}`);
+      if (!slot) return { type: "picked", ok: false, problem: "dropped", message: "OpenDeck did not keep the action on Deck Link's deck." };
+      // the deck's list as it is now, before the control is drawn with its new settings
+      if (!this.#slots.has(`${slot.control}:${slot.index}`)) this.#slots.set(`${slot.control}:${slot.index}`, slot);
+    }
+    const settings = { control: slot.control, index: slot.index, action: slot.action, name: slot.name, plugin: slot.plugin ?? "", title: slot.title ?? "", from: slot.from ?? null };
+    c.settings = settings;
+    c.target = targetOf(settings);
+    c.saidFirst = false;
+    c.last = null;
+    this.#said.delete(`pick ${context}`);
+    this.#host.setSettings(context, settings);
+    this.#draw(context);
+    this.#tell(context);
+    this.#log(`${context}: set to "${slot.name}"${slot.plugin ? ` (${slot.plugin})` : ""}, ${placeName(slot.control, slot.index)} of the deck "${this.#deck.name}" in OpenDeck.`);
+    return { type: "picked", ok: true, control: slot.control, index: slot.index };
+  }
+}
