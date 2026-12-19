@@ -23,7 +23,7 @@ import { join, dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ACTION_UUID, FakeOpenDeck, furnishConfig, said } from "./fake-opendeck.mjs";
-import { api, isTestCopy } from "./hubdeck-world.mjs";
+import { api, isTestCopy, runSwitchProblem } from "./hubdeck-world.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sdFolder = join(here, "..", "for-opendeck", "io.github.catjak.decklink.sdPlugin");
@@ -45,6 +45,12 @@ const PROFILE = "Deck Link check: OpenDeck";
 const hub = api(folder);
 if (!(await isTestCopy(hub))) {
   console.error(`${folder}: this HubDeck is not a test copy (HUBDECK_AUTOMATION); the check changes profiles, so it only runs on one.`);
+  process.exit(2);
+}
+// nothing runs for another program while HubDeck's `run` switch is off: say so before anything is set up
+const off = await runSwitchProblem(hub, folder);
+if (off) {
+  console.error(off);
   process.exit(2);
 }
 

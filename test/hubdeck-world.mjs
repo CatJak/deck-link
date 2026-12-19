@@ -41,6 +41,26 @@ export async function isTestCopy(hub) {
 }
 
 /**
+ * Why the checks cannot run as HubDeck's `run` switch stands, or "" when it is on. HubDeck runs
+ * nothing for other programs until "Let other programs run your controls and actions" is switched
+ * on in its Settings > Plugins, under Advanced (setting `apiRun`, off in a fresh HubDeck);
+ * `GET /api/state` says how it stands (`apiRun`).
+ */
+export async function runSwitchProblem(hub, folder) {
+  const { status, answer } = await hub.get("state");
+  if (status !== 200) return `${folder}: HubDeck answered ${status} to GET /api/state.`;
+  if (answer?.apiRun === true) return "";
+  if (answer?.apiRun === false) {
+    return [
+      `${folder}: this HubDeck does not let other programs run anything yet, and every check here needs it.`,
+      `Switch on "Let other programs run your controls and actions" in its window: Settings > Plugins, under Advanced. Nothing has to be restarted; then run this again.`,
+      `(For a test copy that is not running: put "apiRun": true into ${join(folder, "settings.json")} before it starts.)`,
+    ].join("\n");
+  }
+  return `${folder}: this HubDeck says nothing about its \`run\` switch (no apiRun in GET /api/state): it is a build from before the switch. The checks are for a HubDeck with it.`;
+}
+
+/**
  * Whether HubDeck has hubs of their own: the multi-hub HubDeck (`personal/multi-hub-linux`) lists
  * what each hub shows as `shown` in `GET /api/profiles` and `GET /api/state` (engine/mod.rs
  * `State::shown`, api.rs there); a HubDeck without multi-hub (0.2.8) has no `shown` and refuses a
