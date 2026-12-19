@@ -21,7 +21,7 @@
 # - The deck's page is a page file of its own, outside StreamController's pages folder, so it is not
 #   in the owner's list of pages and nothing else is loaded on this deck (DeckController
 #   load_default_page and load_page are overridden). The page is changed the way StreamController's
-#   own assistant changes one (src/backend/AI/InputConfigurator.py `apply_spec`): its dict is
+#   InputConfigurator.py changes one (`apply_spec`): its dict is
 #   written, then `page.save()`, `page.load()` and `page.reload_similar_pages(identifier, True)`, on
 #   the main thread.
 
@@ -416,7 +416,7 @@ class ScDeck:
             return "a deck"
 
     def docs(self, plugin):
-        """A plugin's `actions.json` (what StreamController's assistant reads, src/backend/AI/ActionDocs.py), or {}."""
+        """A plugin's `actions.json` (as StreamController's ActionDocs.py reads it), or {}."""
         path = os.path.join(getattr(plugin, "PATH", ""), "actions.json")
         try:
             stamp = os.path.getmtime(path)
