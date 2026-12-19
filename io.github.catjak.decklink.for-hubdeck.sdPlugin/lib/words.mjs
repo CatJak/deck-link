@@ -4,6 +4,7 @@
 // words for OpenDeck and for StreamController are apart (`statusOf` and `scStatusOf`, ...); `APPS`
 // says which go with which app.
 
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { NEEDS, OPENDECK_HALF } from "./opendeck-side.mjs";
@@ -12,8 +13,14 @@ import { SC_FLATPAK, SC_NEEDS, STREAMCONTROLLER_HALF } from "./streamcontroller-
 /** The name of the deck Deck Link's OpenDeck plugin adds to OpenDeck (and its StreamController plugin to StreamController). */
 export const DECK_NAME = "HubDeck (Deck Link)";
 
-/** HubDeck's name of Deck Link's action. */
-export const ACTION_NAME = "OpenDeck or StreamController action";
+/** HubDeck's name of Deck Link's action: the one in manifest.json, the only place to change it. */
+export const ACTION_NAME = (() => {
+  try {
+    return String(JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")).Actions[0].Name);
+  } catch {
+    return "Deck Link's action";
+  }
+})();
 
 const clock = (at) => new Date(at).toTimeString().slice(0, 8);
 

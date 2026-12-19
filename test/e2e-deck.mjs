@@ -64,7 +64,10 @@ mkdirSync(oldFolder);
 writeFileSync(join(oldFolder, "manifest.json"), JSON.stringify({ id: "io.github.catjak.decklink", name: "Deck Link", version: "0.2.0", command: "node plugin.mjs", actions: [{ id: "key", name: "OpenDeck key" }] }));
 
 const api = await new FakeHubDeck({ folder: data }).start();
-const hdEnv = { DECKLINK_OPENDECK_FOLDER: config, DECKLINK_PROC: proc, DECKLINK_DEBUG: "1", DECKLINK_SETTLE_MS: "0" };
+// StreamController's data folder: an empty one here (test/e2e-sc.mjs is about StreamController)
+const scData = join(dirname(proc), "streamcontroller");
+mkdirSync(scData);
+const hdEnv = { DECKLINK_OPENDECK_FOLDER: config, DECKLINK_STREAMCONTROLLER_FOLDER: scData, DECKLINK_PROC: proc, DECKLINK_DEBUG: "1", DECKLINK_SETTLE_MS: "0" };
 const odEnv = { DECKLINK_HUBDECK_FOLDER: data, DECKLINK_OPENDECK_FOLDER: config, DECKLINK_DEBUG: "1", DECKLINK_WATCH_MS: "300", DECKLINK_LINK_MS: "200" };
 let od = null;
 let host = null;
@@ -138,11 +141,11 @@ try {
   await check("HubDeck starts the plugin as a Stream Deck-format plugin: it registers with HubDeck's token and says so in HubDeck's log", async () => {
     assert.equal(host.uuid, HD, "the manifest's UUID is the plugin's id in HubDeck");
     assert.ok(host.supported, "its OS list names what HubDeck calls itself");
-    await host.until(() => host.logs.some((l) => /^Deck Link 0\.3\.0 started \(Node v[\d.]+\); OpenDeck's Deck Link plugin links on port \d+\.$/.test(l)), "the line of its start in HubDeck's log");
+    await host.until(() => host.logs.some((l) => /^Deck Link 0\.4\.0 started \(Node v[\d.]+\); OpenDeck's Deck Link plugin links on port \d+, StreamController's on port \d+\.$/.test(l)), "the line of its start in HubDeck's log");
     await host.until(() => host.looks.get("keys.0")?.title === "Pick an\naction", "a control with nothing picked says so");
     assert.equal(host.looks.get("keys.0").image, null, "with the plugin's own picture");
     const status = json(join(installed, "status.json"));
-    assert.deepEqual([status.version, status.problem, status.pid], ["0.3.0", null, host.child.pid]);
+    assert.deepEqual([status.version, status.problem, status.pid], ["0.4.0", null, host.child.pid]);
   });
 
   await check("the link file: next to HubDeck's plugins folder, not in the folder HubDeck serves; for this user only; the port and the token", async () => {
@@ -168,7 +171,7 @@ try {
     assert.equal(state.control.standing.code, "nothing");
     assert.deepEqual(state.control.settings, {});
     assert.equal(state.old, oldFolder);
-    assert.match(state.chain[0].text, /^HubDeck started Deck Link's plugin \(0\.3\.0, Node v/);
+    assert.match(state.chain[0].text, /^HubDeck started Deck Link's plugin \(0\.4\.0, Node v/);
     assert.equal(state.chain[0].ok, true);
     assert.ok(state.chain.some((c) => c.ok === false && /not installed in OpenDeck/.test(c.text)));
     assert.ok(state.chain.some((c) => c.ok === false && /Deck Link 0\.2's HubDeck plugin is still installed/.test(c.text)));
@@ -192,7 +195,7 @@ try {
     writeFileSync(join(half, "manifest.json"), JSON.stringify({ Name: "Deck Link", Version: "0.2.0", Actions: [] }));
     const state = await refresh();
     assert.equal(state.status.code, "half-old");
-    assert.match(state.status.text, /is version 0\.2\.0, too old for this one \(0\.3\.0\)\. Replace the folder .* with the one of Deck Link 0\.3\.0 or later, restart OpenDeck, then press Refresh\.$/);
+    assert.match(state.status.text, /is version 0\.2\.0, too old for this one \(0\.4\.0\)\. Replace the folder .* with the one of Deck Link 0\.4\.0 or later, restart OpenDeck, then press Refresh\.$/);
     assert.ok(state.chain.some((c) => c.ok === false && /too old \(0\.2\.0 in /.test(c.text)));
   });
 
@@ -200,7 +203,7 @@ try {
     furnishConfig(config, { source: sdSource });
     let state = await refresh();
     assert.deepEqual([state.status.code, state.status.text], ["not-running", "OpenDeck is not running. Start it, then press Refresh."]);
-    assert.ok(state.chain.some((c) => c.ok === true && /is installed in OpenDeck \(0\.3\.0, /.test(c.text)));
+    assert.ok(state.chain.some((c) => c.ok === true && /is installed in OpenDeck \(0\.4\.0, /.test(c.text)));
     mkdirSync(join(proc, "4242"));
     writeFileSync(join(proc, "4242", "comm"), "opendeck\n");
     state = await refresh();
@@ -208,7 +211,7 @@ try {
     assert.match(state.status.text, /^OpenDeck is running, but it has not started Deck Link's plugin\. It needs Node 22 or later/);
     assert.match(state.status.more[0], /logs.plugins.io\.github\.catjak\.decklink\.sdPlugin\.log$/);
     // OpenDeck's plugin runs but looks for HubDeck's somewhere else
-    writeFileSync(join(half, "status.json"), JSON.stringify({ version: "0.3.0", pid: process.pid, linked: false, hubdeck: { looked: ["/somewhere/else/plugins"], plugin: null, old: null } }));
+    writeFileSync(join(half, "status.json"), JSON.stringify({ version: "0.4.0", pid: process.pid, linked: false, hubdeck: { looked: ["/somewhere/else/plugins"], plugin: null, old: null } }));
     state = await refresh();
     assert.equal(state.status.code, "not-linked");
     assert.match(state.status.more[0], /It does not find this plugin: it looked in \/somewhere\/else\/plugins\. If HubDeck keeps its data somewhere else, set "HubDeck's data folder"/);
@@ -245,7 +248,7 @@ try {
     assert.equal(count(host.logs, /^OpenDeck's Deck Link plugin linked\.$/), 1);
     assert.equal(count(od.pluginLog, /HubDeck still has Deck Link 0\.2's plugin in .*deck-link: this version does not link to it/), 1);
     const status = json(join(half, "status.json"));
-    assert.deepEqual([status.version, status.linked, status.hubdeck.plugin, status.hubdeck.old], ["0.3.0", true, installed, oldFolder]);
+    assert.deepEqual([status.version, status.linked, status.hubdeck.plugin, status.hubdeck.old], ["0.4.0", true, installed, oldFolder]);
   });
 
   let lists;
@@ -580,7 +583,7 @@ try {
     await sleep(300);
     assert.equal(api.runs.length, n, "HubDeck was not asked to run it");
     const lines = od.pluginLog.slice(logged).filter((l) => !l.includes("debug:"));
-    assert.equal(count(lines, /is HubDeck's "OpenDeck action", which would press this deck again; not run/), 1, lines.join(" | "));
+    assert.equal(count(lines, /is HubDeck's Deck Link action, which would press this deck again; not run/), 1, lines.join(" | "));
     assert.ok(od.logMessages.some((l) => /would press this deck again/.test(l)), "also in OpenDeck's log");
     await host.until(() => host.received.some((m) => m.event === "setImage" && m.context === "keys.2" && / alert$/.test(said(m.payload.image) ?? "")), "OpenDeck's alert mark on HubDeck's key");
     // the same on a dial: turning HubDeck's dial that turns OpenDeck's dial set to turn it back
@@ -888,7 +891,7 @@ try {
     const inHubDeck = join(wrongData, "plugins", PLUGIN_UUID);
     mkdirSync(dirname(inHubDeck), { recursive: true });
     cpSync(sdSource, inHubDeck, { recursive: true, filter: notRuntime });
-    const h = new FakePluginHost({ folder: inHubDeck, quiet, env: { DECKLINK_HUBDECK_FOLDER: wrongData, DECKLINK_OPENDECK_FOLDER: config } });
+    const h = new FakePluginHost({ folder: inHubDeck, quiet, env: { DECKLINK_HUBDECK_FOLDER: wrongData, DECKLINK_OPENDECK_FOLDER: config, DECKLINK_STREAMCONTROLLER_FOLDER: scData } });
     assert.ok(h.supported, "HubDeck would start it");
     h.show("keys.0", `${h.uuid}/${ACTION_UUID}`, {});
     await h.start();
