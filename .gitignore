@@ -3,3 +3,4 @@ debug.txt
 *.log
 link.json
 status.json
+__pycache__/

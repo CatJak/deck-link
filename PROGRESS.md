@@ -34,8 +34,30 @@ Nothing of this branch has run in the real StreamController yet. `npm test` pass
   tick box for booleans, numbers, JSON for objects, text) with "Save in StreamController"
   (`configure`). The daemon-only limit is said in the StreamController deck note and in "What
   Deck Link checks". `npm test` still passes (23, 27, 39).
+- Step 3 done (stand-ins only, no StreamController): tests of the StreamController plugin.
+  `test/sc/test_plugin.py` (27 Python tests, standard library only): its HubDeck lists against
+  the OpenDeck plugin's (the same fixtures through both, Node run beside it); its HubDeck client
+  against a Python stand-in of HubDeck's API (`test/sc/standin.py`, the twin of
+  `fake-hubdeck.mjs`): folders, quit and return on another port, wrong token, no `run`, Flatpak
+  hints; key runs (down and up in order, release only after a push HubDeck took, turns, nothing
+  picked, failures and the loop guard each logged once); the link against the HubDeck half's own
+  `lib/link.mjs` (linked both ways, OpenDeck's proof word refused once, the token in no log); the
+  deck side with a stand-in deck (HubDeck's plugin missing / too old / found, presses and turns,
+  letting go when the link ends, "Already set" and "Any" picks, own action refused, full deck,
+  keys no HubDeck control uses taken off, settings seen and changed). `test/e2e-sc.mjs` (16
+  checks): the real HubDeck half under `FakePluginHost` with the Python plugin's real link, client
+  and deck side (`test/sc/standin_plugin.py`, stand-in deck): every state of the page (not found,
+  not installed, too old, not running, running without the plugin), linked, both tabs, a set pick
+  and an "any" pick on the dial, press / hold / release, turns, the picture, settings seen and
+  changed, a StreamController key running a HubDeck control, the loop guard (one line),
+  StreamController quitting and coming back, HubDeck's plugin dying while a key is held (let go,
+  one line), StreamController first and HubDeck later on a new port, OpenDeck's controls
+  untouched, no token in any log or status file. Both are in `npm test` now (e2e-sc runs the
+  Python tests first; it skips with a line when there is no `python3`). One fix from them:
+  `status.json` is written again right after the deck is added (it said `deck: false` for up to
+  5 s). `npm test`: 23 unit, 27, 39, 27 Python, 16 StreamController checks, all pass.
 
-### Written, not yet run anywhere
+### Written; run only with stand-ins (step 3), not yet in StreamController
 
 The StreamController plugin, folder `io_github_catjak_decklink/` (the folder name is also its id:
 StreamController imports a plugin as `plugins.<folder>.main`, so the name must be a Python
@@ -121,10 +143,6 @@ OpenDeck half: `lib/deck.mjs` `#used` skips controls whose params say `app: "str
 
 ### Not started
 
-- Tests: Python unit tests (host python3 is 3.13) for hubdeck_lists, hubdeck_keys (fake HubDeck
-  over http.server), link.py against `lib/link.mjs`, deck_side.py with a stand-in deck; Node e2e
-  for the StreamController path of the HubDeck half (a stand-in StreamController plugin, or
-  deck_side.py run by Python); fix the existing tests for the rename and 0.4.0 (see 4).
 - The run in the real StreamController (section 5) with screenshots of every state of both
   settings UIs, and the run of both directions against a real HubDeck test copy.
 - README.md (install and use; "Licences and credits"), docs/TESTING.md (numbered steps, each
@@ -260,9 +278,12 @@ read references with their licences (2.4 and the top of 2).
 
 ## 4. What was run
 
-- Stand-ins: `npm test` passes on this branch (step 1): 23 unit tests, 27 end-to-end checks of
-  the OpenDeck half, 39 deck checks. Nothing of StreamController is in them yet.
-- The Python files: parsed (`ast.parse`) only; none was run.
+- Stand-ins: `npm test` passes on this branch (step 3): 23 unit tests, 27 end-to-end checks of
+  the OpenDeck half, 39 deck checks, 27 Python tests of the StreamController plugin, 16
+  StreamController end-to-end checks (stand-in deck, real HubDeck half).
+- The Python files: `decklink/deck_side.py`, `link.py`, `hubdeck.py`, `hubdeck_keys.py`,
+  `hubdeck_lists.py`, `flatpak.py` run in those tests; `main.py`, `sc_deck.py` and
+  `hubdeck_action.py` need StreamController and have not run yet.
 - Real HubDeck test copy: not run on this branch. On 0.3.0: `node test/hubdeck-check.mjs <data>`
   24 passed / 5 skipped, `node test/hubdeck-deck-check.mjs <data>` 20 passed.
 - Real StreamController: started from source (commit above) under Xvfb with one fake Stream
@@ -308,8 +329,8 @@ and Flathub could not be reached, so StreamController ran from source in an Ubun
 
 1. (done) Fix the tests for 0.4.0 and the rename; make `npm test` green again.
 2. (done) Write the HubDeck settings page changes.
-3. Python unit tests and a Node e2e test of the StreamController path with stand-ins; add them to
-   `npm test` if they are quick.
+3. (done) Python unit tests and a Node e2e test of the StreamController path with stand-ins, in
+   `npm test`.
 4. Rebuild the StreamController run (section 5); install the plugin; fix what breaks at import
    and start; check the deck "HubDeck (Deck Link)" appears, presses, turns and pictures reach
    HubDeck, "Already set" and "Any" put actions on it, `configure` saves settings; direction A
