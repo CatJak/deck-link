@@ -1,0 +1,56 @@
+{
+  "Name": "Deck Link",
+  "Author": "CatJak",
+  "Version": "0.3.0",
+  "Description": "For HubDeck: a control runs an action of OpenDeck and shows its picture. Needs OpenDeck with Deck Link's OpenDeck plugin on the same computer.",
+  "URL": "https://github.com/CatJak/deck-link",
+  "UUID": "io.github.catjak.decklink.for-hubdeck",
+  "Icon": "icons/plugin",
+  "Category": "Deck Link",
+  "CategoryIcon": "icons/category",
+  "CodePath": "plugin.mjs",
+  "PropertyInspectorPath": "pi/index.html",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "6.5"
+  },
+  "Nodejs": {
+    "Version": "22"
+  },
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "12"
+    },
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    },
+    {
+      "Platform": "linux"
+    }
+  ],
+  "Actions": [
+    {
+      "UUID": "io.github.catjak.decklink.for-hubdeck.opendeck",
+      "Name": "OpenDeck action",
+      "Icon": "icons/action",
+      "Tooltip": "Runs an action of OpenDeck, from any of its plugins, and shows its picture",
+      "Controllers": ["Keypad", "Encoder"],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "icons/key"
+        }
+      ],
+      "Encoder": {
+        "layout": "$X1",
+        "TriggerDescription": {
+          "Push": "Pushes it",
+          "Rotate": "Turns it"
+        }
+      }
+    }
+  ]
+}

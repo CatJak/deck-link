@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Deck Link</title>
+    <link rel="stylesheet" href="pi.css" />
+    <script src="pi.js"></script>
+  </head>
+  <body>
+    <div id="status" class="status" role="status">Asking Deck Link's plugin…</div>
+    <div id="old" class="status bad" hidden></div>
+
+    <div class="item-row">
+      <div class="row-label">Runs</div>
+      <div id="picked" class="picked">Nothing yet: pick it below.</div>
+    </div>
+
+    <div class="item-row">
+      <div class="row-label">Find</div>
+      <div class="row-value tools">
+        <input id="search" type="search" placeholder="Name, key, plugin…" autocomplete="off" spellcheck="false" />
+        <button id="refresh" type="button" title="Ask OpenDeck for its lists again">Refresh</button>
+      </div>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button id="tab-set" type="button" role="tab" aria-selected="true">Already set in OpenDeck</button>
+      <button id="tab-any" type="button" role="tab" aria-selected="false">Any OpenDeck action</button>
+    </div>
+
+    <iframe id="list" class="list" title="What the control can run" srcdoc="<!doctype html><html><head></head><body></body></html>"></iframe>
+    <div id="hidden-note" class="note"></div>
+
+    <div id="form" class="form" hidden></div>
+
+    <details id="deck">
+      <summary>Deck Link's deck in OpenDeck</summary>
+      <div id="deck-note" class="note"></div>
+      <iframe id="deck-list" class="list short" title="What is on Deck Link's deck in OpenDeck" srcdoc="<!doctype html><html><head></head><body></body></html>"></iframe>
+    </details>
+
+    <details id="checks">
+      <summary>What Deck Link checks</summary>
+      <ul id="chain" class="chain"></ul>
+    </details>
+  </body>
+</html>

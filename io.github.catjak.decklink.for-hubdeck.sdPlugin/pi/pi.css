@@ -1,0 +1,442 @@
+/* Deck Link's settings page: the dark, compact look of a Stream Deck property inspector. */
+
+:root {
+  --bg: #2d2d2d;
+  --field: #3d3d3d;
+  --field-hover: #464646;
+  --line: #454545;
+  --text: #d8d8d8;
+  --dim: #9a9a9a;
+  --accent: #4c8dff;
+  --pick: #34507e;
+  --warn: #e0a040;
+  --bad: #e06060;
+  --good: #5fb878;
+  color-scheme: dark;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Helvetica, Arial, sans-serif;
+  font-size: 9pt;
+}
+
+body {
+  padding: 8px 10px 12px;
+  box-sizing: border-box;
+  overflow-x: hidden;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+  font-size: 9pt;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid transparent;
+  border-radius: 3px;
+  box-sizing: border-box;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+}
+
+textarea {
+  resize: vertical;
+  min-height: 3.2em;
+}
+
+input:focus,
+select:focus,
+textarea:focus,
+button:focus-visible,
+.item:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
+button {
+  padding: 4px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+button:hover {
+  background: var(--field-hover);
+}
+
+.item-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+
+.row-label {
+  flex: 0 0 64px;
+  color: var(--dim);
+  padding-top: 5px;
+  text-align: right;
+}
+
+.row-value {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tools {
+  display: flex;
+  gap: 6px;
+}
+
+.picked {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: 5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.picked .gone {
+  color: var(--warn);
+}
+
+.picked .busy {
+  color: var(--dim);
+}
+
+/* what is picked: OpenDeck's picture of it, then its name and what it does */
+.picked .now {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.picked .now .about {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.picked .title {
+  font-weight: 600;
+}
+
+.picked .note {
+  margin: 1px 0 0;
+}
+
+.picked .note.one {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* never wider than its box: HubDeck makes a whole page smaller when anything in it is drawn past the edge */
+.picked button {
+  margin: 4px 0 0;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.thumb {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  background: #1d1c24 center / contain no-repeat;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+}
+
+.thumb.big {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+}
+
+.thumb.dial {
+  border-radius: 50%;
+}
+
+.status {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border-left: 3px solid var(--warn);
+  background: #3a3426;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.status.bad {
+  border-color: var(--bad);
+  background: #3d2a2a;
+}
+
+.status.ok {
+  border-color: var(--good);
+  background: #2a3a2e;
+}
+
+.status .note {
+  margin: 3px 0 0;
+}
+
+.status code,
+.note code {
+  font-size: 8.5pt;
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  margin: 8px 0 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 6px;
+  /* HubDeck's panel is narrow: a tab's name goes onto two lines there, never cut */
+  white-space: normal;
+  line-height: 1.25;
+  border-radius: 3px 3px 0 0;
+  background: transparent;
+  color: var(--dim);
+}
+
+.tabs button[aria-selected="true"] {
+  background: var(--field);
+  color: var(--text);
+}
+
+/* A list is a frame of its own: HubDeck makes the panel as tall as what the page draws and
+   measures every element (engine/sdplugins.rs, CONNECT_SCRIPT), also the rows a list that scrolls
+   inside the page would hide. pi.js makes the frame as tall as its rows, up to a limit. */
+.list {
+  display: block;
+  width: 100%;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-top: none;
+  box-sizing: border-box;
+  background: #262626;
+}
+
+.list:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* the document inside a list's frame */
+.list-body {
+  padding: 0;
+  background: #262626;
+}
+
+.group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 4px 8px 3px;
+  background: #333;
+  color: var(--dim);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.group .place {
+  font-weight: normal;
+}
+
+.group .tag {
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #444;
+  font-weight: normal;
+  font-size: 8pt;
+}
+
+.list.short {
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+}
+
+.list-body.waits .item {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.item:hover {
+  background: #303030;
+}
+
+.item[aria-selected="true"] {
+  background: var(--pick);
+}
+
+.item .text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.item .line {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.item .name {
+  flex: 0 0 auto;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.item .what {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.item .more {
+  color: var(--dim);
+  font-size: 8pt;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.item .tag {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #444;
+  color: var(--dim);
+  font-size: 8pt;
+}
+
+.item .warn {
+  color: var(--warn);
+}
+
+.empty {
+  padding: 10px 8px;
+  color: var(--dim);
+}
+
+.note {
+  margin: 4px 0 0;
+  color: var(--dim);
+  line-height: 1.35;
+}
+
+.note:empty {
+  display: none;
+}
+
+.form {
+  margin: 10px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.form h2 {
+  margin: 0 0 6px;
+  font-size: 9pt;
+  font-weight: 600;
+}
+
+.form .help {
+  margin: 2px 0 0;
+  color: var(--dim);
+  line-height: 1.35;
+}
+
+/* the picked action's own settings page, as OpenDeck's plugin made it */
+.form iframe {
+  display: block;
+  width: 100%;
+  height: 120px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--bg);
+  box-sizing: border-box;
+}
+
+.chain {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  line-height: 1.4;
+}
+
+.chain li {
+  position: relative;
+  padding: 1px 0 1px 18px;
+  overflow-wrap: anywhere;
+}
+
+.chain li::before {
+  position: absolute;
+  left: 2px;
+  content: "·";
+}
+
+.chain li.yes::before {
+  content: "✓";
+  color: var(--good);
+}
+
+.chain li.no {
+  color: var(--text);
+}
+
+.chain li.no::before {
+  content: "✗";
+  color: var(--bad);
+}
+
+details {
+  margin: 12px 0 0;
+  color: var(--dim);
+}
+
+summary {
+  cursor: pointer;
+  margin: 0 0 6px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+}
+
+summary:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
