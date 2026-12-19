@@ -30,7 +30,6 @@ from decklink.link import LinkClient, link_file, proof  # noqa: E402
 
 HD_HALF = os.path.join(ROOT, "for-hubdeck", "io.github.catjak.decklink.for-hubdeck.sdPlugin")
 OD_LISTS = os.path.join(ROOT, "for-opendeck", "io.github.catjak.decklink.sdPlugin", "lib", "hubdeck-lists.mjs")
-OD_FIELDS = os.path.join(ROOT, "for-opendeck", "io.github.catjak.decklink.sdPlugin", "lib", "hubdeck-fields.mjs")
 
 
 def until(check, what, timeout=5.0):
@@ -119,19 +118,23 @@ class ListsTest(unittest.TestCase):
             f"const f = (n) => JSON.parse(readFileSync({json.dumps(os.path.join(ROOT, 'test', 'fixtures'))} + '/' + n, 'utf8'));"
             "const index = f('profiles.json'), desk = f('profile-desk.json'), stream = f('profile-stream.json'), catalog = f('catalog.json');"
             "const profiles = new Map([[desk.id, desk], [stream.id, stream]]);"
-            "console.log(JSON.stringify({ bindings: bindingGroups(index, profiles, catalog), actions: actionGroups(catalog), choices: choices(index, profiles, catalog),"
+            "console.log(JSON.stringify({ bindings: bindingGroups(index, profiles, catalog), actions: actionGroups(catalog), choices: choices(index, profiles),"
             " names: ['keys.0', 'tools/keys.2:hold', 'h2/dial.1', 'knobs.2', 'rollers.0'].map(controlName), titles: ['Open the web browser', 'Supercalifragilistic word', ''].map((t) => shortTitle(t)) }));"
         )
         theirs = json.loads(node(script).stdout)
         index, catalog = fixture("profiles.json"), fixture("catalog.json")
         profiles = {DESK["id"]: DESK, fixture("profile-stream.json")["id"]: fixture("profile-stream.json")}
         self.assertEqual(binding_groups(index, profiles, catalog), theirs["bindings"])
-        self.assertEqual(action_groups(catalog), theirs["actions"])
-        self.assertEqual(choices(index, profiles, catalog), theirs["choices"])
+        # OpenDeck's plugin lists the actions without their fields, and its choices are profiles and pages
+        ours = action_groups(catalog)
+        ours = {**ours, "groups": [{**g, "items": [{k: v for k, v in i.items() if k != "fields"} for i in g["items"]]} for g in ours["groups"]]}
+        self.assertEqual(ours, theirs["actions"])
+        mine = choices(index, profiles, catalog)
+        self.assertEqual({k: mine[k] for k in theirs["choices"]}, theirs["choices"])
         self.assertEqual([control_name(c) for c in ["keys.0", "tools/keys.2:hold", "h2/dial.1", "knobs.2", "rollers.0"]], theirs["names"])
         self.assertEqual([short_title(t) for t in ["Open the web browser", "Supercalifragilistic word", ""]], theirs["titles"])
 
-    def test_the_same_fields_as_the_opendeck_plugin(self):
+    def test_every_kind_of_setting_has_a_field(self):
         # every kind of setting HubDeck has, the ones of the catalog and some no catalog should hold
         odd = [
             {"key": "a", "label": "A", "type": "text"},
@@ -151,19 +154,6 @@ class ListsTest(unittest.TestCase):
         games = [{"name": "Portal", "target": "steam://rungameid/620"}, {"name": "", "target": "steam://rungameid/620"}]
         lists = {"connected": True, "playlists": [{"name": "Morning", "playlist": "spotify:playlist:1"}]}
         values = [{}, {"a": "x"}, {"a": 1}, {"body": "cat.png"}, {"body": " "}, None]
-        script = (
-            f"import {{ fieldOf, fieldsOf, nestedActions, paramsForLog, pickLists, shownNow, usedNames }} from {json.dumps('file://' + OD_FIELDS)};"
-            "import { readFileSync } from 'node:fs';"
-            f"const f = (n) => JSON.parse(readFileSync({json.dumps(os.path.join(ROOT, 'test', 'fixtures'))} + '/' + n, 'utf8'));"
-            "const desk = f('profile-desk.json'), stream = f('profile-stream.json'), catalog = f('catalog.json');"
-            "const given = JSON.parse(process.argv[1]);"
-            "const fields = fieldsOf({ params: given.odd });"
-            "console.log(JSON.stringify({ catalog: catalog.actions.map((a) => fieldsOf(a)), odd: fields, one: [fieldOf(null), fieldOf({})],"
-            " shown: given.values.map((v) => fields.map((x) => shownNow(x, v))), nested: nestedActions(catalog, new Set(['core.timer'])),"
-            " used: usedNames(new Map([[desk.id, desk], [stream.id, stream], ['x', given.extra]]), catalog),"
-            " picks: [pickLists(given.apps, given.games, given.lists), pickLists(null, null, null), pickLists({}, 'x', { connected: 'yes' })],"
-            " log: [paramsForLog({ token: 's3cret', text: 'x' }), paramsForLog({}), paramsForLog(null)] }));"
-        )
         # a profile that uses the typed kinds, also inside a multi action's steps
         extra = {"controls": {
             "keys.0": {"action": "obs.scene", "params": {"scene": " Gaming "}},
@@ -171,25 +161,35 @@ class ListsTest(unittest.TestCase):
             "keys.2": {"action": "no.such.action", "params": {"scene": "Nowhere"}},
             "keys.3": "bad",
         }}
-        theirs = json.loads(node(script, json.dumps({"odd": odd, "values": values, "apps": apps, "games": games, "lists": lists, "extra": extra})).stdout)
         catalog = fixture("catalog.json")
         kinds = {f["kind"] for a in catalog["actions"] for f in fields_of(a)}
         self.assertGreaterEqual(kinds, {"select", "number", "text", "named", "audioDevice", "target", "hotkey", "steps", "app", "midiPort", "profile", "game", "secret", "place", "modes", "page", "picture", "petFit"})
-        self.assertEqual([fields_of(a) for a in catalog["actions"]], theirs["catalog"])
         # no setting of the catalog is left as JSON
         self.assertEqual([f["key"] for a in catalog["actions"] for f in fields_of(a) if f["widget"] == "json"], [])
         fields = fields_of({"params": odd})
-        self.assertEqual(fields, theirs["odd"])
-        self.assertEqual([field_of(None), field_of({})], theirs["one"])
-        self.assertEqual([[shown_now(x, v) for x in fields] for v in values], theirs["shown"])
-        self.assertEqual(nested_actions(catalog, {"core.timer"}), theirs["nested"])
+        self.assertEqual([(f["key"], f["widget"], f["from"]) for f in fields], [
+            ("a", "text", None), ("color", "text", None), ("b", "lines", None), ("c", "number", None), ("d", "number", None), ("e", "choice", None),
+            ("f", "text", "used:named:obs.scene"), ("g", "text", "playlists"), ("h", "json", None), ("body", "picture", None), ("bodyFit", "fit", None),
+            ("target", "text", "programs"), ("hotkey", "hotkey", "specialKeys"), ("profile", "choice", "profiles"), ("app", "text", "apps"), ("page", "choice", "pages"),
+            ("steps", "steps", None), ("modes", "modes", None), ("midiPort", "text", "used:midiPort"), ("audioDevice", "text", "used:audioDevice"), ("game", "text", "games"),
+            ("secret", "secret", None), ("place", "text", "used:place"),
+        ])
+        self.assertEqual([field_of(None)["widget"], field_of({})["widget"]], ["json", "json"])
+        # a field that hangs on another one's value is shown only with it; the fit only with a picture
+        self.assertEqual([[f["key"] for f in fields if not shown_now(f, v)] for v in values], [["e", "bodyFit"], ["bodyFit"], ["e", "bodyFit"], ["e"], ["e", "bodyFit"], ["e", "bodyFit"]])
+        self.assertTrue(nested_actions(catalog, {"core.timer"}))
         profiles = {DESK["id"]: DESK, fixture("profile-stream.json")["id"]: fixture("profile-stream.json"), "x": extra}
         used = used_names(profiles, catalog)
-        self.assertEqual(used, theirs["used"])
-        self.assertEqual(list(used.keys()), list(theirs["used"].keys()))
         self.assertTrue(any("Gaming" in names for names in used.values()), used)
-        self.assertEqual([pick_lists(apps, games, lists), pick_lists(None, None, None), pick_lists({}, "x", {"connected": "yes"})], theirs["picks"])
-        self.assertEqual([params_for_log({"token": "s3cret", "text": "x"}), params_for_log({}), params_for_log(None)], theirs["log"])
+        self.assertEqual(pick_lists(apps, games, lists), {
+            "programs": [{"value": "nautilus", "label": "Files"}, {"value": "x", "label": "x"}],
+            "apps": [{"value": "obs", "label": "obs (OBS)"}, {"value": "nautilus", "label": "nautilus"}],
+            "games": [{"value": "steam://rungameid/620", "label": "Portal"}],
+            "playlists": [{"value": "spotify:playlist:1", "label": "Morning"}],
+            "playlistsConnected": True,
+        })
+        self.assertEqual(pick_lists(None, None, None), {"programs": [], "apps": [], "games": [], "playlists": [], "playlistsConnected": False})
+        self.assertEqual([params_for_log({"token": "s3cret", "text": "x"}), params_for_log({}), params_for_log(None)], ["settings token, text", "no settings", "no settings"])
         self.assertNotIn("s3cret", params_for_log({"token": "s3cret"}))
 
     def test_picks_and_run_bodies(self):

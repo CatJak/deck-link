@@ -33,10 +33,9 @@ export function defaultFolders({ env = process.env, platform = process.platform,
 /**
  * Something that went wrong talking to HubDeck. `kind` says what, for the settings page and the
  * key: `no-folder` (no data folder with a token), `not-running` (nothing answers on the port),
- * `timeout`, `token` (HubDeck refused the token), `no-run` (a HubDeck without `run`), `run-off`
- * (`run` is switched off in HubDeck's settings), `refused` (HubDeck answered 400 or 404: it cannot
- * run that), `http` (another answer), `bad-answer` (not HubDeck's JSON). `message` is for people
- * and never holds the token.
+ * `timeout`, `token` (HubDeck refused the token), `no-run` (a HubDeck without `run`), `refused`
+ * (HubDeck answered 400 or 404: it cannot run that), `http` (another answer), `bad-answer` (not
+ * HubDeck's JSON). `message` is for people and never holds the token.
  */
 export class HubDeckError extends Error {
   constructor(kind, message, { status, answer } = {}) {
@@ -46,12 +45,6 @@ export class HubDeckError extends Error {
     this.answer = answer;
   }
 }
-
-/** The switch for `run` in HubDeck's window, as HubDeck names it (HubDeck: app/src/i18n.ts, `plugins.run`), and where it is. */
-export const RUN_SWITCH = "Let other programs run your controls and actions";
-export const RUN_SWITCH_PLACE = "Settings > Plugins, under Advanced";
-export const RUN_OFF = `HubDeck's switch "${RUN_SWITCH}" is off. Switch it on in HubDeck's ${RUN_SWITCH_PLACE}; nothing has to be restarted.`;
-export const NO_RUN = "This HubDeck has no `run` (it took the request and did nothing): it needs a build with `run`.";
 
 /** Kinds that mean HubDeck could not be reached at all (as opposed to an answer it gave). */
 export const UNREACHABLE = new Set(["no-folder", "not-running", "timeout", "token"]);
@@ -252,59 +245,21 @@ export class HubDeck {
     throw new HubDeckError(status === 400 || status === 404 ? "refused" : "http", answer?.error ?? `HubDeck answered ${status} to preview`, { status, answer });
   }
 
-  /** `GET /api/apps`: `{installed: [{name, target, exe, source}], recent: [{exe, title, running}]}`. */
-  apps() {
-    return this.#get("/api/apps");
-  }
-
-  /** `GET /api/games`: `[{name, target, exe, source}]`. */
-  games() {
-    return this.#get("/api/games");
-  }
-
-  /** `GET /api/spotify/playlists`: `{connected, playlists: [{name, playlist}]}`; HubDeck may ask Spotify first, so it gets longer. */
-  async playlists() {
-    const { status, answer } = await this.request("GET", "/api/spotify/playlists", undefined, { timeout: 8000 });
-    if (status !== 200) throw new HubDeckError("http", `HubDeck answered ${status} to GET /api/spotify/playlists`, { status, answer });
-    return answer;
-  }
-
-  /**
-   * `POST /api/images`: gives HubDeck a picture to keep (`{base64}`: a PNG, JPEG, GIF or WebP
-   * file; `{svg}`: an SVG's text) and returns the name HubDeck gave it.
-   */
-  async addImage(body) {
-    const { status, answer } = await this.request("POST", "/api/images", body, { timeout: 15000 });
-    if (status === 200 && typeof answer?.name === "string" && answer.name) return answer.name;
-    throw new HubDeckError(status === 400 ? "refused" : "http", answer?.error ?? `HubDeck answered ${status} to a picture`, { status, answer });
-  }
-
   /**
    * `POST /api/run`. HubDeck answers 200 once it has taken the run, 400 or 404 when it cannot run
-   * it (its reason in `error`), 403 while `run` is switched off in its settings. A HubDeck without
-   * `run` takes any `POST /api/<event>` with 202 (a generic route that does nothing with it), so
-   * 202 means "this HubDeck has no run".
+   * it (its reason in `error`). A HubDeck without `run` takes any `POST /api/<event>` with 202
+   * (a generic route that does nothing with it), so 202 means "this HubDeck has no run".
    */
   async run(body) {
     const { status, answer } = await this.request("POST", "/api/run", body, { timeout: 4000 });
     if (status === 200) return answer;
-    if (status === 202) throw new HubDeckError("no-run", NO_RUN, { status, answer });
-    if (status === 403) throw new HubDeckError("run-off", RUN_OFF, { status, answer });
+    if (status === 202) throw new HubDeckError("no-run", "This HubDeck has no `run` (it took the request and did nothing): it needs a build with `run`.", { status, answer });
     throw new HubDeckError(status === 400 || status === 404 ? "refused" : "http", answer?.error ?? `HubDeck answered ${status}`, { status, answer });
   }
 
-  /**
-   * How `run` stands in this HubDeck, without running anything: an empty run is refused with 400
-   * by one that has it switched on ("on"), with 403 by one that has it switched off ("off"), and
-   * taken with 202 by one that has no `run` at all ("none") (HubDeck: engine/run.rs, `check`).
-   */
-  async runState() {
-    const { status } = await this.request("POST", "/api/run", {}, { timeout: 4000 });
-    return status === 202 ? "none" : status === 403 ? "off" : "on";
-  }
-
-  /** Whether this HubDeck has `run`, switched on or not. */
+  /** Whether this HubDeck has `run`: an empty run is refused (400) by one that has it, taken (202) by one that has not. */
   async hasRun() {
-    return (await this.runState()) !== "none";
+    const { status } = await this.request("POST", "/api/run", {}, { timeout: 4000 });
+    return status !== 202;
   }
 }

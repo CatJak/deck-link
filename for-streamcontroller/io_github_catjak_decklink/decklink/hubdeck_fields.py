@@ -1,7 +1,6 @@
 # What field each setting of a HubDeck action gets in the settings, and where its choices come
-# from. One description per setting, so that StreamController's form and the OpenDeck page show the
-# same fields. The same as lib/hubdeck-fields.mjs of the OpenDeck plugin, in Python (a test holds
-# the two together); nothing here knows about StreamController.
+# from. One description per setting, which StreamController's form draws; nothing here knows about
+# StreamController.
 #
 # HubDeck's kinds of settings: app/src-tauri/src/engine/actions.rs, `ParamKind`. How its own
 # window offers each: app/src/components/Inspector.tsx, `ParamField`. What its local API gives
