@@ -36,17 +36,24 @@ start it as you usually do instead of `flatpak kill` and `flatpak run`, and skip
 
 ## If the Stream Deck's keys stop answering in StreamController
 
-Reported by the owner with a real Stream Deck XL; it has not happened with a stand-in deck, and
-StreamController's log has no line about it. What tells is where each thread of StreamController
-is at that moment. So, **while the keys are dead and before StreamController is quit**:
+Reported by the owner with a real Stream Deck XL. The owner saw it with Deck Link's plugin
+taken out too, so it is StreamController's own; it has not happened with a stand-in deck, and
+StreamController's log has no line about it. What tells is how far a press gets. So, **while the
+keys are dead and before StreamController is quit**:
 
 ```bash
-F=~/.var/app/com.core447.StreamController/data/plugins/io_github_catjak_decklink; touch $F/threads.txt; sleep 5; cat $F/threads-listing.txt
+F=~/.var/app/com.core447.StreamController/data/plugins/io_github_catjak_decklink; touch $F/threads.txt; sleep 12; cat $F/threads-listing.txt
 ```
 
-What should happen: text that starts with `Deck Link: what each thread is doing` and the time of
-that moment, a few lines for each deck, then a block for each thread starting with `---`. Send
-all of it, with which key was pressed last and whether StreamController's window still answered.
+**During the 12 seconds, hold the keys that do not answer down for about a second each, one
+after another** (start with the one you tried last). The plugin watches for 8 seconds how far
+each press gets, then writes the listing.
+
+What should happen: text that starts with `Deck Link: what each thread is doing` and the time,
+then `Press watch: 8 s`, a few lines on how to read it, and for your Stream Deck a part named
+`press watch` with three numbered layers and `what a press of each key would run now`. Send all
+of it. If the text only says that the press watch runs until a time, it was read too early:
+run `cat` on the file again a few seconds later.
 
 If `cat` says there is no such file, the plugin did not answer. This shows whether the copy that
 has the listing is installed (it should print the file's name) and the plugin's last lines:

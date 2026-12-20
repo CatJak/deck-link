@@ -50,8 +50,9 @@ class DeckLink(PluginBase):
         self.actions = weakref.WeakSet()
         self.version = str(self.get_manifest().get("version") or "?")
         # an empty file named threads.txt in this plugin's folder asks what every thread is doing
-        # (decklink/threads.py): for keys that stop answering without a line in the log
-        threads.watch(self.PATH, self._deck_controllers, note=f"Deck Link {self.version}, StreamController {gl.app_version}", log=self.log)
+        # (decklink/threads.py), after watching for a few seconds how far key presses get: for keys
+        # that stop answering without a line in the log
+        threads.watch(self.PATH, self._deck_controllers, note=f"Deck Link {self.version}, StreamController {gl.app_version}", log=self.log, skip=self._is_own_deck)
 
         self.hubdeck = HubDeck(folder=str(self.get_settings().get("hubdeck-folder") or ""), log=self.log)
         self.hubdeck.on_back = self._hubdeck_back
@@ -132,6 +133,10 @@ class DeckLink(PluginBase):
 
     def _deck_controllers(self):
         return list(getattr(getattr(gl, "deck_manager", None), "deck_controller", None) or [])
+
+    def _is_own_deck(self, controller):
+        # Deck Link's own deck has no reading thread: HubDeck's presses come to it through the link
+        return controller is getattr(getattr(self, "deck", None), "controller", None)
 
     # ---------- what is kept between starts ----------
 
