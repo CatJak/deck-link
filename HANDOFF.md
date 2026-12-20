@@ -10,10 +10,21 @@ deck does that while StreamController holds it is not known; drawing keys (addin
 StreamController's window) or restarting StreamController brings the keys back for a while.
 Deck Link gained a diagnostic on the way (`threads.txt`, with a press watch). Nothing else in
 Deck Link changed, and the 0.4.1 OpenDeck settings page has still not been tried by the owner.
-What could come next, all the owner's call: a report to StreamController with this evidence;
-trying OpenDeck, where the same deck worked; testing Deck Link's StreamController side only
-once StreamController's keys stay alive. The entries below are in the order found, newest
-first.
+**Next session, as the owner decided at the end of this one:** write the pull request that
+lets Deck Link work with the main HubDeck project ("writing the PR to have the extension work
+on the main project for hubdeck"). That is HubDeck's `run`, on `feature/run-action` of
+`github.com/CatJak/hubdeck` (fafc702 when last touched), proposed to
+`github.com/Przemotar/hubdeck`; see "HubDeck's side" below for what the branch holds and how it
+was checked. To do first there: see whether the main project's `main` has moved since 28acdaf
+and whether the branch still applies and passes its checks on top of it; read the main
+project's contributing notes and pull request template, if it has them; then draft the title
+and text (the earlier draft of the proposal was only in conversation and is not in a file).
+The owner's rules hold: nothing about AI in it, the plan first, and the pull request is opened
+only when the owner says so. This is the owner asking for the pull request, so the earlier "no
+pull requests until everything is done" is met for HubDeck's side; it was not said for Deck
+Link's own repository. The owner declined a bug report to StreamController for now, and stopped
+the research into the dead keys before it reported. The entries below are in the order found,
+newest first.
 
 - **0.3.0 passed the owner's test** on their real MasterHUB and Stream Deck on 2026-12-19. In the
   owner's words: "it passed the test it works great".
@@ -105,8 +116,8 @@ first.
   ":1:022:" | tail -n 40` (022 is the XL's device number from `lsusb`). Lines `S Ii` without
   `C Ii`: reports are asked for and the deck or a hub does not deliver; `C Ii` with data: the
   kernel delivers and the loss is in hidapi; no `Ii` line: nothing asks. A research subagent on
-  Fedora 45 KDE, hidapi and StreamController's tracker was still running when this was written;
-  its result is not here.
+  Fedora 45 KDE, hidapi and StreamController's tracker was stopped by the owner before it
+  reported; there is no result from it.
 - **USB traffic, from the owner** (the debugfs usbmon file is refused: kernel lockdown is
   `integrity`; `/dev/usbmon1` with `tcpdump` works): 10 s of `sudo timeout 10 tcpdump -l -t -n
   -i usbmon1 | sort | uniq -c` while pressing XL keys with the keys dead gave, for the deck
