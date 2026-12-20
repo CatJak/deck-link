@@ -95,6 +95,21 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
   owner's listing before offering any cause. Look first at the deck's lines (`allow_interaction`,
   screensaver, reading thread alive or ended), then at where the reading thread and
   `MediaPlayerThread` stand.
+- **The owner's first listing (19:26:02, the plugin at 2417d84, in the Flatpak): nothing is
+  stuck.** So the diagnostic runs in the real Flatpak, and a thread that waits for ever is ruled
+  out for that moment. All 38 threads were where they wait when idle: the XL's reading thread
+  in its sleep between reads (`StreamDeck.py` line 252), both `MediaPlayerThread`s on their wake
+  event, `tick_actions` asleep, the main thread in GTK's loop, Deck Link's link thread in `recv`.
+  The XL: presses let through, no screensaver, reading thread alive and told to run (it is
+  `Thread-5`, the first one made, so no reconnect in that run). **No `DeckLinkRuns` thread**:
+  every HubDeck action has one for as long as it is on a page (`KeyRuns`), so that run had no
+  HubDeck action on any loaded page, as the 19:02:53 log said. What is not known: whether the
+  keys were dead at that second, which key the owner presses, and what "freezing" looks like to
+  them (XL keys, MasterHUB controls that run StreamController actions through Deck Link's deck,
+  or the window). **Asked four times, not yet answered: get that before anything else.** Two
+  things would then tell where a press is lost: `debug.txt` (the plugin logs each run and each
+  press of its own deck), and the library's `last_key_states` of the XL read while a key is held
+  (not in the listing yet).
 - **A grep to avoid on the owner's machine:** `econnect` matches the lines of their KDE Connect
   plugin for HubDeck in the journal. HubDeck logs to the journal as `hubdeck[pid]`,
   StreamController as `flatpak[pid]`.
