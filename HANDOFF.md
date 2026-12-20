@@ -105,11 +105,17 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
   every HubDeck action has one for as long as it is on a page (`KeyRuns`), so that run had no
   HubDeck action on any loaded page, as the 19:02:53 log said. What is not known: whether the
   keys were dead at that second, which key the owner presses, and what "freezing" looks like to
-  them (XL keys, MasterHUB controls that run StreamController actions through Deck Link's deck,
-  or the window). **Asked four times, not yet answered: get that before anything else.** Two
-  things would then tell where a press is lost: `debug.txt` (the plugin logs each run and each
-  press of its own deck), and the library's `last_key_states` of the XL read while a key is held
-  (not in the listing yet).
+  them. **Answered after that listing** (asked as a form with choices; plain questions had gone
+  unanswered four times): what stops is **the Stream Deck XL's keys**; the keys **were dead**
+  when the listing was taken; and, in the owner's words, "It stops working when hubdeck is
+  connected but it used to not do that until I added a command to hubdeck". So: the XL's keys
+  die while StreamController is linked to HubDeck, since a HubDeck control was set to run
+  something (Deck Link's deck had Change Page and CPU Usage on its page in that run), with every
+  thread idle and the XL's reading thread polling. Not known: which HubDeck control and action
+  the "command" is, and whether a press still reaches the library (its `last_key_states`, not in
+  the listing) or is lost above it. Ruled out by reading StreamController's source: its page
+  cache does not drop an active page (`clear_old_cached_pages`). **Not reproduced and no cause
+  known.** The owner asked that any coding task be done by an Opus subagent at extra high effort.
 - **A grep to avoid on the owner's machine:** `econnect` matches the lines of their KDE Connect
   plugin for HubDeck in the journal. HubDeck logs to the journal as `hubdeck[pid]`,
   StreamController as `flatpak[pid]`.
