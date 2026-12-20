@@ -1,12 +1,10 @@
 # Testing Deck Link with real hardware
 
 A step-by-step test plan for Deck Link 0.4.1 with a real Stream Deck and a real HubDeck deck.
-Version 0.3.0 has passed the OpenDeck steps on real hardware. The StreamController plugin (since
-0.4.0) has only run from source with simulated decks, and StreamController's Flatpak hasn't been
-tried at all. New in 0.4.1: the
-settings of a **HubDeck action** in StreamController have a new layout, every kind of HubDeck
-setting gets a field of its own in both apps, and all three plugins say so when HubDeck's `run`
-switch is off.
+Version 0.4.1 has been tested on Fedora 45 (KDE) with a HubDeck deck and a Stream Deck XL, in
+OpenDeck and in StreamController. New in 0.4.1: the settings of a **HubDeck action** in
+StreamController have a new layout, every kind of HubDeck setting gets a field of its own in both
+apps, and all three plugins say so when HubDeck's `run` switch is off.
 
 - Steps 1 to 17 cover StreamController: a StreamController key running HubDeck (steps 5 to 9),
   HubDeck controls running StreamController actions (steps 10 to 16), and both apps linked to
