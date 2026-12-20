@@ -33,6 +33,7 @@ from .decklink.hubdeck import HubDeck
 from .decklink.hubdeck_action import HubDeckAction
 from .decklink.hubdeck_keys import HubDeckService
 from .decklink.sc_deck import ScDeck
+from .decklink import threads
 
 # While HubDeck can't be reached and keys show no picture of it, how often to ask whether it answers.
 WATCH_S = 15.0
@@ -48,6 +49,9 @@ class DeckLink(PluginBase):
         # the HubDeck actions there are now, to draw again when HubDeck comes back
         self.actions = weakref.WeakSet()
         self.version = str(self.get_manifest().get("version") or "?")
+        # an empty file named threads.txt in this plugin's folder asks what every thread is doing
+        # (decklink/threads.py): for keys that stop answering without a line in the log
+        threads.watch(self.PATH, self._deck_controllers, note=f"Deck Link {self.version}, StreamController {gl.app_version}", log=self.log)
 
         self.hubdeck = HubDeck(folder=str(self.get_settings().get("hubdeck-folder") or ""), log=self.log)
         self.hubdeck.on_back = self._hubdeck_back
@@ -125,6 +129,9 @@ class DeckLink(PluginBase):
             self._debug_on = os.path.exists(os.path.join(self.PATH, "debug.txt"))
         if self._debug_on:
             log.info(f"Deck Link: debug: {line}")
+
+    def _deck_controllers(self):
+        return list(getattr(getattr(gl, "deck_manager", None), "deck_controller", None) or [])
 
     # ---------- what is kept between starts ----------
 

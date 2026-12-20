@@ -43,9 +43,61 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
   Checked: `npm test` (40 Python tests now); in StreamController from source with stand-in
   decks, 7 presses sent 7 pushes and 7 releases, no serial request came from a Deck Link thread
   during them, Deck Link's own deck was still told apart, and 9 name lookups asked each of the 3
-  decks once. **Only the owner's Stream Deck XL can show whether the stop is gone.** If it is
-  not: the next things the plugin does to a real deck after a press are the key's redraw 0.4 s
-  later (`_ran`, `draw`) and the alert (`show_error`); ask for StreamController's log again.
+  decks once. **The owner's Stream Deck XL showed that the stop is not gone** (next entry).
+- **After d5fdd30 the keys still stop** ("it is still freezing with stream controller", the
+  owner, the evening of 2026-12-19 their time). **No cause is known.** What the owner's machine
+  showed, from three read-only commands:
+  - The installed plugin and `~/Programs/deck-link-main` both have the d5fdd30 change.
+  - Between 19:00 and 19:09 StreamController was started six times and quit five times after 12
+    to 21 seconds. In none of those runs does `logs.log` or the journal
+    (`journalctl --user`, which has StreamController's output: 349 lines with "Deck Link") hold
+    a Python error, a deck error or a warning. So no uncaught error ended the reading thread,
+    and the deck library reported no transport error.
+  - Earlier that day, at 14:44:47 (before d5fdd30 was pushed, 23:18 UTC): `Read thread of deck
+    1-5.2.4:1.0 hit a transport error, trying to reconnect: Failed to read in report (-1)`, once.
+    Nothing like it after the fix.
+  - At 18:57:57, at a quit: `Thread own_actions_tick did not exit in time` (some action's
+    `on_tick` had not come back after 5 s; the log does not say whose).
+  - In the run that started at 19:02:53 the XL's page **First** loaded Write Text and two Change
+    Page actions, and **no HubDeck action**; HubDeck was not running then (`does not answer on
+    port 38605`; the MasterHUB's modules had no driver in `lsusb -t`). **The owner has not yet
+    said which key was pressed before the stop, or whether StreamController's window still
+    answered.** Ask again; the assumption that it follows a HubDeck action's press is not held
+    up by this log.
+  - `lsusb`: Dev 022 is the Stream Deck XL (`0fd9:006c`), on `usbfs` while StreamController ran;
+    no MK.2 was plugged in.
+
+  Read in StreamController 1.5.0-beta.16 and `streamcontroller-streamdeck` 0.2.1 (not run): a
+  press is handled on the deck's reading thread (`ControllerKey.event_callback`, which also
+  draws the key under `_render_lock`); an error there other than a `TransportError` would end
+  that thread with a traceback on stderr only; the library's own lines do reach `logs.log`
+  (`src/backend/Logger.py`, `intercept_stdlib_logging`); presses are dropped without a line
+  while `allow_interaction` is false or the screensaver shows. A thread that waits for ever
+  writes nothing anywhere, and that is what is left.
+- **A diagnostic for it, in the StreamController plugin only** (`decklink/threads.py`, started
+  from `main.py`): an empty file `threads.txt` in the plugin's folder is answered within a few
+  seconds with `threads-listing.txt` next to it: for each deck whether presses are let through,
+  whether the screensaver shows and whether its reading, picture and tick threads are alive
+  (fields read from memory, nothing asked of the deck), then every thread with the lines of code
+  it is in. The version stays 0.4.1 (the three manifests share it, and the other two plugins
+  were not to be touched): the installed copy is told by `decklink/threads.py` being there.
+  Checked: `npm test` (exit 0; 44 Python tests, 4 of them new: a thread held on a lock is shown
+  at the line it waits on); the plugin's real `main.py` loaded with stand-ins for
+  StreamController's modules made the listing from a `threads.txt`. **Not run inside
+  StreamController** (no GTK for Python in that session's container) **and never against a real
+  stop.** For the owner, while the keys are dead and before StreamController is quit:
+
+  ```bash
+  F=~/.var/app/com.core447.StreamController/data/plugins/io_github_catjak_decklink; touch $F/threads.txt; sleep 5; cat $F/threads-listing.txt
+  ```
+
+  `docs/TESTING.md` has it at the top, with what to run if no listing comes. **Next:** read the
+  owner's listing before offering any cause. Look first at the deck's lines (`allow_interaction`,
+  screensaver, reading thread alive or ended), then at where the reading thread and
+  `MediaPlayerThread` stand.
+- **A grep to avoid on the owner's machine:** `econnect` matches the lines of their KDE Connect
+  plugin for HubDeck in the journal. HubDeck logs to the journal as `hubdeck[pid]`,
+  StreamController as `flatpak[pid]`.
 - **The owner's copy of Deck Link is `~/Programs/deck-link-main`** (the name of a downloaded
   zip, so probably no git there): give copy commands with that path, and "download main again"
   instead of `git pull`.
