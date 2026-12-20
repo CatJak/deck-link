@@ -927,14 +927,18 @@ StreamController is older than it was made for, and HubDeck's page adds a line.
    gone, so it can be asked again:
 
    ```bash
-   F=~/.var/app/com.core447.StreamController/data/plugins/io_github_catjak_decklink; touch $F/threads.txt; sleep 5; cat $F/threads-listing.txt
+   F=~/.var/app/com.core447.StreamController/data/plugins/io_github_catjak_decklink; touch $F/threads.txt; sleep 12; cat $F/threads-listing.txt
    ```
 
-   The listing starts with `Deck Link: what each thread is doing` and the time, then says for
-   each deck whether StreamController lets presses through and whether its reading thread still
-   runs, then has one block per thread, each starting with `---`, with the lines of code the
-   thread is in. It holds no token and none of a key's settings. The plugin only reads what
-   Python holds in memory for it; it asks the deck nothing.
+   **During those 12 seconds, hold the keys that do not answer down for about a second each,
+   one after another.** For 8 seconds the plugin watches how far each press gets: whether the
+   deck library saw the key, whether StreamController's key got it, and what a press of each
+   key would run now. Then it writes the listing: it starts with `Deck Link: what each thread
+   is doing` and the time, says how to read the three layers, then for each deck what was seen
+   and what each key's actions are, then every thread with the lines of code it is in. While
+   the watch still runs the file only says when it ends. The listing holds no token, none of a
+   key's settings or texts and no serial number. The plugin only reads what Python holds in
+   memory; it asks the deck nothing and changes nothing in StreamController.
 
 The plugin reads HubDeck's token and the link file `deck-link/streamcontroller/link.json` in
 HubDeck's data folder. Neither token is written to StreamController's log, to a key's settings, to

@@ -13,7 +13,9 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -913,6 +915,286 @@ class ThreadsTest(unittest.TestCase):
             raise RuntimeError("no deck manager yet")
         open(os.path.join(self.folder, threads.ASK), "w").close()
         self.assertTrue(threads.answer(self.folder, controllers=no_decks))
+
+    def test_the_press_watch_shows_how_far_a_held_key_got(self):
+        xl, own = watched_decks()
+        presses = threading.Thread(target=xl.press, args=(3, 0.3), name="PressesForTheTest", daemon=True)
+        timer = threading.Timer(0.1, presses.start)
+        timer.start()
+        self.addCleanup(timer.cancel)
+        # StreamController's page cache (PageManagerBackend.pages), read through its module `globals`
+        cache = types.SimpleNamespace(page_manager=types.SimpleNamespace(pages={own: {own.active_page.json_path: {"page": own.active_page}}}))
+        with mock.patch.dict(sys.modules, {"globals": cache}):
+            text = threads.listing([xl, own], note="watched", watch_s=0.8, skip=lambda c: c is own)
+        self.assertFalse(xl.asked, "the watch asked a deck or StreamController for something")
+        head = text.split("\n")
+        self.assertIn("Press watch: 0.8 s", head[1])
+        self.assertIn("about a second", head[2])
+        part = text.split("deck StandInController / StandInXL")[1].split("\ndeck ")[0]
+        self.assertIn("1 library (last_key_states, the deck's own key numbers from 0): keys seen changing: 3 (1 down, 1 up); down at the end: none", part)
+        self.assertIn("2 StreamController (press_state, keys named column x row): keys seen changing: 3x0 (1 down, 1 up, 1 key downs handled)", part)
+        self.assertIn("3 actions: threads own_actions_event_callback seen: 3x0 Key Down ×1", part)
+        # in the order they came
+        order = [part.index(line) for line in ("1 library: key 3 down", "2 StreamController: key 3x0 down", "3 actions: a thread own_actions_event_callback for key 3x0, Key Down", "1 library: key 3 up")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("StandInXL.remapper.<locals>.remapper_callback → ", part)
+        self.assertIn("StandInController.key_event_callback of this deck; looks for key changes 20 times a second when idle; reconnects in a row: 0; rotation 0", part)
+        self.assertIn("transport: StandInTransport, path '1-5.2.4:1.0', handle (field): set", part)
+        self.assertIn("page file: '/pages/First.json'; not in the page cache for this deck; sticky page: none", part)
+        self.assertIn("inputs: keys 32, dials 0", part)
+        self.assertIn("3x0 (key 3, state 0), from the page 'First':", part)
+        self.assertIn("StandInWriteText com_core447_OSPlugin::WriteText — ready (on_ready_called): True — its page: this page, its deck: this deck — its key: 3x0, state 0 — event assigners: 2, Key Down runs: Key Down — waiting for a backend: action False, plugin False; presses queued for one: 0 — plugin's keyboard (ui): None", part)
+        # Deck Link's own deck is listed, not watched
+        self.assertIn("deck StandInController / StandInXL, page 'HubDeck (Deck Link)':\n", text)
+        self.assertIn("not watched: Deck Link's own deck", text)
+        self.assertIn("Threads that started during the watch:", text)
+        self.assertIn("PressesForTheTest", text)
+        # never an action's settings or a key's labels, nor the deck's serial number
+        self.assertNotIn("typed by the owner", text)
+        self.assertNotIn("not to be listed", text)
+        # the page the deck shows is the one the cache holds for it, or not
+        xl_page = xl.active_page
+        cache.page_manager.pages[xl] = {xl_page.json_path: {"page": xl_page}}
+        with mock.patch.dict(sys.modules, {"globals": cache}):
+            self.assertIn("'/pages/First.json'; the page cache's object;", "\n".join(threads.deck_lines([xl])))
+            cache.page_manager.pages[xl] = {xl_page.json_path: {"page": object()}}
+            self.assertIn("ANOTHER object than the page cache holds for this deck", "\n".join(threads.deck_lines([xl])))
+
+    def test_a_key_the_library_sees_but_streamcontroller_does_not(self):
+        xl, _ = watched_decks()
+        # down in the library only, as a key callback that never comes back would leave it
+        timer = threading.Timer(0.1, xl.hold_in_library, args=(5,))
+        timer.start()
+        self.addCleanup(timer.cancel)
+        part = threads.listing([xl], watch_s=0.5)
+        self.assertIn("keys seen changing: 5 (1 down, 0 up); down at the end: 5", part)
+        self.assertIn("2 StreamController (press_state, keys named column x row): keys seen changing: none; down at the end: none", part)
+        self.assertIn("3 actions: threads own_actions_event_callback seen: none seen", part)
+
+    def test_an_action_that_lost_its_page_or_deck_is_said(self):
+        xl, other = watched_decks()
+        action = xl.active_page.actions["3x0"][0]
+        action.page = None
+        action.deck_controller = other
+        action.on_ready_called = False
+        lines = "\n".join(threads.deck_lines([xl]))
+        self.assertIn("ready (on_ready_called): False — its page: None, its deck: ANOTHER StandInController", lines)
+        action.page = object()
+        lines = "\n".join(threads.deck_lines([xl]))
+        self.assertIn("its page: ANOTHER object", lines)
+
+    def test_a_watch_over_fields_that_cannot_be_read_still_writes_the_listing(self):
+        class Broken:
+            def __getattr__(self, name):
+                raise RuntimeError(name)
+        xl, _ = watched_decks()
+        xl.deck.deck.last_key_states = None
+        text = threads.listing([Broken(), xl], watch_s=0.2)
+        self.assertIn("could not be read: 1 library: last_key_states (TypeError)", text)
+        self.assertIn("deck Broken: could not be read (RuntimeError('active_page'))", text)
+        self.assertIn("--- MainThread", text)
+
+    def test_threads_at_the_same_place_are_written_once(self):
+        wait = threading.Event()
+        self.addCleanup(wait.set)
+
+        def idle_worker_for_the_test():
+            wait.wait()
+        for n in range(3):
+            threading.Thread(target=idle_worker_for_the_test, name=f"WorkerForTheTest-{n}", daemon=True).start()
+        until(lambda: "WorkerForTheTest-2" in threads.listing(), "the workers")
+        text = threads.listing()
+        self.assertEqual(text.count("idle_worker_for_the_test"), 1)
+        self.assertRegex(text, r"--- 3 threads at the same place: WorkerForTheTest-0 \[\d+\], WorkerForTheTest-1 \[\d+\], WorkerForTheTest-2 \[\d+\] daemon")
+
+    def test_asked_with_a_deck_the_file_says_the_watch_runs_first(self):
+        xl, _ = watched_decks()
+        said = []
+        open(os.path.join(self.folder, threads.ASK), "w").close()
+        seen = []
+
+        def look():
+            with open(os.path.join(self.folder, threads.LISTING), encoding="utf-8") as f:
+                seen.append(f.read())
+        looker = threading.Timer(0.2, look)
+        looker.start()
+        self.assertTrue(threads.answer(self.folder, controllers=lambda: [xl], log=said.append, watch_s=0.6))
+        self.assertIn("the press watch runs until", seen[0])
+        with open(os.path.join(self.folder, threads.LISTING), encoding="utf-8") as f:
+            self.assertIn("Press watch: 0.6 s", f.read())
+        self.assertEqual(os.listdir(self.folder), [threads.LISTING])
+        self.assertEqual(len(said), 2)
+        self.assertIn("watching key presses for 0.6 s", said[0])
+
+
+def watched_decks():
+    """A stand-in Stream Deck XL as StreamController holds it (fields only), and Deck Link's own deck."""
+
+    class Asked(AssertionError):
+        pass
+
+    class Event:
+        def __init__(self, name):
+            self.name = name
+
+        def __str__(self):
+            return self.name
+
+    class Assigner:
+        def __init__(self, id):
+            self.id = id
+
+    class EventManager:
+        def __init__(self):
+            self.assigners = [Assigner("Key Down"), Assigner("Key Up")]
+
+        def get_all_event_assigners(self):
+            return self.assigners
+
+        def get_event_map(self):
+            return {Event("Key Down"): self.assigners[0], Event("Key Up"): self.assigners[1], Event("Key Hold Start"): None}
+
+    class OSPlugin:
+        backend_launch_pending = False
+        _pending_action_events = []
+        ui = None
+
+    class StandInWriteText:
+        def __init__(self, controller, page, key):
+            self.action_id = "com_core447_OSPlugin::WriteText"
+            self.on_ready_called = True
+            self.deck_controller = controller
+            self.page = page
+            self.input_ident = key.identifier
+            self.state = 0
+            self.event_manager = EventManager()
+            self.backend_launch_pending = False
+            self._pending_action_events = []
+            self.plugin_base = OSPlugin()
+            self.settings = {"text": "typed by the owner"}
+
+    class Identifier:
+        def __init__(self, json_identifier):
+            self.json_identifier = json_identifier
+
+    class Key:
+        input_type = "keys"
+
+    class Dial:
+        input_type = "dials"
+
+    class ControllerKey:
+        def __init__(self, controller, index):
+            self.deck_controller = controller
+            self.index = index
+            self.identifier = Identifier(f"{index % 8}x{index // 8}")
+            self.press_state = False
+            self.down_start_time = None
+            self.state = 0
+
+    class KeyState:
+        def __init__(self, key):
+            self.controller_input = key
+
+        def own_actions_event_callback(self, event, data=None, show_notifications=False):
+            time.sleep(0.2)
+
+    class Page:
+        def __init__(self, name):
+            self.name = name
+            self.json_path = f"/pages/{name}.json"
+            self.action_objects = {}
+            self.actions = {}
+
+        def get_name(self):
+            return self.name
+
+        def get_all_actions_for_input(self, identifier, state):
+            return list(self.actions.get(identifier.json_identifier, []))
+
+    class ScreenSaver:
+        showing = False
+
+    class StandInTransport:
+        def __init__(self):
+            self.device_info = {"path": b"1-5.2.4:1.0", "serial_number": "not to be listed"}
+            self.device_handle = object()
+            self.mutex = threading.Lock()
+
+        def is_open(self):
+            raise Asked("is_open takes the transport's lock")
+
+    class StandInXL:
+        def __init__(self, controller):
+            self.device = StandInTransport()
+            self.last_key_states = [False] * 32
+            self.read_thread = threading.current_thread()
+            self.run_read_thread = True
+            self.read_poll_hz = 20
+            self.n_reconnects_in_row = 0
+            self.update_lock = threading.RLock()
+            self.key_callback = self.remapper(controller.key_event_callback)
+
+        def remapper(self, callback):
+            def remapper_callback(deck, key, state):
+                callback(self, key, state)
+            return remapper_callback
+
+        def get_serial_number(self):
+            raise Asked("a listing may not ask the deck for anything")
+
+        connected = is_open = get_firmware_version = get_serial_number
+
+    class Rotated:
+        rotation = 0
+
+        def __init__(self, raw):
+            self.deck = raw
+
+    class StandInController:
+        def __init__(self, page_name):
+            self.asked = []
+            self.allow_interaction = True
+            self.screen_saver = ScreenSaver()
+            self.sticky_page = None
+            self.active_page = Page(page_name)
+            self.deck = Rotated(StandInXL(self))
+            keys = [ControllerKey(self, n) for n in range(32)]
+            self.inputs = {Key: keys, Dial: []}
+            self.active_page.actions["3x0"] = [StandInWriteText(self, self.active_page, keys[3])]
+
+        def key_event_callback(self, deck, key, state):
+            pass
+
+        def get_page_for_input(self, identifier):
+            return self.active_page
+
+        def get_alive(self):
+            self.asked.append("get_alive")
+            raise Asked("get_alive asks the deck's transport")
+
+        def get_own_actions(self):
+            self.asked.append("get_own_actions")
+            raise Asked("get_own_actions calls get_alive")
+
+        def press(self, index, hold):
+            # what a working deck does with a held key: the library first, then StreamController's key, then the actions' thread
+            key = self.inputs[Key][index]
+            self.deck.deck.last_key_states[index] = True
+            time.sleep(0.03)
+            key.press_state = True
+            key.down_start_time = time.time()
+            threading.Thread(target=KeyState(key).own_actions_event_callback, args=(Event("Key Down"),), name="own_actions_event_callback").start()
+            time.sleep(hold)
+            self.deck.deck.last_key_states[index] = False
+            time.sleep(0.03)
+            key.press_state = False
+            key.down_start_time = None
+
+        def hold_in_library(self, index):
+            self.deck.deck.last_key_states[index] = True
+
+    return StandInController("First"), StandInController("HubDeck (Deck Link)")
 
 
 if __name__ == "__main__":

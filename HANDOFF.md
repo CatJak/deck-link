@@ -57,6 +57,36 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
   first report ("Actions stop working on stream controller after one action is done", every key
   dead after a HubDeck action's press) was this same thing. The entries below are the search
   that led here; read them as that.
+- **A press watch in the listing** (StreamController plugin only: `decklink/threads.py`,
+  `main.py`; written by an Opus subagent at extra high effort, reviewed here). When `threads.txt`
+  is answered the plugin first looks at fields every 0.01 s for 8 s, then writes the listing:
+  per deck other than Deck Link's own, the library's `last_key_states` (layer 1),
+  `ControllerKey.press_state` and `down_start_time` (layer 2), threads named
+  `own_actions_event_callback` (layer 3, weak: most end within a millisecond), a timeline, the
+  key callback and what it hands presses to, the transport's handle as a field, how often the
+  transport's and the deck's locks were held, and **what a press of each key would run now**
+  (action class and id, `on_ready_called`, whether its page, deck and key are this one, its
+  event assigners, whether a backend is waited for, OSPlugin's keyboard `ui`). No settings, no
+  label texts, no serial numbers; nothing is called that asks the deck (`get_own_actions` and
+  `get_alive` are not used: `is_open()` takes the transport's lock). Checked: `npm test` exits
+  0 (50 Python tests, 10 of them for the listing); in StreamController 1.5.0-beta.16 from
+  source with a scripted XL (Python 3.14, no USB), one capture with working keys showed every
+  held key at layers 1 and 2 and the actions as ready, one on a page without actions said "no
+  key has an action now". **Not run in the Flatpak, on Python 3.13 or with the real XL**; the
+  first, shorter listing did run in the owner's Flatpak. In that setup, with Deck Link installed
+  and HubDeck's side not running, Write Text got 44 of 45 presses from the start in each of
+  window shown, `-b` and `--daemon-only`: the owner's "fails until an action is added" was not
+  reproduced. For the owner, while the keys are dead, holding each dead key about a second
+  during the wait:
+
+  ```bash
+  F=~/.var/app/com.core447.StreamController/data/plugins/io_github_catjak_decklink; touch $F/threads.txt; sleep 12; cat $F/threads-listing.txt
+  ```
+
+  **Next:** read the owner's listing. Nothing at layer 1 for a held key: it never came in from
+  the deck (USB, hidapi, the Flatpak). At 1 but not 2: lost between the library and
+  StreamController. "key down handled" at 2: look at what that key would run. It is
+  StreamController's fault either way; the listing is for a report to StreamController.
 - **After d5fdd30 the keys still stop** ("it is still freezing with stream controller", the
   owner, the evening of 2026-12-19 their time). **No cause is known.** What the owner's machine
   showed, from three read-only commands:
@@ -101,7 +131,7 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
   stop.** For the owner, while the keys are dead and before StreamController is quit:
 
   ```bash
-  F=~/.var/app/com.core447.StreamController/data/plugins/io_github_catjak_decklink; touch $F/threads.txt; sleep 5; cat $F/threads-listing.txt
+  F=~/.var/app/com.core447.StreamController/data/plugins/io_github_catjak_decklink; touch $F/threads.txt; sleep 12; cat $F/threads-listing.txt
   ```
 
   `docs/TESTING.md` has it at the top, with what to run if no listing comes. **Next:** read the
