@@ -57,6 +57,25 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
   first report ("Actions stop working on stream controller after one action is done", every key
   dead after a HubDeck action's press) was this same thing. The entries below are the search
   that led here; read them as that.
+- **The owner's press watch capture (21:44:28 to 21:44:36, the plugin at 908187a, in the
+  Flatpak, Python 3.13, the real XL): no key report reaches the deck library.** So the press
+  watch runs in the real Flatpak. Asked to hold the dead keys during the watch, the owner's
+  capture has, in 794 looks: `last_key_states` never changing (layer 1: none), `press_state`
+  never changing (layer 2: none), the reading thread alive in its poll sleep (`StreamDeck.py`
+  line 252), told to run, 0 reconnects, still `Thread-5`; the transport's handle set, path
+  `1-5.2.4:1.0`; the key callback the right one; page 'First' the page cache's object (sticky
+  page: the serial-named one, which has no actions); four Write Text actions (keys 0x0, 2x0,
+  0x1, 1x1), each ready, on this page and deck, Key Down mapped, no backend waited for,
+  OSPlugin's keyboard set. **So, if keys were held during those 8 seconds (not confirmed by the
+  owner in words), the press is lost below StreamController's Python: hidapi's libusb backend,
+  USB, the Flatpak or the kernel.** Not Deck Link, not the page, not the actions. What brings
+  the keys back, per the owner: adding an action in the window (which draws keys, so writes to
+  the deck) or a restart. Not known: why. Next read-only look, while the keys are dead: the
+  device's runtime power state and the kernel's lines for it:
+
+  ```bash
+  for f in control runtime_status autosuspend_delay_ms; do echo "$f: $(cat /sys/bus/usb/devices/1-5.2.4/power/$f)"; done; journalctl -k -b --no-pager | grep -i "1-5.2.4\|usbfs\|xhci_hcd" | tail -n 40
+  ```
 - **A press watch in the listing** (StreamController plugin only: `decklink/threads.py`,
   `main.py`; written by an Opus subagent at extra high effort, reviewed here). When `threads.txt`
   is answered the plugin first looks at fields every 0.01 s for 8 s, then writes the listing:
