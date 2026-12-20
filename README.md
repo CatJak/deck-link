@@ -1,6 +1,6 @@
 # Deck Link
 
-Deck Link connects [HubDeck](https://github.com/Przemotar/hubdeck) with
+Deck Link connects [HubDeck](https://github.com/Przemotar/hubdeck), made by Przemek Tarkowski, with
 [OpenDeck](https://github.com/nekename/OpenDeck) and
 [StreamController](https://github.com/StreamController/StreamController) on the same computer, in
 both directions. It is made of three plugins, one for each app:
@@ -1059,7 +1059,7 @@ Deck Link follows what they do:
 | [PluginTemplate](https://github.com/StreamController/PluginTemplate) | MIT | Core447 | Read for the layout of a StreamController plugin. |
 | [streamcontroller-opendeck](https://github.com/nekename/streamcontroller-opendeck) | GPL-3.0 | nekename | Read to see how it and Deck Link would interact (see [StreamController limitations](#streamcontroller-limitations)). |
 | [OpenDeck](https://github.com/nekename/OpenDeck) | GPL-3.0-or-later | Aman Khanna (nekename) | Source read for the plugin API and file formats; run from source for testing. |
-| [HubDeck](https://github.com/Przemotar/hubdeck) | MIT or Apache-2.0 | The HubDeck contributors | Source read for its API, plugin host and files; run as a test copy for testing. |
+| [HubDeck](https://github.com/Przemotar/hubdeck) | MIT or Apache-2.0 | The HubDeck contributors; made by Przemek Tarkowski ([Przemotar](https://github.com/Przemotar)) | Source read for its API, plugin host and files; run as a test copy for testing. |
 
 The icons in the three plugin folders were made for Deck Link, and the names of its plugins,
 actions and deck are its own. The StreamController plugin's `attribution.json` says the same.
