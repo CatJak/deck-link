@@ -94,6 +94,17 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
   kernel delivers and the loss is in hidapi; no `Ii` line: nothing asks. A research subagent on
   Fedora 45 KDE, hidapi and StreamController's tracker was still running when this was written;
   its result is not here.
+- **USB traffic, from the owner** (the debugfs usbmon file is refused: kernel lockdown is
+  `integrity`; `/dev/usbmon1` with `tcpdump` works): 10 s of `sudo timeout 10 tcpdump -l -t -n
+  -i usbmon1 | sort | uniq -c` while pressing XL keys with the keys dead gave, for the deck
+  (bus 1, device 22): 27 control transfers on endpoint 0, **15 `USB INTERRUPT SUBMIT from
+  1:22:1` and 15 `USB INTERRUPT COMPLETE to 1:22:1`**, nothing on endpoint 2. tcpdump's
+  "from/to" here follow the kind of event, not the direction. Their status and data were not
+  seen, so it is **likely, not proven,** that these are key reports the kernel delivers to
+  StreamController's process; if so, they are lost between hidapi's libusb backend and the
+  Python library's read. Next: the same capture with `-x` filtered to those lines (the usbmon
+  header is the first 64 bytes; an XL key report starts `01 00 20 00` and then one byte per
+  key), together with a press watch in the same seconds.
 - **A press watch in the listing** (StreamController plugin only: `decklink/threads.py`,
   `main.py`; written by an Opus subagent at extra high effort, reviewed here). When `threads.txt`
   is answered the plugin first looks at fields every 0.01 s for 8 s, then writes the listing:
