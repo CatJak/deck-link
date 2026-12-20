@@ -1,73 +1,53 @@
-# Trying Deck Link with real decks
+# Testing Deck Link with real hardware
 
-Deck Link 0.4.1. Version 0.3.0 passed the owner's test with a real Stream Deck in OpenDeck and a
-real HubDeck (MasterHUB) on 2026-12-19. Since 0.4.0 there is StreamController, in both
-directions; it has run only from source, with stand-in decks, against a HubDeck test copy (see
-the README's "Tested on"). StreamController's Flatpak has not run at all. New in 0.4.1: the
-settings of a **HubDeck action** in StreamController are laid out anew, every kind of setting of
-a HubDeck action has a field of its own in both apps, and all three plugins say so when
-HubDeck's `run` switch is off.
+A step-by-step test plan for Deck Link 0.4.1 with a real Stream Deck and a real HubDeck deck.
+Version 0.3.0 has passed the OpenDeck steps on real hardware. The StreamController plugin (since
+0.4.0) has only run from source with simulated decks, and StreamController's Flatpak hasn't been
+tried at all (see the README's [Testing status](../README.md#testing-status)). New in 0.4.1: the
+settings of a **HubDeck action** in StreamController have a new layout, every kind of HubDeck
+setting gets a field of its own in both apps, and all three plugins say so when HubDeck's `run`
+switch is off.
 
-- Steps 1 to 17 try StreamController: a StreamController key running HubDeck (steps 5 to 9),
-  HubDeck's controls running StreamController's actions (steps 10 to 16), and both apps with
+- Steps 1 to 17 cover StreamController: a StreamController key running HubDeck (steps 5 to 9),
+  HubDeck controls running StreamController actions (steps 10 to 16), and both apps linked to
   HubDeck at once (step 17).
-- Steps 18 to 39 are the OpenDeck steps that 0.3.0 passed. After updating, steps 18, 20, 22, 26,
-  31, 32 and 38 are enough to see that OpenDeck still works and has what is new; the rest only if
-  something looks wrong.
-- Step 40 says what to send back.
+- Steps 18 to 39 cover OpenDeck; they passed with 0.3.0. After an update, steps 18, 20, 22, 26, 31,
+  32 and 38 are enough to check that OpenDeck still works and to see what's new; do the rest only
+  if something looks wrong.
+- Step 40 collects the logs.
 
-Each step says what should happen; note anything that doesn't.
+Each step says what should happen. Write down anything that doesn't.
 
 **Before the first press, HubDeck's `run` switch must be on** (step 1). A fresh HubDeck has it
-off, and then no key of OpenDeck or StreamController runs anything in HubDeck.
+off, and then no OpenDeck or StreamController key runs anything in HubDeck.
 
 Steps 8 and 13 need a Stream Deck + (a deck with dials). With a Stream Deck XL or MK.2, skip step
-8 and do step 13 with HubDeck's dial or a knob as its item 3 says.
+8, and for step 13 use HubDeck's dial or a knob as its item 3 describes.
 
 Coming from 0.4.0: the plugins are in new folders of the repository (`for-opendeck`,
-`for-hubdeck`, `for-streamcontroller`), so step 2's copy commands changed. The folders they copy
-are named as before and go over the installed ones; nothing has to be deleted and no key has to
-be set again.
+`for-hubdeck`, `for-streamcontroller`), so step 2's copy commands changed. The installed folders
+keep their names and are copied over the existing ones; nothing has to be deleted and no key has
+to be set up again.
 
-The commands are for StreamController's Flatpak (`com.core447.StreamController`). Run from
+The commands are for StreamController's Flatpak (`com.core447.StreamController`). When run from
 source, StreamController keeps its data in the same folder,
 `~/.var/app/com.core447.StreamController/data/`, unless it was started with `--data`; quit and
-start it as you usually do instead of `flatpak kill` and `flatpak run`, and skip step 4.
+start it the way you usually do instead of using `flatpak run`, and skip step 4.
 
-## If the Stream Deck's keys stop answering in StreamController
+Whenever a step says to quit StreamController, use **Quit** in its main menu. Closing the window
+may leave it running, and killing it can leave the Stream Deck without a driver (see the README's
+[One Stream Deck, one app](../README.md#one-stream-deck-one-app)).
 
-Reported by the owner with a real Stream Deck XL. The owner saw it with Deck Link's plugin
-taken out too, so it is StreamController's own; it has not happened with a stand-in deck, and
-StreamController's log has no line about it. What tells is how far a press gets. So, **while the
-keys are dead and before StreamController is quit**:
+If the Stream Deck's keys stop responding in StreamController during these steps, see the README's
+[Stream Deck keys stop responding in StreamController](../README.md#stream-deck-keys-stop-responding-in-streamcontroller)
+before quitting StreamController, and include the listing it produces with your notes.
 
-```bash
-F=~/.var/app/com.core447.StreamController/data/plugins/io_github_catjak_decklink; touch $F/threads.txt; sleep 12; cat $F/threads-listing.txt
-```
-
-**During the 12 seconds, hold the keys that do not answer down for about a second each, one
-after another** (start with the one you tried last). The plugin watches for 8 seconds how far
-each press gets, then writes the listing.
-
-What should happen: text that starts with `Deck Link: what each thread is doing` and the time,
-then `Press watch: 8 s`, a few lines on how to read it, and for your Stream Deck a part named
-`press watch` with three numbered layers and `what a press of each key would run now`. Send all
-of it. If the text only says that the press watch runs until a time, it was read too early:
-run `cat` on the file again a few seconds later.
-
-If `cat` says there is no such file, the plugin did not answer. This shows whether the copy that
-has the listing is installed (it should print the file's name) and the plugin's last lines:
-
-```bash
-F=~/.var/app/com.core447.StreamController/data; ls $F/plugins/io_github_catjak_decklink/decklink/threads.py; grep "Deck Link" $F/logs/logs.log | tail -n 5
-```
-
-## 1. Check what is needed
+## 1. Check the requirements
 
 **One Stream Deck, one app.** While StreamController runs it holds your Stream Decks, and
 OpenDeck does not list them (it then shows only **HubDeck (Deck Link)**). Before the OpenDeck
 steps (18 and later), quit StreamController from its own menu: closing its window is not enough,
-and killing it leaves the deck without a driver. If OpenDeck still does not show a deck, the
+and killing it can leave the deck without a driver. If OpenDeck still does not show a deck, the
 README's "One Stream Deck, one app" has the commands that hand it back.
 
 StreamController must be 1.5.0-beta.16 or later:
@@ -82,14 +62,12 @@ The line `Version:` should say `1.5.0-beta.16` (or later). Run from source:
 git -C ~/StreamController describe --tags
 ```
 
-(with the folder of your copy of StreamController). If it is older, StreamController turns Deck
-Link's plugin off at step 3: its log says `Plugin io_github_catjak_decklink is not compatible with
-this version of StreamController. Please update StreamController! ... Disabling plugin.`, and under
-it `Deck Link: StreamController ... turned Deck Link 0.4.1 off: Deck Link needs StreamController
-1.5.0-beta.16 or later.`; a notification says a plugin has been disabled; keys with a **HubDeck
-action** show **Install missing plugin** in StreamController's window (don't press the bin beside
-it: it deletes the action); HubDeck's page says **StreamController: too old for Deck Link**. Then
-update it:
+(with the folder of your copy of StreamController). If it is older than 1.5.0-beta.9,
+StreamController can't load Deck Link's plugin at step 3: its log says `Error importing plugin
+io_github_catjak_decklink: No module named ...`, and keys with a **HubDeck action** offer to
+install the missing plugin (don't press the bin icon next to it: it deletes the action). 1.5.0-beta.9
+to 1.5.0-beta.15 load the plugin but haven't been tested. See the README's
+[If StreamController is too old](../README.md#if-streamcontroller-is-too-old). Then update it:
 
 ```bash
 flatpak update com.core447.StreamController
@@ -169,11 +147,7 @@ touch ~/.local/share/dev.hubdeck.app/plugins/io.github.catjak.decklink.for-hubde
 ```
 
 Quit HubDeck and start it again (and OpenDeck, if you use it, from its tray icon). Quit
-StreamController and start it again:
-
-```bash
-flatpak kill com.core447.StreamController
-```
+StreamController from its menu and start it again:
 
 ```bash
 flatpak run com.core447.StreamController
@@ -206,9 +180,9 @@ Keep StreamController's log open in a second terminal for the next steps:
 tail -f ~/.var/app/com.core447.StreamController/data/logs/logs.log | grep --line-buffered "Deck Link"
 ```
 
-## 4. The Flatpak's sandbox
+## 4. The Flatpak sandbox
 
-These settle what was only read in StreamController's source. Each should answer as said; if one
+These check what has so far only been read in StreamController's source. Each should answer as said; if one
 doesn't, note what it printed.
 
 StreamController's rights. The list should have `shared=network;ipc;` and `filesystems=` with
@@ -301,7 +275,7 @@ kept. Note any field that is cut off, hard to use or says something that is not 
    `/run/user/.../doc/`. Press the key: the file opens.
 7. **Hotkey**: press **Record** and then a key combination, for example Ctrl+Shift+M; the field
    should say `Ctrl+Shift+M`. **Special key…** offers HubDeck's special keys.
-8. **Volume**: **Step** is a number field with arrows that keeps to HubDeck's range.
+8. **Volume**: **Step per detent (%)** is a number field with arrows that keeps to HubDeck's range.
 9. **Audio device** (or an OBS action, if you use OBS with HubDeck): the device's name is typed,
    and the line under the field says that HubDeck gives other programs no list of them. If one
    of your HubDeck controls already uses such a name, **Pick…** offers it.
@@ -359,7 +333,7 @@ kept. Note any field that is cut off, hard to use or says something that is not 
 
 ## 10. HubDeck's settings page with StreamController
 
-1. In HubDeck, click a key, press **Change**, and pick **OpenDeck or StreamController action** in
+1. In HubDeck, click a key (press **Change** if it already has an action) and pick **OpenDeck or StreamController action** in
    the group **Deck Link** (it was called **OpenDeck action** in 0.3.0).
 2. At the top, **App** shows **OpenDeck** and **StreamController**, each with how its link stands.
    **StreamController** should say **linked**. Click it.
@@ -428,9 +402,9 @@ kept. Note any field that is cut off, hard to use or says something that is not 
    two) ending in `which would press this deck again; not run.`
 4. Choose your Stream Deck again in StreamController's window.
 
-## 15. One side away
+## 15. One side offline
 
-1. Quit StreamController (`flatpak kill com.core447.StreamController`). HubDeck's keys set to
+1. Quit StreamController from its menu. HubDeck's keys set to
    StreamController should show Deck Link's icon with **Not linked**. Press one three times:
    HubDeck's log has one line about it, not three. The settings page says `StreamController is not
    running. Start it, then press Refresh.`
@@ -475,12 +449,11 @@ step. That is enough here: HubDeck's controls reach OpenDeck through that deck.
 3. Switching **App** on a control that already runs something shows the other app's lists; a pick
    there moves the control to that app.
 
-## 18. OpenDeck: check what is needed
+## 18. OpenDeck: check the requirements
 
-From here on, the steps are OpenDeck's. 0.3.0 passed them; after the update to 0.4.1, steps 18, 20,
-22, 26, 31, 32 and 38 are enough to see that OpenDeck still works with HubDeck and has what is
-new. The paths are for OpenDeck
-installed natively. With OpenDeck from Flathub, use
+From here on, the steps are for OpenDeck. They passed with 0.3.0; after updating to 0.4.1, steps
+18, 20, 22, 26, 31, 32 and 38 are enough to check that OpenDeck still works with HubDeck and to see
+what's new. The paths are for OpenDeck installed natively. With OpenDeck from Flathub, use
 `~/.var/app/me.amankhanna.opendeck/config/opendeck/` for `~/.config/opendeck/` and
 `~/.var/app/me.amankhanna.opendeck/data/opendeck/` for `~/.local/share/opendeck/`.
 
@@ -630,7 +603,7 @@ Note how the picture looks on the real key: HubDeck draws it at 72 x 72 and Open
 
 ## 30. The settings page itself
 
-Make OpenDeck's window narrow and wide, and look at a key's settings: nothing should overlap or
+Make OpenDeck's window as narrow as it goes and then wide, and look at a key's settings: nothing should overlap or
 run off the side, and the list should fit the panel. Try **Find** with a word of a control's
 label.
 
@@ -678,7 +651,7 @@ step 20) should say, within a few seconds: `HubDeck's Deck Link plugin found in 
 
 ## 32. The settings page in HubDeck
 
-1. In HubDeck, click a key, press **Change**, and pick **OpenDeck or StreamController action** in
+1. In HubDeck, click a key (press **Change** if it already has an action) and pick **OpenDeck or StreamController action** in
    the group **Deck Link**. If the old plugin was installed, the group must no longer have
    **OpenDeck key** and **OpenDeck dial**.
 2. The key's settings show in HubDeck's panel on the right. Under **App**, click **OpenDeck**.
@@ -762,7 +735,7 @@ scales it to its key.
    (right-click, **Delete**). The HubDeck key should show **Pick again**, and its settings say
    that OpenDeck has no action there any more.
 
-## 38. One side away
+## 38. One side offline
 
 1. Quit OpenDeck from its tray icon. HubDeck's keys set to OpenDeck actions should show the
    plugin's icon with **No OpenDeck**. Press one three times: HubDeck's log has one line ending
@@ -789,7 +762,7 @@ scales it to its key.
 2. Press Tab through the page: **Find**, **Refresh**, the two tabs, the list. In the list, Tab
    moves from row to row and Enter or Space picks.
 
-## 40. Send back
+## 40. Collect the logs
 
 Turn the debug lines off again:
 
@@ -805,13 +778,13 @@ rm ~/.local/share/dev.hubdeck.app/plugins/io.github.catjak.decklink.for-hubdeck.
 rm ~/.var/app/com.core447.StreamController/data/plugins/io_github_catjak_decklink/debug.txt
 ```
 
-Send your notes with Deck Link's lines of StreamController's log:
+Collect Deck Link's lines of StreamController's log:
 
 ```bash
 grep "Deck Link" ~/.var/app/com.core447.StreamController/data/logs/logs.log > ~/deck-link-streamcontroller.log
 ```
 
-the OpenDeck plugin's log of the test, if you tried OpenDeck:
+the OpenDeck plugin's log, if you tested OpenDeck:
 
 ```bash
 cp ~/.local/share/opendeck/logs/plugins/io.github.catjak.decklink.sdPlugin.log ~/deck-link-test.log
@@ -823,10 +796,10 @@ and the HubDeck plugin's lines of HubDeck's log:
 grep "io.github.catjak.decklink" ~/.local/share/dev.hubdeck.app/logs/hubdeck.log > ~/deck-link-hubdeck.log
 ```
 
-If something did not work, also copy what **What Deck Link checks** says in the settings of the
-control that did not work, and the output of step 4.
+Keep them with your notes. If something didn't work, also copy what **What Deck Link checks**
+says in the settings of the control that didn't work, and the output of step 4.
 
-The logs hold control ids, profile ids, page names, the names and places of OpenDeck's and
-StreamController's actions and HubDeck's messages, never HubDeck's token or a link's token.
+The logs contain control ids, profile ids, page names, the names and positions of OpenDeck and
+StreamController actions, and HubDeck's messages; never HubDeck's token or a link token.
 OpenDeck starts a new log each time it starts, so copy it before restarting OpenDeck;
 StreamController starts a new log every 3 days and keeps the old ones beside it (`logs.*.log`).

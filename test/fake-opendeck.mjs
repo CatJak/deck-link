@@ -29,7 +29,7 @@
 //   not pictures: their bytes say what OpenDeck would draw (see `drawn`). With `pictures: "png"`
 //   they are real pictures instead (one colour each, PNG), for a real HubDeck to draw.
 // With a config folder (`config`), also what Deck Link's deck needs of OpenDeck's files and window,
-// read in OpenDeck 2.14.3 and tried with a real one (HANDOFF.md says how):
+// read in OpenDeck 2.14.3 and tried with a real one:
 // - a device's profile is read from `profiles/<device>/<profile>.json` when the device registers
 //   (instances of plugins that are not installed are dropped) and saved again; `deregisterDevice`
 //   saves it and forgets the device; both are told to the plugins as `deviceDidConnect` and

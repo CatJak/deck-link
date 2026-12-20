@@ -8,7 +8,7 @@
 //
 // The controls are set through HubDeck's API to actions that are on Deck Link's deck already (as
 // dragged there in OpenDeck's window): picking in the settings page needs HubDeck's window, which
-// this check does not drive (HANDOFF.md says how that was tried).
+// this check does not drive.
 //
 //   node test/hubdeck-deck-check.mjs <the test copy's data folder> [<save folder>]
 //
