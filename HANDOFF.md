@@ -44,6 +44,19 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
   decks, 7 presses sent 7 pushes and 7 releases, no serial request came from a Deck Link thread
   during them, Deck Link's own deck was still told apart, and 9 name lookups asked each of the 3
   decks once. **The owner's Stream Deck XL showed that the stop is not gone** (next entry).
+- **The dead keys happen without Deck Link: seen by the owner on their machine.** The owner:
+  "basic actions like print text fail until I add a new action to the deck and this is with
+  hubdeck not even started", and then, after moving Deck Link's plugin out of StreamController's
+  plugins folder and starting StreamController again: "with the plugin not installled it is
+  doing the same thing". So this symptom (the XL on page 'First' with its pictures, a press of
+  Write Text does nothing until an action is added to the deck in StreamController's window) is
+  StreamController's or its own plugins', not Deck Link's. `flatpak history`: StreamController
+  was **installed** (not updated) on 2026-12-19 at 01:04, from Flathub's stable branch, version
+  1.5.0-beta.16, commit af353a16, built 2026-10-28; so the owner has had it for less than a day.
+  Not known: why StreamController does it, whether it is a known bug there, and whether the
+  first report ("Actions stop working on stream controller after one action is done", every key
+  dead after a HubDeck action's press) was this same thing. The entries below are the search
+  that led here; read them as that.
 - **After d5fdd30 the keys still stop** ("it is still freezing with stream controller", the
   owner, the evening of 2026-12-19 their time). **No cause is known.** What the owner's machine
   showed, from three read-only commands:
