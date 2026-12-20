@@ -116,6 +116,37 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
   the listing) or is lost above it. Ruled out by reading StreamController's source: its page
   cache does not drop an active page (`clear_old_cached_pages`). **Not reproduced and no cause
   known.** The owner asked that any coding task be done by an Opus subagent at extra high effort.
+- **A way to get the same symptom, found with stand-ins; not shown to be the owner's cause.**
+  An Opus subagent ran StreamController 1.5.0-beta.16 from source (an Ubuntu 26.04 chroot,
+  Python 3.14, GTK 4.22, under Xvfb; DeckPlugin 14924f3, OSPlugin b7c719b; the repository's
+  plugin unchanged) with a real `StreamDeckXL` library object on a scripted HID transport (so
+  presses go through the library's reader loop; no USB, hidapi, firmware or Flatpak) and a
+  stand-in for HubDeck's side of the link. Plain presses, linking, picks and HubDeck's presses
+  of Deck Link's deck left the XL working (26 of 26, 90 of 91). The XL's keys went dead, with
+  no thread stuck and only an INFO line, in these cases:
+  - **Change Page on Deck Link's deck with its deck set to the XL, run from HubDeck, showing a
+    page that has no actions** (DeckPlugin `main.py`: `get_deck_controller_to_use` by
+    `deck_number`, then `controller.load_page(page)`; a newly picked Change Page defaults to the
+    first page in the list, and the page named after the deck's serial sorts before "First").
+    The XL goes blank and every press finds no action (`get_all_actions_for_input` returns []).
+    Deck Link's own log line for a refused page tells the user to "set that action's deck to
+    your own Stream Deck", which leads there.
+  - **The same with a return timeout**: after it, DeckPlugin loads the page the action sits on,
+    Deck Link's own page, on the XL, and it stays.
+  - The XL's own Change Page key to an empty page does the same with no HubDeck at all.
+
+  **What speaks against it for the owner:** their listing at 19:26:02, taken with the keys dead,
+  has the XL on page **'First'**, which has actions. So this is not confirmed. What would
+  settle it: `grep "Loading page"` in `logs.log` (every page change is logged at INFO with the
+  deck), the file of Deck Link's page (`settings/plugins/io_github_catjak_decklink/HubDeck (Deck
+  Link).json`: whether its Change Page has `deck_number`, `selected_page`, `return_timeout`),
+  the Change Page settings of `pages/First.json` (not Write Text's: its settings hold the text
+  it types), and whether the dead XL is blank or keeps its pictures.
+  A diff for `sc_deck.py` only was written and **not applied** (it watches `Signals.ChangePage`:
+  puts a deck back when it is given Deck Link's page, logs when a deck lands on a page without
+  actions, and warns in the refused-page line); it is not in the repository, and whether Deck
+  Link should do any of that is the owner's decision. The chroot and the diff were in that
+  session's scratch folder and are gone with it.
 - **A grep to avoid on the owner's machine:** `econnect` matches the lines of their KDE Connect
   plugin for HubDeck in the journal. HubDeck logs to the journal as `hubdeck[pid]`,
   StreamController as `flatpak[pid]`.
