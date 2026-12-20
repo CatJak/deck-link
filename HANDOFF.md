@@ -76,6 +76,24 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
   ```bash
   for f in control runtime_status autosuspend_delay_ms; do echo "$f: $(cat /sys/bus/usb/devices/1-5.2.4/power/$f)"; done; journalctl -k -b --no-pager | grep -i "1-5.2.4\|usbfs\|xhci_hcd" | tail -n 40
   ```
+- **The kernel's side, from the owner (read-only, after the capture):** the XL (`1-5.2.4`) has
+  `power/control: on`, `runtime_status: active`: it was not put to sleep. The kernel's log has
+  `usb 1-5.2.4: reset high-speed USB device number 22 using xhci_hcd` a few seconds before each
+  start of StreamController (19:00:49, 19:01:16, 19:01:39, 19:02:00, 19:02:24, 19:02:51,
+  19:09:06, 19:25:20, 21:20:55, 21:21:48, 21:24:54): that is StreamController itself
+  (`main.py:907` calls `reset_all_decks()`, which does `device.reset()`; read in source). **No
+  kernel line at all between the last start (21:24:54) and the capture with dead keys (21:44):**
+  no reset, stall or disconnect. One coincidence, not explained: at 14:44:47 the kernel reset
+  two MasterHUB modules (`1-1.1.4.3`, `1-1.1.1.1`) and in the same second StreamController's
+  reader on the XL got `Failed to read in report (-1)`. Still not known: whether the deck sends
+  no reports or the Flatpak's hidapi does not ask for them. What would tell (not read-only: it
+  loads the kernel's `usbmon` until the next boot, and needs sudo): `sudo modprobe usbmon`,
+  then while holding XL keys `sudo timeout 10 cat /sys/kernel/debug/usb/usbmon/1u | grep
+  ":1:022:" | tail -n 40` (022 is the XL's device number from `lsusb`). Lines `S Ii` without
+  `C Ii`: reports are asked for and the deck or a hub does not deliver; `C Ii` with data: the
+  kernel delivers and the loss is in hidapi; no `Ii` line: nothing asks. A research subagent on
+  Fedora 45 KDE, hidapi and StreamController's tracker was still running when this was written;
+  its result is not here.
 - **A press watch in the listing** (StreamController plugin only: `decklink/threads.py`,
   `main.py`; written by an Opus subagent at extra high effort, reviewed here). When `threads.txt`
   is answered the plugin first looks at fields every 0.01 s for 8 s, then writes the listing:
