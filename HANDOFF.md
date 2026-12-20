@@ -1,6 +1,19 @@
 # Handoff
 
-State on 2026-12-19: Deck Link 0.4.1, on `main`.
+State on 2026-12-19 (late evening, the owner's time): Deck Link 0.4.1, on `main`.
+
+**Where it stands, in short:** the Stream Deck XL's keys go dead in StreamController on the
+owner's machine. It is not Deck Link: it happens with the plugin removed. Followed down to USB
+on the real machine: the deck is awake, StreamController's reader runs, the kernel delivers the
+deck's reports, and the report the deck sends when a key is pressed has no key marked. Why the
+deck does that while StreamController holds it is not known; drawing keys (adding an action in
+StreamController's window) or restarting StreamController brings the keys back for a while.
+Deck Link gained a diagnostic on the way (`threads.txt`, with a press watch). Nothing else in
+Deck Link changed, and the 0.4.1 OpenDeck settings page has still not been tried by the owner.
+What could come next, all the owner's call: a report to StreamController with this evidence;
+trying OpenDeck, where the same deck worked; testing Deck Link's StreamController side only
+once StreamController's keys stay alive. The entries below are in the order found, newest
+first.
 
 - **0.3.0 passed the owner's test** on their real MasterHUB and Stream Deck on 2026-12-19. In the
   owner's words: "it passed the test it works great".
@@ -111,6 +124,12 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
   data `01 00 20 00` and then **all zero bytes** (an XL key report is that header and one byte
   per key); the press watch in those seconds: `last_key_states` never changing. So **nothing is
   lost in hidapi or in StreamController's Python: the reports arrive and carry no pressed key.**
+  **Confirmed by a second capture (22:02):** with the deck untouched for 6 s, one completion and
+  no data (hidapi's 5 s read timeout). With one key pressed and held: exactly one report, at the
+  press, `01 00 20 00` and all zeros, then nothing until the next 5 s timeout. So the deck sends
+  a report when a key goes down, and that report marks no key. (Shown: the first 48 bytes of
+  that report and the first 96 of the ten before; a report is 512 bytes, so a mark beyond byte
+  96 is not excluded, though the XL's 32 keys are bytes 4 to 35.)
   This corrects the two entries below it (the "likely lost between hidapi and the library" and
   the "never came in from the deck" readings). Not confirmed: that these reports come from the
   presses (and not by themselves); asked for: a count with the deck untouched, and the hex with
