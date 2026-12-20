@@ -41,7 +41,6 @@ Current version: 0.4.1.
 - [StreamController](#streamcontroller)
 - [One Stream Deck, one app](#one-stream-deck-one-app)
 - [Troubleshooting](#troubleshooting)
-- [Testing status](#testing-status)
 - [Development](#development)
 - [Credits](#credits)
 - [License](#license)
@@ -829,29 +828,6 @@ few seconds later.
 
 The listing contains no tokens, no key settings or texts, and no serial numbers. The plugin only
 reads what is in memory; it doesn't ask the deck anything or change anything in StreamController.
-
-## Testing status
-
-**Version 0.3.0** has been tested with a real Stream Deck and a real HubDeck deck (MasterHUB), with
-OpenDeck, in both directions.
-
-The StreamController plugin (since 0.4.0) and the changes in 0.4.1 have only been tested without
-real hardware, on Linux under Xvfb:
-
-- OpenDeck built from source at commit 42d777d (shortly after 2.14.3, and reporting itself as
-  2.14.3), with a stand-in deck (a small test device plugin, not part of this repository).
-- StreamController 1.5.0-beta.16 from source, with a simulated Stream Deck XL and Stream Deck +,
-  and OSPlugin and DeckPlugin installed.
-- HubDeck test copies (`HUBDECK_AUTOMATION`, with virtual modules): 0.2.8 from `feature/run-action`
-  and 0.2.5 from `personal/multi-hub-linux`. A test copy logs most actions instead of carrying
-  them out, so only page and profile changes were seen to take effect.
-
-Not tested yet: a real Stream Deck under StreamController, a real HubDeck deck with
-StreamController, StreamController's Flatpak, StreamController started at login, OpenDeck from
-Flathub, a Multi Action, OpenDeck versions other than 2.14.3, other Linux distributions, and macOS
-and Windows (the Node plugins are written to work there but have never run there).
-
-[docs/TESTING.md](docs/TESTING.md) has a step-by-step test plan for real hardware.
 
 ## Development
 

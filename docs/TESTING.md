@@ -3,7 +3,7 @@
 A step-by-step test plan for Deck Link 0.4.1 with a real Stream Deck and a real HubDeck deck.
 Version 0.3.0 has passed the OpenDeck steps on real hardware. The StreamController plugin (since
 0.4.0) has only run from source with simulated decks, and StreamController's Flatpak hasn't been
-tried at all (see the README's [Testing status](../README.md#testing-status)). New in 0.4.1: the
+tried at all. New in 0.4.1: the
 settings of a **HubDeck action** in StreamController have a new layout, every kind of HubDeck
 setting gets a field of its own in both apps, and all three plugins say so when HubDeck's `run`
 switch is off.
