@@ -34,6 +34,27 @@ source, StreamController keeps its data in the same folder,
 `~/.var/app/com.core447.StreamController/data/`, unless it was started with `--data`; quit and
 start it as you usually do instead of `flatpak kill` and `flatpak run`, and skip step 4.
 
+## If the Stream Deck's keys stop answering in StreamController
+
+Reported by the owner with a real Stream Deck XL; it has not happened with a stand-in deck, and
+StreamController's log has no line about it. What tells is where each thread of StreamController
+is at that moment. So, **while the keys are dead and before StreamController is quit**:
+
+```bash
+F=~/.var/app/com.core447.StreamController/data/plugins/io_github_catjak_decklink; touch $F/threads.txt; sleep 5; cat $F/threads-listing.txt
+```
+
+What should happen: text that starts with `Deck Link: what each thread is doing` and the time of
+that moment, a few lines for each deck, then a block for each thread starting with `---`. Send
+all of it, with which key was pressed last and whether StreamController's window still answered.
+
+If `cat` says there is no such file, the plugin did not answer. This shows whether the copy that
+has the listing is installed (it should print the file's name) and the plugin's last lines:
+
+```bash
+F=~/.var/app/com.core447.StreamController/data; ls $F/plugins/io_github_catjak_decklink/decklink/threads.py; grep "Deck Link" $F/logs/logs.log | tail -n 5
+```
+
 ## 1. Check what is needed
 
 **One Stream Deck, one app.** While StreamController runs it holds your Stream Decks, and

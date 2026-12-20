@@ -27,6 +27,7 @@ from decklink.hubdeck_fields import field_of, fields_of, nested_actions, params_
 from decklink.hubdeck_keys import HubDeckService, KeyRuns  # noqa: E402
 from decklink.hubdeck_lists import action_groups, binding_groups, choices, control_name, look_of, parse_control, pick_of, run_body, short_title  # noqa: E402
 from decklink.link import LinkClient, link_file, proof  # noqa: E402
+from decklink import threads  # noqa: E402
 
 HD_HALF = os.path.join(ROOT, "for-hubdeck", "io.github.catjak.decklink.for-hubdeck.sdPlugin")
 OD_LISTS = os.path.join(ROOT, "for-opendeck", "io.github.catjak.decklink.sdPlugin", "lib", "hubdeck-lists.mjs")
@@ -809,6 +810,109 @@ class DeckSideTest(unittest.TestCase):
             {"type": "image", "control": "key", "index": 3, "image": "data:image/jpeg;base64,AAAA"},
             {"type": "image", "control": "dial", "index": 0, "image": None},
         ])
+
+
+class ThreadsTest(unittest.TestCase):
+    """What every thread is doing, written when asked (decklink/threads.py)."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix="decklink-threads-")
+        self.addCleanup(shutil.rmtree, self.folder, True)
+
+    def test_a_thread_that_waits_for_ever_is_shown_where_it_waits(self):
+        held = threading.Lock()
+        held.acquire()
+        self.addCleanup(held.release)
+
+        def waits_for_what_never_comes():
+            with held:
+                pass
+
+        thread = threading.Thread(target=waits_for_what_never_comes, name="StuckForTheTest", daemon=True)
+        thread.start()
+        until(lambda: "waits_for_what_never_comes" in threads.listing(), "the stuck thread in the listing")
+        text = threads.listing(note="a note")
+        self.assertIn("(a note)", text)
+        part = text.split("--- StuckForTheTest")[1].split("\n--- ")[0]
+        self.assertIn("daemon", part.split("\n")[0])
+        self.assertIn("waits_for_what_never_comes", part)
+        self.assertIn("with held:", part)
+        # the thread that asks is in it too
+        self.assertIn("--- MainThread", text)
+
+    def test_asked_with_a_file_and_answered_next_to_it(self):
+        said = []
+        self.assertFalse(threads.answer(self.folder, log=said.append))
+        self.assertEqual(os.listdir(self.folder), [])
+        open(os.path.join(self.folder, threads.ASK), "w").close()
+        self.assertTrue(threads.answer(self.folder, log=said.append))
+        self.assertEqual(os.listdir(self.folder), [threads.LISTING])
+        with open(os.path.join(self.folder, threads.LISTING), encoding="utf-8") as f:
+            self.assertIn("--- MainThread", f.read())
+        self.assertEqual(len(said), 1)
+        self.assertIn(threads.LISTING, said[0])
+        # asked again: written again
+        open(os.path.join(self.folder, threads.ASK), "w").close()
+        self.assertTrue(threads.answer(self.folder))
+        self.assertEqual(os.listdir(self.folder), [threads.LISTING])
+
+    def test_the_watch_answers_by_itself(self):
+        stop = threads.watch(self.folder)
+        self.addCleanup(stop.set)
+        open(os.path.join(self.folder, threads.ASK), "w").close()
+        until(lambda: os.listdir(self.folder) == [threads.LISTING], "the listing", timeout=threads.EVERY_S * 3)
+
+    def test_what_streamcontroller_holds_about_a_deck_without_asking_the_deck(self):
+        class Raw:
+            run_read_thread = False
+
+            def __init__(self):
+                self.read_thread = threading.Thread(target=lambda: None, name="ReaderForTheTest")
+                self.read_thread.start()
+                self.read_thread.join()
+
+            def get_serial_number(self):
+                raise AssertionError("a listing may not ask the deck for anything")
+
+            connected = is_open = get_firmware_version = get_serial_number
+
+        class Rotated:
+            def __init__(self):
+                self.deck = Raw()
+
+        class ScreenSaver:
+            showing = True
+
+        class Page:
+            def get_name(self):
+                return "First"
+
+        class Controller:
+            allow_interaction = False
+            screen_saver = ScreenSaver()
+            active_page = Page()
+
+            def __init__(self):
+                self.deck = Rotated()
+
+            @property
+            def media_player(self):
+                raise RuntimeError("gone")
+
+        lines = "\n".join(threads.deck_lines([Controller(), object()]))
+        self.assertIn("deck Controller / Raw, page 'First':", lines)
+        self.assertIn("presses let through (allow_interaction): False", lines)
+        self.assertIn("screensaver showing: True", lines)
+        self.assertIn("reading thread: ReaderForTheTest (ended), told to run: False", lines)
+        # a field that cannot be read is said, and the rest is still there
+        self.assertIn("picture thread: ? (RuntimeError)", lines)
+        self.assertIn("tick thread: ? (AttributeError)", lines)
+        self.assertIn("deck object / NoneType", lines)
+        # and a list of decks that cannot be had leaves the threads in the listing
+        def no_decks():
+            raise RuntimeError("no deck manager yet")
+        open(os.path.join(self.folder, threads.ASK), "w").close()
+        self.assertTrue(threads.answer(self.folder, controllers=no_decks))
 
 
 if __name__ == "__main__":
