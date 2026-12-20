@@ -142,6 +142,13 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
   Link).json`: whether its Change Page has `deck_number`, `selected_page`, `return_timeout`),
   the Change Page settings of `pages/First.json` (not Write Text's: its settings hold the text
   it types), and whether the dead XL is blank or keeps its pictures.
+  **The owner then answered that the dead XL shows "Same pictures, no reaction"** (not blank,
+  not other keys). With the listing's page 'First', that rules these cases out for the owner:
+  **the cause is still unknown.** Next, if the owner agrees: have the listing watch for a few
+  seconds while the owner presses XL keys, reading from memory only, at three places: the
+  library's `last_key_states` (did the report arrive), each `ControllerKey.press_state` (did
+  StreamController's key get it), and threads named `own_actions_event_callback` (were the
+  page's actions called). That tells at which layer the press is lost.
   A diff for `sc_deck.py` only was written and **not applied** (it watches `Signals.ChangePage`:
   puts a deck back when it is given Deck Link's page, logs when a deck lands on a page without
   actions, and warns in the refused-page line); it is not in the repository, and whether Deck
