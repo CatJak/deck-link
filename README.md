@@ -14,6 +14,16 @@ both directions. It is made of three plugins, one for each app:
 
 Current version: 0.4.1.
 
+![OpenDeck with a Stream Deck XL: a key set to HubDeck action runs HubDeck's "Ring my phone"](docs/images/opendeck-hubdeck-action.webp)
+
+In OpenDeck, a Stream Deck XL key runs HubDeck's **Ring my phone** (from HubDeck's KDE Connect
+plugin), picked under **Any HubDeck action**.
+
+![HubDeck with a key set to OpenDeck or StreamController action, running a Stream Deck XL key from OpenDeck](docs/images/hubdeck-opendeck-action.webp)
+
+In HubDeck, a key set to **OpenDeck or StreamController action** runs the Stream Deck XL's
+**Settings** key from OpenDeck and shows its picture.
+
 ## Features
 
 - A Stream Deck key can run a control from one of your HubDeck profiles (a key, a page key, a
