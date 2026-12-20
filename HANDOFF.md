@@ -105,6 +105,17 @@ State on 2026-12-19: Deck Link 0.4.1, on `main`.
   Python library's read. Next: the same capture with `-x` filtered to those lines (the usbmon
   header is the first 64 bytes; an XL key report starts `01 00 20 00` and then one byte per
   key), together with a press watch in the same seconds.
+- **The deck's own reports say no key is down** (the owner's combined capture: `tcpdump -x` on
+  `/dev/usbmon1` and the press watch over the same seconds, keys dead, the owner asked to press
+  and release XL keys). Ten completed interrupt transfers from the deck were shown, each with
+  data `01 00 20 00` and then **all zero bytes** (an XL key report is that header and one byte
+  per key); the press watch in those seconds: `last_key_states` never changing. So **nothing is
+  lost in hidapi or in StreamController's Python: the reports arrive and carry no pressed key.**
+  This corrects the two entries below it (the "likely lost between hidapi and the library" and
+  the "never came in from the deck" readings). Not confirmed: that these reports come from the
+  presses (and not by themselves); asked for: a count with the deck untouched, and the hex with
+  one key held. Not known: why the deck reports no keys while StreamController holds it, and
+  why drawing keys (adding an action in the window) or a restart brings them back.
 - **A press watch in the listing** (StreamController plugin only: `decklink/threads.py`,
   `main.py`; written by an Opus subagent at extra high effort, reviewed here). When `threads.txt`
   is answered the plugin first looks at fields every 0.01 s for 8 s, then writes the listing:
