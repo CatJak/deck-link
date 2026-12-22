@@ -85,8 +85,7 @@ open **Settings > Plugins**, and under **Advanced** switch on **"Let other progr
 controls and actions"**. Nothing has to be restarted. Run the command again: it should now answer
 as above. Step 9 switches it off once on purpose, to see what the plugins say.
 
-If it answers `{"ok":true}`, this HubDeck has no `run`: install a build of `feature/run-action`
-(HubDeck 0.2.8) first.
+If it answers `{"ok":true}`, this HubDeck has no `run`: install HubDeck 0.2.9 or later first.
 
 Node must be 22 or later, for Deck Link's HubDeck plugin:
 
@@ -475,8 +474,7 @@ curl -s -X POST -H "Authorization: Bearer $(cat ~/.local/share/dev.hubdeck.app/a
 It should answer `{"error":"give a control (a binding stored in a profile) or an action"}`. If it
 answers that `run` is switched off, switch it on as in step 1 (HubDeck's **Settings > Plugins**,
 under **Advanced**, **"Let other programs run your controls and actions"**). If it answers
-`{"ok":true}`, this HubDeck has no `run`: install a build of `feature/run-action` (HubDeck 0.2.8)
-first.
+`{"ok":true}`, this HubDeck has no `run`: install HubDeck 0.2.9 or later first.
 
 Note OpenDeck's version: **Settings** in OpenDeck shows it.
 
