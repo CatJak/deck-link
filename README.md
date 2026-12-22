@@ -67,19 +67,19 @@ In HubDeck, a key set to **OpenDeck or StreamController action** runs the Stream
   OpenDeck doesn't start the plugin at all and says why in its own log
   (`~/.local/share/opendeck/logs/`). No npm packages are needed at run time. The StreamController
   plugin is Python and doesn't need Node.
-- **A HubDeck build with `run`**, which lets other programs run HubDeck's controls and actions:
-  the `feature/run-action` branch (HubDeck 0.2.8) or the `personal/multi-hub-linux` branch
-  (HubDeck 0.2.5) of the fork [github.com/CatJak/hubdeck](https://github.com/CatJak/hubdeck). The
-  main project's HubDeck doesn't have `run` yet: it accepts the request and does nothing, which
-  Deck Link detects and its settings page says so.
+- **HubDeck 0.2.9 or later**, the first version with `run`, which lets other programs run
+  HubDeck's controls and actions. An older HubDeck accepts the request and does nothing, which
+  Deck Link detects and its settings page says so. A second hub needs the
+  `personal/multi-hub-linux` branch (HubDeck 0.2.5) of the fork
+  [github.com/CatJak/hubdeck](https://github.com/CatJak/hubdeck), which has `run` too.
   The other direction (HubDeck controls running OpenDeck or StreamController actions) doesn't need
   `run`, only a HubDeck that runs Stream Deck plugins.
-- **HubDeck's `run` switch turned on.** On `feature/run-action`, HubDeck only lets other programs
-  run its controls once you allow it, and the switch starts off. In HubDeck, open
-  **Settings > Plugins** and, under **Advanced**, turn on **"Let other programs run your controls
-  and actions"**. It takes effect immediately. While it's off, a **HubDeck action** key only shows
-  an alert, and the settings pages of all three plugins say why. The `personal/multi-hub-linux`
-  build has no switch; `run` is always on there.
+- **HubDeck's `run` switch turned on.** HubDeck only lets other programs run its controls once you
+  allow it, and the switch starts off. In HubDeck, open **Settings > Plugins** and, under
+  **Advanced**, turn on **"Let other programs run your controls and actions"**. It takes effect
+  immediately. While it's off, a **HubDeck action** key only shows an alert, and the settings pages
+  of all three plugins say why. The `personal/multi-hub-linux` build has no switch; `run` is always
+  on there.
 - **HubDeck running on the same computer, as the same user.** Deck Link talks to it only on
   `127.0.0.1`, using the API token HubDeck keeps in its data folder.
 
