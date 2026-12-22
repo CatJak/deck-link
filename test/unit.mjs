@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { defaultFolders, HUBDECK_ID } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
 import { actionGroups, bindingGroups, choices, controlName, defaultsOf, inputsOf, lookOf, parseControl, pickOf, runBody, shortTitle } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck-lists.mjs";
 import { fieldOf, fieldsOf, nestedActions, paramsForLog, pickLists, shownNow, usedNames } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck-fields.mjs";
+import { keyPicture } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/key-picture.mjs";
 import { parseArgs } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/opendeck.mjs";
 import { DEVICE, HUBDECK_ACTION, HUBDECK_PLUGIN_FOLDER, HUBDECK_PLUGIN_UUID, OLD_HUBDECK_PLUGIN_ID, OWN_PLUGIN, findHubDeckPlugin, isDeckLinkAction } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/deck.mjs";
 import { proof } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/link.mjs";
@@ -386,6 +387,46 @@ await test("OpenDeck's pictures fitted to HubDeck's screens; the sign of a press
   assert.notEqual(alertPicture("key"), alertPicture("dial"));
   assert.equal(keyTitle("Run Command"), "Run\nCommand");
   for (const title of Object.values(TITLES)) assert.ok(title.split("\n").every((line) => line.length <= 8) && title.split("\n").length <= 3, title);
+});
+
+await test("HubDeck's picture on OpenDeck's keys: its drawing, sharp and with its font; its PNG where that will not do", () => {
+  const drawn = (uri) => {
+    assert.ok(uri.startsWith("data:image/svg+xml;base64,"), uri.slice(0, 40));
+    return Buffer.from(uri.split(",")[1], "base64").toString();
+  };
+  for (const { answer } of [fixture.answers.previewBinding, fixture.answers.previewLook]) {
+    assert.equal(answer.screen, "key");
+    const svg = drawn(keyPicture(answer));
+    assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="288" height="288" viewBox="0 0 72 72"><style>@font-face\{font-family:"IBM Plex Sans";font-weight:600;src:url\(data:font\/woff2;base64,/);
+    assert.equal(svg.replace(/<style>.*?<\/style>/, "").replace('width="288" height="288"', 'width="72" height="72"'), answer.svg, "nothing else of it is changed");
+  }
+  const png = "iVBORw0KGgo=";
+  const root = '<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">';
+  // letters in a font of the computer's, or none: HubDeck's font stays out of it
+  for (const inside of ["<rect/>", '<text font-family="Noto Sans">a</text>']) assert.equal(drawn(keyPicture({ screen: "key", svg: `${root}${inside}</svg>`, png })), `${root.replaceAll('"72"', '"288"')}${inside}</svg>`);
+  const asPng = `data:image/png;base64,${png}`;
+  assert.equal(keyPicture({ screen: "dial", svg: `${root}</svg>`, png }), asPng, "the dial's picture is large already");
+  assert.equal(keyPicture({ screen: "key", svg: `${root}${"<!---->".repeat(200_000)}</svg>`, png }), asPng, "a photo of megabytes in it");
+  for (const svg of [undefined, "", `${root}<rect`, "<svg><rect/></svg>"]) assert.equal(keyPicture({ screen: "key", svg, png }), asPng, String(svg));
+  // an animation: its first frame alone, as in HubDeck's PNG; one that cannot be cut to that
+  const withPicture = (kind, bytes) => ({ screen: "key", svg: `${root}<image href="data:image/${kind};base64,${Buffer.from(bytes).toString("base64")}"/></svg>`, png });
+  const gifStart = [...Buffer.from("GIF89a"), 1, 0, 1, 0, 0x80, 0, 0, 255, 0, 0, 0, 0, 255, 0x21, 0xff, 3, 1, 2, 3, 0, 0x21, 0xf9, 4, 0, 10, 0, 0, 0];
+  const frame = [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0];
+  const ownColours = [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0x80, 9, 9, 9, 8, 8, 8, 2, 2, 0x4c, 1, 0];
+  for (const first of [frame, ownColours]) {
+    const shown = drawn(keyPicture(withPicture("gif", [...gifStart, ...first, 0x21, 0xf9, 4, 0, 10, 0, 0, 0, ...frame, 0x3b])));
+    assert.deepEqual([...Buffer.from(/base64,([^"]+)/.exec(shown)[1], "base64")], [...gifStart, ...first, 0x3b]);
+  }
+  assert.equal(keyPicture(withPicture("gif", [...gifStart, ...frame.slice(0, 12)])), asPng, "a GIF cut off in its first frame");
+  const chunk = (name) => [0, 0, 0, 0, ...Buffer.from(name), 0, 0, 0, 0];
+  assert.equal(keyPicture(withPicture("png", [...chunk("IHDR"), ...chunk("acTL"), ...chunk("IDAT")])), asPng);
+  assert.match(keyPicture(withPicture("png", [...chunk("IHDR"), ...chunk("IDAT")])), /svg/);
+  const webp = (flags) => [...Buffer.from("RIFF\0\0\0\0WEBPVP8X"), 10, 0, 0, 0, flags, 0, 0, 0];
+  assert.equal(keyPicture(withPicture("webp", webp(0x12))), asPng);
+  assert.match(keyPicture(withPicture("webp", webp(0x10))), /svg/);
+  // the font comes with its licence, in both plugins
+  assert.equal(readFileSync(join(sd, "fonts", "IBMPlexSans-SemiBold.woff2")).subarray(0, 4).toString(), "wOF2");
+  for (const folder of [join(sd, "fonts"), join(sc, "assets", "fonts")]) assert.match(readFileSync(join(folder, "OFL.txt"), "utf8"), /IBM Corp\.[^]*SIL OPEN FONT LICENSE Version 1\.1/);
 });
 
 await test("the message at the top of HubDeck's settings page, for every state", () => {

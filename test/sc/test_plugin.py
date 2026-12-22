@@ -3,11 +3,15 @@
 # and key runs against a stand-in of HubDeck's API, its link against the HubDeck plugin's real link
 # code (lib/link.mjs, run with Node), and its side of Deck Link's deck with a stand-in deck.
 # Run with `python3 -m unittest discover -s test/sc` from the repository (npm test runs it from
-# test/e2e-sc.mjs). Only the standard library.
+# test/e2e-sc.mjs). Only the standard library; the test that draws HubDeck's pictures runs where
+# Python has librsvg (python3-gi, python3-cairo and Rsvg's typelib), as StreamController does.
 
+import base64
 import json
 import os
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -28,6 +32,8 @@ from decklink.hubdeck import RUN_SWITCH, UNREACHABLE, HubDeck, HubDeckError, def
 from decklink.hubdeck_fields import field_of, fields_of, nested_actions, params_for_log, pick_lists, shown_now, used_names  # noqa: E402
 from decklink.hubdeck_keys import HubDeckService, KeyRuns  # noqa: E402
 from decklink.hubdeck_lists import action_groups, binding_groups, choices, control_name, look_of, parse_control, pick_of, run_body, short_title  # noqa: E402
+from decklink import key_picture  # noqa: E402
+from decklink.key_picture import KeyPictures  # noqa: E402
 from decklink.link import LinkClient, link_file, proof  # noqa: E402
 from decklink import threads  # noqa: E402
 
@@ -460,6 +466,17 @@ class KeyRunsTest(unittest.TestCase):
         self.assertEqual(len(self.alerts), 2)
         self.assertEqual(self.log.count("nothing picked yet"), 1)
 
+    def test_keys_get_the_drawing_and_the_settings_the_small_png(self):
+        for pick in ({"type": "binding", "profile": DESK["id"], "control": "keys.1"}, {"type": "action", "action": "core.media", "params": {}}):
+            answer = self.service.preview(pick)
+            self.assertEqual((answer["screen"], answer["svg"][:4]), ("key", "<svg"))
+            with mock.patch.object(self.service, "_key_pictures") as pictures:
+                pictures.png_of.side_effect = lambda given: ("drawn", given)
+                self.assertEqual(self.service.key_png(pick), ("drawn", answer))
+                pictures.png_of.assert_called_once()
+                self.assertEqual(self.service.png(pick), answer["png"])
+                pictures.png_of.assert_called_once()
+
     def test_a_key_of_deck_link_s_deck_that_would_press_itself_is_not_run(self):
         # HubDeck's keys.4 runs Deck Link's action (which presses Deck Link's deck in StreamController)
         self.api.profiles[DESK["id"]]["controls"]["keys.4"] = {"action": HUBDECK_ACTION, "params": {"app": "streamcontroller", "control": "key", "index": 2}, "look": {}}
@@ -559,6 +576,85 @@ class KeyRunsTest(unittest.TestCase):
         self.assertFalse(lists["ok"])
         self.assertEqual(lists["problem"], "not-running")
         self.assertEqual(lists["looked"], [self.api.folder])
+
+
+def why_not_draw():
+    try:
+        key_picture._Drawer()
+    except Exception as e:  # noqa: BLE001
+        return f"librsvg cannot be used by this Python: {e}"
+    return ""
+
+
+CANNOT_DRAW = why_not_draw()
+
+
+class KeyPicturesTest(unittest.TestCase):
+    """HubDeck's picture on StreamController's keys: its drawing, else HubDeck's own PNG."""
+
+    KEY = fixture("answers.json")["previewLook"]["answer"]
+    PNG = base64.b64decode(KEY["png"])
+
+    def test_without_librsvg_keys_get_hubdeck_s_png_and_it_is_said_once(self):
+        log = Lines()
+        pictures = KeyPictures(log)
+        with mock.patch.object(key_picture, "_Drawer", side_effect=ValueError("Namespace Rsvg not available")) as drawer:
+            for _ in range(3):
+                self.assertEqual(pictures.png_of(self.KEY), self.PNG)
+        self.assertEqual(drawer.call_count, 1)
+        self.assertEqual(len(log.lines), 1, log.lines)
+        self.assertIn("Namespace Rsvg not available", log.lines[0])
+
+    def test_what_is_drawn_and_what_is_not(self):
+        drawn = []
+
+        class Drawer:
+            off = 0.0
+
+            def draw(self, svg, size):
+                drawn.append((svg, size))
+                if "broken" in svg:
+                    raise ValueError("XML parse error")
+                return f"drawn at {size}"
+
+            def difference(self, surface, png):
+                assert (surface, png) == ("drawn at 72", KeyPicturesTest.PNG), surface
+                return self.off
+
+        said, debug = Lines(), Lines()
+        pictures = KeyPictures(said, debug)
+        sharp = f"drawn at {key_picture.SIZE}"
+        with mock.patch.object(key_picture, "_Drawer", Drawer), mock.patch.object(key_picture, "png_bytes", lambda surface: surface):
+            self.assertEqual(pictures.png_of(self.KEY), sharp)
+            self.assertEqual(drawn, [(self.KEY["svg"], key_picture.KEY), (self.KEY["svg"], key_picture.SIZE)])
+            # a drawing librsvg cannot read; the next key is drawn all the same
+            self.assertEqual(pictures.png_of({**self.KEY, "svg": "<svg broken"}), self.PNG)
+            self.assertIn("XML parse error", debug.lines[-1])
+            self.assertEqual(pictures.png_of(self.KEY), sharp)
+            # one it draws without a part of it: not the picture HubDeck shows
+            with mock.patch.object(Drawer, "off", 60.0):
+                self.assertEqual(pictures.png_of(self.KEY), self.PNG)
+            self.assertIn("differently", debug.lines[-1])
+            # the dial's picture is large already; a HubDeck that sends no drawing
+            drawn.clear()
+            self.assertEqual(pictures.png_of({**self.KEY, "screen": "dial"}), self.PNG)
+            self.assertEqual(pictures.png_of({"screen": "key", "png": self.KEY["png"]}), self.PNG)
+            self.assertEqual(drawn, [])
+        self.assertEqual(said.lines, [])
+
+    @unittest.skipIf(CANNOT_DRAW, CANNOT_DRAW)
+    def test_librsvg_draws_hubdeck_s_keys(self):
+        debug = Lines()
+        pictures = KeyPictures(Lines(), debug)
+        for name in ("previewLook", "previewBinding"):
+            png = pictures.png_of(fixture("answers.json")[name]["answer"])
+            self.assertEqual(debug.lines, [])
+            self.assertEqual(struct.unpack(">II", png[16:24]), (key_picture.SIZE, key_picture.SIZE))
+        # a picture that is missing in the drawing here is noticed
+        without = re.sub(r"<text.*</text>", '<rect x="6" y="6" width="60" height="60" fill="#fff"/>', self.KEY["svg"])
+        self.assertNotEqual(without, self.KEY["svg"])
+        self.assertEqual(pictures.png_of({**self.KEY, "svg": without}), self.PNG)
+        self.assertIn("differently", debug.lines[0])
 
 
 class LinkTest(unittest.TestCase):

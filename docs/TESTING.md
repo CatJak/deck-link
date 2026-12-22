@@ -250,8 +250,13 @@ python3 -c "import json,os,time; d=json.load(open(os.path.expanduser('~/.var/app
 7. Press it. HubDeck's deck should turn to that page. The log shows two `run` lines, `down` and
    `up`.
 
-Note how the picture looks on the real key, and whether anything of the settings is cut off or
-hard to find at the size your StreamController window has.
+The picture should be sharp: the edges of its icon and letters clean, not blurred, also on the
+large keys of a Stream Deck XL or +. Compare a few kinds of keys with HubDeck's own: an app's icon,
+an emoji, a label over a picture. If they are blurred, look for `Keys show HubDeck's pictures at
+72 x 72` in the log; the line says why.
+
+Note also whether anything of the settings is cut off or hard to find at the size your
+StreamController window has.
 
 ## 6. Any HubDeck action, its settings, Find and Refresh
 
@@ -525,7 +530,10 @@ tail -f ~/.local/share/opendeck/logs/plugins/io.github.catjak.decklink.sdPlugin.
 5. Press it. HubDeck's deck should turn to that page. The log shows two `run` lines, `down` and
    `up`.
 
-Note how the picture looks on the real key: HubDeck draws it at 72 x 72 and OpenDeck scales it.
+The picture should be sharp, on the key and in OpenDeck's window: the edges of its icon and letters
+clean, not blurred, and the letters in the same font as in HubDeck. Compare a few kinds of keys with
+HubDeck's own: an app's icon, an emoji, a label over a picture. Then quit OpenDeck and start it
+again: the pictures should be back, just as sharp.
 
 ## 22. Any HubDeck action
 

@@ -10,13 +10,15 @@ import { fileURLToPath } from "node:url";
 
 import { FakeOpenDeck, PLUGIN_UUID } from "./fake-opendeck.mjs";
 import { FakeHubDeck, TINY_PNG, fixture } from "./fake-hubdeck.mjs";
+import { keyPicture } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/key-picture.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pluginFolder = join(here, "..", "for-opendeck", "io.github.catjak.decklink.sdPlugin");
 const scratch = mkdtempSync(join(tmpdir(), "decklink-"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const PNG = `data:image/png;base64,${fixture.answers.previewBinding.answer.png}`;
-const LOOK_PNG = `data:image/png;base64,${fixture.answers.previewLook.answer.png}`;
+// what keys show for HubDeck's two answers (unit.mjs checks what keyPicture makes of them)
+const PICTURE = keyPicture(fixture.answers.previewBinding.answer);
+const LOOK_PICTURE = keyPicture(fixture.answers.previewLook.answer);
 
 let step = 0;
 async function check(name, fn) {
@@ -55,9 +57,9 @@ try {
 
   await check("willAppear: HubDeck's picture of a binding and of an action", async () => {
     await od.until(() => od.images[binding] && od.images[action], "pictures");
-    assert.equal(od.images[binding], PNG);
+    assert.equal(od.images[binding], PICTURE);
     assert.equal(od.titles[binding], "", "no title over HubDeck's own picture");
-    assert.equal(od.images[action], LOOK_PNG);
+    assert.equal(od.images[action], LOOK_PICTURE);
     const media = fixture.catalog.actions.find((a) => a.id === "core.media");
     assert.ok(hub.previews.some((p) => p.profile === hub.desk && p.control === "keys.13"), "a binding's own picture");
     assert.ok(hub.previews.some((p) => p.look?.icon === media.icon && p.look?.label === media.name), "an action: its catalog icon and name");
@@ -65,7 +67,7 @@ try {
 
   await check("a knob has no screen: its binding's look is drawn as a key", async () => {
     await od.until(() => od.images[knob], "the knob's picture");
-    assert.equal(od.images[knob], LOOK_PNG);
+    assert.equal(od.images[knob], LOOK_PICTURE);
     const knobLook = fixture.desk.controls["knobs.0"].look;
     assert.ok(hub.previews.some((p) => p.look?.label === knobLook.label), "drawn with the binding's own label");
   });
@@ -202,7 +204,7 @@ try {
   await check("settings changed on the page: a new picture, and the next press runs the new pick", async () => {
     const shown = hub.previews.length;
     od.settingsFromPage(empty, { profile: hub.desk, control: "h2/keys.0", label: "Hub 2 tools", inputs: ["press"] });
-    await od.until(() => hub.previews.length > shown && od.images[empty] === PNG, "the new picture");
+    await od.until(() => hub.previews.length > shown && od.images[empty] === PICTURE, "the new picture");
     const n = hub.runs.length;
     await od.press(empty);
     await od.until(() => hub.runs.length >= n + 2, "two runs");
@@ -279,7 +281,7 @@ try {
   await check("HubDeck starts again (on a new port): the keys get their pictures back without a press", async () => {
     const requests = hub.requests.length;
     await hub.start();
-    await od.until(() => od.images[later] === LOOK_PNG && od.images[binding] === PNG, "the pictures drawn again", 5000);
+    await od.until(() => od.images[later] === LOOK_PICTURE && od.images[binding] === PICTURE, "the pictures drawn again", 5000);
     assert.equal(od.titles[later], "", "no title over HubDeck's picture");
     assert.match(od.pluginLog.join("\n"), /HubDeck answers again \(port \d+\)/);
     await sleep(1000);

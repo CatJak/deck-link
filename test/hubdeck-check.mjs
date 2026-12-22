@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import { FakeOpenDeck } from "./fake-opendeck.mjs";
 import { api, isTestCopy, runSwitchProblem, setUpWorld, DESK, STREAM } from "./hubdeck-world.mjs";
+import { keyPicture } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/key-picture.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pluginFolder = join(here, "..", "for-opendeck", "io.github.catjak.decklink.sdPlugin");
@@ -82,14 +83,20 @@ try {
   if (!ids.hubs) skip("picture of hub2 (h2/keys.0)", NO_HUBS);
   for (const [name, context] of Object.entries(keys)) {
     const image = od.images[context];
-    const png = image.startsWith("data:image/png;base64,") ? Buffer.from(image.slice(22), "base64") : null;
-    const size = png && png.subarray(1, 4).toString() === "PNG" ? `${png.readUInt32BE(16)} x ${png.readUInt32BE(20)}` : null;
-    // a binding's picture must be HubDeck's picture of that binding, not a stand-in drawn from its look
     const pick = od.instances.get(context).settings;
+    // a key: HubDeck's drawing; the dial: HubDeck's PNG
+    const [, kind, data] = /^data:image\/(svg\+xml|png);base64,(.+)$/.exec(image) ?? [];
+    const bytes = Buffer.from(data ?? "", "base64");
+    let size = null;
+    if (kind === "png" && bytes.subarray(1, 4).toString() === "PNG") size = `PNG, ${bytes.readUInt32BE(16)} x ${bytes.readUInt32BE(20)}`;
+    const root = kind === "svg+xml" && /^<svg [^>]*width="(\d+)" height="(\d+)"/.exec(bytes.toString());
+    if (root) size = `SVG, ${root[1]} x ${root[2]}`;
+    const wanted = pick.control === "dial" ? "PNG, 240 x 240" : "SVG, 288 x 288";
+    // a binding's picture must be HubDeck's picture of that binding, not a stand-in drawn from its look
     const own = pick.control ? await hub.post("preview", { profile: pick.profile, control: pick.control }) : null;
-    const same = !own || (own.status === 200 && image === `data:image/png;base64,${own.answer.png}`);
+    const same = !own || (own.status === 200 && image === keyPicture(own.answer));
     const why = own && !same ? `; HubDeck's own picture of ${pick.control}: ${own.status} ${own.status === 200 ? `${own.answer.png.length} base64 characters, not the same` : JSON.stringify(own.answer)}` : "";
-    report(Boolean(size) && same, `picture of ${name}: HubDeck's PNG${own ? " of that binding" : ""}`, size ? `${size} px, ${png.length} bytes${why}` : `got ${JSON.stringify(image.slice(0, 40))}, title ${JSON.stringify(od.titles[context])}`);
+    report(size === wanted && same, `picture of ${name}: HubDeck's ${wanted.slice(0, 3)}${own ? " of that binding" : ""}`, size ? `${size} px, ${bytes.length} bytes${why}` : `got ${JSON.stringify(image.slice(0, 40))}, title ${JSON.stringify(od.titles[context])}`);
   }
 
   // ---- the settings page's lists ----

@@ -162,7 +162,7 @@ class HubDeckAction(ActionCore):
             text = NOT_SET
         else:
             try:
-                image = Image.open(io.BytesIO(base64.b64decode(self.plugin_base.service.png(pick))))
+                image = Image.open(io.BytesIO(self.plugin_base.service.key_png(pick)))
                 image.load()
             except Exception as e:  # noqa: BLE001
                 label_text = settings.get("label") if isinstance(settings.get("label"), str) else ""

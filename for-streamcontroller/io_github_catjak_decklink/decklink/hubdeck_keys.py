@@ -11,6 +11,7 @@ from .deck_side import is_deck_link_action
 from .hubdeck import UNREACHABLE, HubDeckError
 from .hubdeck_fields import params_for_log, pick_lists
 from .hubdeck_lists import action_groups, binding_groups, choices, look_of, pick_of, run_body
+from .key_picture import KeyPictures
 
 # How long the lists for the settings are reused (StreamController builds the settings anew each time a key is picked in its window).
 LISTS_FOR_S = 5.0
@@ -44,6 +45,7 @@ class HubDeckService:
         self._lists_loading = threading.Lock()
         self._profiles = {}
         self._pictures = {}
+        self._key_pictures = KeyPictures(log, self._debug)
         self._pick_lists = None
         self._pick_lists_at = 0.0
         self._pick_lists_loading = threading.Lock()
@@ -179,11 +181,19 @@ class HubDeckService:
             self._profiles[profile_id] = (time.time(), profile)
         return profile
 
+    def key_png(self, pick):
+        """What a key shows for a pick: HubDeck's picture drawn sharp, as a PNG's bytes."""
+        return self._key_pictures.png_of(self.preview(pick))
+
     def png(self, pick):
-        """HubDeck's picture of a pick, as base64 PNG."""
+        """HubDeck's own small picture of a pick (72 x 72 for a key), as base64 PNG: for the settings."""
+        return self.preview(pick)["png"]
+
+    def preview(self, pick):
+        """HubDeck's picture of a pick: `{screen, svg, png}`."""
         if pick["type"] == "binding":
             try:
-                return self.hd.preview({"profile": pick["profile"], "control": pick["control"]})["png"]
+                return self.hd.preview({"profile": pick["profile"], "control": pick["control"]})
             except HubDeckError as e:
                 # knobs, faders and rollers have no screen: their binding's own look, drawn as a key
                 if e.kind != "refused" or e.status != 400:
@@ -191,11 +201,11 @@ class HubDeckService:
                 profile = self.hd.profile(pick["profile"])
                 binding = ((profile or {}).get("controls") or {}).get(pick["control"])
                 definition = next((a for a in self.catalog().get("actions") or [] if a.get("id") == (binding or {}).get("action")), None)
-                return self.hd.preview({"look": look_of(definition, binding)})["png"]
+                return self.hd.preview({"look": look_of(definition, binding)})
         definition = next((a for a in self.catalog().get("actions") or [] if a.get("id") == pick["action"]), None)
         if not definition:
             raise HubDeckError("refused", f"HubDeck has no action {pick['action']}")
-        return self.hd.preview({"look": look_of(definition, None)})["png"]
+        return self.hd.preview({"look": look_of(definition, None)})
 
     def picture_of_item(self, kind, item):
         """A picture for a row of the lists (base64 PNG, or None), kept for a while."""

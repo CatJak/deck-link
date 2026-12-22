@@ -283,8 +283,10 @@ control in HubDeck's own window, which has all the lists, and then pick that con
 
 - **Pictures don't update live.** They're drawn when the key appears, when its settings change and
   on **Refresh**. A counter, timer or light that changes in HubDeck doesn't change on the key.
-- **Pictures are 72 x 72**, the size HubDeck draws them, so they look a little soft on the larger
-  keys of a Stream Deck XL or +.
+- **A few pictures are still 72 x 72.** Keys show HubDeck's drawing, which is sharp at any size. If
+  that drawing is over 1 MB, because the key shows a large photo, or if it holds an animated PNG or
+  WebP, the key gets HubDeck's 72 x 72 picture instead, which looks a little soft on a Stream Deck
+  XL or +. A GIF shows its first frame.
 - **Timers, clocks and pomodoros** only work on HubDeck's own controls, so they aren't offered
   under **Any HubDeck action**. A control set to one is listed with a warning: it only runs while
   its profile is on HubDeck's deck; otherwise the key shows an alert and the log says why.
@@ -579,6 +581,10 @@ aren't offered under **Already set in StreamController** (a line under the list 
   Link's (its lock-screen setting, on by default).
 - **Pictures don't update live**, as with OpenDeck: a counter shows HubDeck's key face, not the
   count.
+- **Sharp pictures need librsvg.** Deck Link draws HubDeck's keys with it, and it's part of the
+  runtime StreamController's Flatpak uses. A StreamController run from source needs it on the
+  computer, with its GObject bindings (`Rsvg-2.0.typelib`). Without it keys show HubDeck's 72 x 72
+  picture, a little soft on a Stream Deck XL or +, and StreamController's log says so once.
 - **[streamcontroller-opendeck](https://github.com/nekename/streamcontroller-opendeck)**, a separate
   plugin that shows StreamController's decks in OpenDeck, would show Deck Link's deck there too, as
   one more deck. Deck Link doesn't depend on it.
@@ -870,6 +876,8 @@ OpenDeck plugin (`for-opendeck/io.github.catjak.decklink.sdPlugin`):
   HubDeck.
 - `lib/action.mjs`: the **HubDeck action**: keys, presses, pictures and the settings page's
   requests.
+- `lib/key-picture.mjs`: what a key shows: HubDeck's drawing (SVG) with HubDeck's font from `fonts/`
+  inside it, or HubDeck's PNG.
 - `lib/deck.mjs`: Deck Link's deck in OpenDeck (`DeviceNamespace` `vd`, `registerDevice`, then
   `keyDown`/`keyUp` and `encoderChange`/`encoderDown`/`encoderUp`), the lists it gives HubDeck,
   and placing picked actions on free keys. It keeps the last picture OpenDeck sent for each key and
@@ -917,6 +925,8 @@ StreamController plugin (`for-streamcontroller/io_github_catjak_decklink`):
   plugin's `lib/hubdeck.mjs`, `lib/hubdeck-lists.mjs` and the press handling in `lib/action.mjs`.
 - `decklink/hubdeck_action.py`: **HubDeck action** (`ActionCore`): events, key face and the GTK
   settings (status box, **Runs**, lists, the picked action's form).
+- `decklink/key_picture.py`: draws HubDeck's keys sharp, from HubDeck's drawing (SVG) with librsvg
+  and HubDeck's font from `assets/fonts/`.
 - `decklink/hubdeck_fields.py`: the Python twin of `lib/hubdeck-fields.mjs`.
   `decklink/hubdeck_form.py` draws the GTK form from those descriptions, and
   `decklink/form_values.py` holds the parts that don't need GTK (key names for recorded shortcuts,
@@ -935,12 +945,13 @@ StreamController plugin (`for-streamcontroller/io_github_catjak_decklink`):
 
 A press of a **HubDeck action** sends HubDeck `POST /api/run` with `{profile, control}` or
 `{action, params}`, with `"kind": "down"` on the push and `"kind": "up"` on the release; a dial
-turn sends `"kind": "turn"` with the ticks as `value`. Pictures come from `POST /api/preview`.
-HubDeck answers `run` with 403 while its switch is off (setting `apiRun`, also shown in
-`GET /api/state`) and with 202 if the build has no `run`. For the settings, the plugins read
-`/api/catalog`, `/api/profiles`, `/api/apps`, `/api/games` and `/api/spotify/playlists`, and
-upload a chosen picture with `POST /api/images`. They change nothing else in HubDeck: no
-profiles, no settings.
+turn sends `"kind": "turn"` with the ticks as `value`. Pictures come from `POST /api/preview`,
+which answers with a key's drawing (SVG) and a PNG of 72 x 72: keys show the drawing, the lists
+and settings the PNG. HubDeck answers `run` with 403 while its switch is off (setting `apiRun`,
+also shown in `GET /api/state`) and with 202 if the build has no `run`. For the settings, the
+plugins read `/api/catalog`, `/api/profiles`, `/api/apps`, `/api/games` and
+`/api/spotify/playlists`, and upload a chosen picture with `POST /api/images`. They change
+nothing else in HubDeck: no profiles, no settings.
 
 The link between the plugins is TCP on `127.0.0.1`, one JSON object per line. The HubDeck plugin
 listens on a port the system picks and writes it, with a token, to
@@ -1034,7 +1045,10 @@ npm run check:hubdeck-deck -- /path/to/test-copy-data /path/to/pictures
 
 ## Credits
 
-Deck Link was written from scratch; no code, images or text from other projects are included.
+Deck Link was written from scratch; no code, images or text from other projects are included, apart
+from one font: IBM Plex Sans SemiBold (Copyright © 2017 IBM Corp.), which HubDeck draws its keys with
+and Deck Link needs to draw them the same. It's in the `fonts` folders of the OpenDeck and
+StreamController plugins, under the SIL Open Font License 1.1 (`OFL.txt` next to it).
 These projects were studied to learn how the apps behave, and are named in code comments where
 Deck Link follows what they do:
 

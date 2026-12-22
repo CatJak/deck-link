@@ -13,6 +13,7 @@ import { isDeckLinkAction, isOwnDeck } from "./deck.mjs";
 import { UNREACHABLE } from "./hubdeck.mjs";
 import { paramsForLog, pickLists } from "./hubdeck-fields.mjs";
 import { actionGroups, bindingGroups, choices, lookOf, pickOf, runBody, shortTitle } from "./hubdeck-lists.mjs";
+import { keyPicture } from "./key-picture.mjs";
 
 export const ACTION_UUID = "io.github.catjak.decklink.hubdeck";
 
@@ -301,24 +302,24 @@ export class HubDeckKeys {
     return this.#catalogLoading;
   }
 
-  /** HubDeck's picture of a pick, as base64 PNG. */
-  async #png(pick) {
+  /** HubDeck's picture of a pick: `{screen, svg, png}`. */
+  async #preview(pick) {
     if (pick.type === "binding") {
       try {
-        return (await this.#hd.preview({ profile: pick.profile, control: pick.control })).png;
+        return await this.#hd.preview({ profile: pick.profile, control: pick.control });
       } catch (e) {
         // knobs, faders and rollers have no screen: their binding's own look, drawn as a key
         if (e?.kind !== "refused" || e?.status !== 400) throw e;
         const [profile, catalog] = await Promise.all([this.#hd.profile(pick.profile), this.#catalogNow()]);
         const binding = profile?.controls?.[pick.control];
         const def = catalog?.actions?.find((a) => a.id === binding?.action);
-        return (await this.#hd.preview({ look: lookOf(def, binding) })).png;
+        return await this.#hd.preview({ look: lookOf(def, binding) });
       }
     }
     const catalog = await this.#catalogNow();
     const def = catalog?.actions?.find((a) => a.id === pick.action);
     if (!def) throw new Error(`HubDeck has no action ${pick.action}`);
-    return (await this.#hd.preview({ look: lookOf(def, null) })).png;
+    return await this.#hd.preview({ look: lookOf(def, null) });
   }
 
   /**
@@ -338,9 +339,9 @@ export class HubDeckKeys {
       return;
     }
     try {
-      const png = await this.#png(pick);
+      const picture = keyPicture(await this.#preview(pick));
       if (!current()) return;
-      this.#od.setImage(context, `data:image/png;base64,${png}`);
+      this.#od.setImage(context, picture);
       this.#od.setTitle(context, "");
     } catch (e) {
       if (!current()) return;
