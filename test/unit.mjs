@@ -16,12 +16,13 @@ import { parseArgs } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/li
 import { DEVICE, HUBDECK_ACTION, HUBDECK_PLUGIN_FOLDER, HUBDECK_PLUGIN_UUID, OLD_HUBDECK_PLUGIN_ID, OWN_PLUGIN, findHubDeckPlugin, isDeckLinkAction } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/deck.mjs";
 import { proof } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/link.mjs";
 import { OpenDeckFiles, checkedVersion, configFolders, isOwnDeck, nextDeckId, profileProblem, slotName, summary } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/opendeck-files.mjs";
+import { Apps } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/apps.mjs";
 import { Controls, targetOf } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/controls.mjs";
 import { startedByHubDeck } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/host.mjs";
 import { NEEDS, OPENDECK_HALF, atLeast, configFolders as openDeckFoldersFromHubDeck } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/opendeck-side.mjs";
 import { SC_NEEDS } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/streamcontroller-side.mjs";
 import { alertPicture, fitted, screenOf, shortTitle as keyTitle } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/pictures.mjs";
-import { TITLES, chainOf, pluginLog, pressLine, standingOf, statusOf } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/words.mjs";
+import { APPS, TITLES, chainOf, pluginLog, pressLine, standingOf, statusOf } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/words.mjs";
 import { RUN_SWITCH, RUN_SWITCH_PLACE, RunSwitch, readRunSwitch, runSwitchLine } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/run-switch.mjs";
 import { RUN_SWITCH as OD_RUN_SWITCH, RUN_SWITCH_PLACE as OD_RUN_SWITCH_PLACE } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
 import { FakeHubDeck, fixture, placeOf, safeDataUri } from "./fake-hubdeck.mjs";
@@ -509,6 +510,54 @@ await test("HubDeck's plugin: OpenDeck's plugin says a press found no action (th
   assert.deepEqual([state.type, state.control.last.ok, state.control.last.text], ["state", false, "not run: OpenDeck has no action on key 5 of its deck any more."]);
   link.connected = false;
   link.emit("down");
+});
+
+/** Both apps' Controls behind the one connection to HubDeck, as plugin.mjs has them: `host` sends HubDeck's events, `sent` is what went to HubDeck, `toApp` what went over each link. */
+function bothApps() {
+  const sent = [];
+  const logs = [];
+  const say = (event) => (context, value) => sent.push({ event, context, value });
+  const host = Object.assign(new EventEmitter(), { setImage: say("setImage"), setTitle: say("setTitle"), setSettings: say("setSettings"), sendToPropertyInspector: say("page"), logMessage: (line) => logs.push(line) });
+  const apps = new Apps({ host, ids: ["opendeck", "streamcontroller"], log: (line) => logs.push(line) });
+  const links = {};
+  const toApp = { opendeck: [], streamcontroller: [] };
+  for (const id of ["opendeck", "streamcontroller"]) {
+    const link = (links[id] = Object.assign(new EventEmitter(), { connected: true, send: (m) => toApp[id].push(m) }));
+    const controls = new Controls({ host: apps.hostFor(id), link, app: APPS[id], look: async () => null, version: "0.4.0", log: (line) => logs.push(line) });
+    apps.summarize(id, () => controls.summary());
+    link.emit("up");
+    link.emit("message", { type: "slots", slots: [{ control: "key", index: 4, action: "a.lamp", name: "Lamp" }] });
+  }
+  const last = (event, context) => sent.findLast((m) => m.event === event && m.context === context)?.value;
+  return { host, links, sent, logs, toApp, last };
+}
+
+await test("HubDeck's plugin: a key held while HubDeck changes profiles, OpenDeck's action before and StreamController's after: the release goes to OpenDeck, the key stays StreamController's", () => {
+  const { host, links, toApp, last } = bothApps();
+  const jpeg = (what) => `data:image/jpeg;base64,${Buffer.from(what).toString("base64")}`;
+  links.opendeck.emit("message", { type: "image", control: "key", index: 4, image: jpeg("OpenDeck's") });
+  links.streamcontroller.emit("message", { type: "image", control: "key", index: 4, image: jpeg("StreamController's") });
+  const before = { control: "key", index: 4, action: "a.lamp", name: "Lamp" };
+  const after = { app: "streamcontroller", ...before };
+  const tell = (event, settings, context = "keys.0") => host.emit(event, { event, context, action: "x.opendeck", payload: { settings, controller: "Keypad" } });
+  tell("willAppear", before);
+  assert.equal(last("setImage", "keys.0"), jpeg("OpenDeck's"));
+  tell("keyDown", before);
+  tell("willAppear", after);
+  assert.equal(last("setImage", "keys.0"), jpeg("StreamController's"));
+  // HubDeck sends the release to what was pressed (its engine/mod.rs, `on_input`)
+  tell("keyUp", before);
+  assert.equal(last("setImage", "keys.0"), jpeg("StreamController's"), "the release brings no picture of the other profile back");
+  assert.deepEqual(toApp.opendeck.filter((m) => m.type === "key").map((m) => m.down), [true, false]);
+  assert.deepEqual(toApp.streamcontroller.filter((m) => m.type === "key"), []);
+  links.streamcontroller.emit("message", { type: "image", control: "key", index: 4, image: jpeg("StreamController's, new") });
+  assert.equal(last("setImage", "keys.0"), jpeg("StreamController's, new"), "and the key still follows its app");
+  // pressed under the name it has while its profile is off HubDeck's deck, let go under the other
+  // (run.rs `check`), while a control of the other app has that name
+  tell("keyDown", before, "run.desk/keys.0");
+  tell("keyUp", before);
+  assert.deepEqual(toApp.opendeck.filter((m) => m.type === "key").map((m) => m.down), [true, false, true, false]);
+  assert.equal(last("setImage", "keys.0"), jpeg("StreamController's, new"));
 });
 
 await test("HubDeck's plugin: OpenDeck seen starting is no problem for a moment; still without its plugin after that, said once", async () => {

@@ -6,6 +6,9 @@
 // - Presses, turns and a control's coming and going go to the Controls of the control's app. When
 //   a control's settings change to the other app (picked in the settings page), the first Controls
 //   is told the control went away (it lets go of what the control held), the other one that it came.
+//   The end of a press is different: HubDeck sends it to what was pressed, with the settings that had
+//   then, whatever the control shows by now (HubDeck: engine/mod.rs `on_input`, `held`). It goes to
+//   the app of those settings and says nothing about whose the control is.
 // - A settings page talks to both: it shows how the link to each app stands, and lists the actions
 //   of the app chosen in it. What the page sends names the app (`app`); what goes back to the page
 //   is marked with the app it comes from, and each `state` carries how both links stand (`apps`).
@@ -18,6 +21,8 @@ import { appOf } from "./words.mjs";
 
 /** Events that concern one control, and go to the Controls of its app. */
 const OWN = ["willAppear", "willDisappear", "didReceiveSettings", "keyDown", "keyUp", "dialDown", "dialUp", "dialRotate"];
+/** Those of them that end a press. */
+const ENDS = ["keyUp", "dialUp"];
 /** Events of a control's settings page, which go to both. */
 const BOTH = ["propertyInspectorDidAppear", "propertyInspectorDidDisappear"];
 
@@ -100,6 +105,11 @@ export class Apps {
     const context = typeof m?.context === "string" ? m.context : "";
     if (m?.payload?.controller === "Encoder" || m?.payload?.controller === "Keypad") this.#controllers.set(context, m.payload.controller);
     const settings = m?.payload?.settings;
+    if (ENDS.includes(event)) {
+      const pressed = settings && typeof settings === "object" ? appOf(settings) : (this.#owner.get(context) ?? "opendeck");
+      this.#parts.get(pressed)?.emit(event, m);
+      return;
+    }
     // a message with the control's settings says its app; others go where the control is
     if (settings && typeof settings === "object") {
       const id = appOf(settings);
