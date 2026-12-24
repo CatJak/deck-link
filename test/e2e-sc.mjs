@@ -169,6 +169,17 @@ async function state(context, app = SC, ms = undefined) {
   const p = await pageOf(context);
   return answerOf(p, { type: "state", fresh: true, settings: host.visible.get(context)?.settings ?? {}, controller: controller(context) }, "state", app, ms);
 }
+/**
+ * The state of keys.0 once it says `code` (with a text like `text`), asked as Refresh in the page does:
+ * it is answered by a look at StreamController's side that is under way already, if there is one, and
+ * that may have begun before what the test just changed.
+ */
+async function refreshed(code, text = /./) {
+  const end = Date.now() + 5000;
+  let s = await state("keys.0");
+  while (!(s.status.code === code && text.test(s.status.text)) && Date.now() < end) s = await state("keys.0");
+  return s;
+}
 async function pick(context, what) {
   const p = await pageOf(context);
   const answer = await answerOf(p, { type: "pick", ...what }, "picked", SC, 16000);
@@ -224,21 +235,21 @@ try {
 
   await check("StreamController there, its plugin not installed, then too old, then installed but StreamController not running, then running without it", async () => {
     mkdirSync(join(scData, "plugins"), { recursive: true });
-    let s = await state("keys.0");
+    let s = await refreshed("half-missing");
     assert.equal(s.status.code, "half-missing");
     assert.equal(s.status.text, `Deck Link's StreamController plugin is not installed in StreamController. Put the folder ${SC_HALF} into ${join(scData, "plugins")}, restart StreamController, then press Refresh.`);
     cpSync(scSource, scHalf, { recursive: true, filter: notRuntime });
     const manifest = json(join(scHalf, "manifest.json"));
     writeFileSync(join(scHalf, "manifest.json"), JSON.stringify({ ...manifest, version: "0.3.0" }));
-    s = await state("keys.0");
+    s = await refreshed("half-old", /0\.3\.0/);
     assert.equal(s.status.code, "half-old");
     assert.match(s.status.text, /is version 0\.3\.0, too old for this one \(0\.4\.1\)/);
     writeFileSync(join(scHalf, "manifest.json"), JSON.stringify(manifest, null, 4));
-    s = await state("keys.0");
+    s = await refreshed("not-running");
     assert.deepEqual([s.status.code, s.status.text], ["not-running", "StreamController is not running. Start it, then press Refresh."]);
     mkdirSync(join(proc, "4243"));
     writeFileSync(join(proc, "4243", "comm"), "StreamControlle\n");
-    s = await state("keys.0");
+    s = await refreshed("not-started");
     assert.equal(s.status.code, "not-started");
     assert.match(s.status.text, /Started at login, StreamController runs without its window and loads only the plugins its pages use: open its window once/);
     const noted = () => count(host.logs, /StreamController is running, but it has not loaded Deck Link's plugin/);
@@ -372,8 +383,7 @@ try {
     await sleep(100);
     assert.equal(notRun(), 1);
     rmSync(join(proc, "4243"), { recursive: true });
-    const s = await state("keys.0");
-    assert.equal(s.status.code, "not-running");
+    assert.equal((await refreshed("not-running")).status.code, "not-running");
     sc.start();
     await linked();
     await host.until(() => host.looks.get("keys.0")?.title === "Run\nCommand", "the control shows its action again");

@@ -123,13 +123,14 @@ async function openPage(context) {
 /** Press Refresh in the page: the state looked at anew. */
 const refresh = (p = page) => p.ask({ type: "state", fresh: true, settings: p.settings, controller: placeOf(p.context).controller }, "state");
 /**
- * Press Refresh until the page says `code`: a press is answered by a look at OpenDeck's side that is
- * under way already, if there is one, and that may have begun before what the test just changed.
+ * Press Refresh until the page says `code` (with a text like `text`): a press is answered by a look at
+ * OpenDeck's side that is under way already, if there is one, and that may have begun before what the
+ * test just changed.
  */
-async function refreshed(code) {
+async function refreshed(code, text = /./) {
   const end = Date.now() + 5000;
   let state = await refresh();
-  while (state.status.code !== code && Date.now() < end) state = await refresh();
+  while (!(state.status.code === code && text.test(state.status.text)) && Date.now() < end) state = await refresh();
   return state;
 }
 /** Pick in a control's settings page; HubDeck stores the settings the plugin saves. */
@@ -454,7 +455,7 @@ try {
   await check("Deck Link 0.3's OpenDeck plugin there: too old, the message says which version is needed", async () => {
     mkdirSync(half);
     writeFileSync(join(half, "manifest.json"), JSON.stringify({ Name: "Deck Link", Version: "0.3.1", Actions: [] }));
-    const state = await refreshed("half-old");
+    const state = await refreshed("half-old", /0\.3\.1/);
     assert.equal(state.status.code, "half-old");
     assert.match(state.status.text, /is version 0\.3\.1, too old for this one \(0\.4\.1\)\. Replace the folder .* with the one of Deck Link 0\.4\.0 or later, restart OpenDeck, then press Refresh\.$/);
     assert.ok(state.chain.some((c) => c.ok === false && /too old \(0\.3\.1 in /.test(c.text)));
