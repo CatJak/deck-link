@@ -590,6 +590,9 @@
    * window calls the page's `connectElgatoStreamDeckSocket` through a script its server adds; here
    * the page is fetched (the server allows any origin) and put into a frame of this page's own
    * origin, with its address as the base of what it loads, so this page can make the same call.
+   * A window it opens (a help page, a login) is one HubDeck does not show; HubDeck opens web
+   * addresses in the browser for a settings page that asks (`openUrl`; HubDeck:
+   * app/src-tauri/src/engine/sdplugins.rs `from_inspector`), as OpenDeck's window does.
    */
   async function embed(box, a) {
     const asked = page.formAsked;
@@ -609,6 +612,15 @@
     frame.srcdoc = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (head) => head + base) : base + html;
     frame.addEventListener("load", () => {
       const inner = frame.contentWindow;
+      inner.open = (address) => {
+        try {
+          const { protocol, href } = new URL(address || "", frame.contentDocument.baseURI);
+          if (address && (protocol === "https:" || protocol === "http:")) send({ event: "openUrl", payload: { url: href } });
+        } catch (e) {
+          /* not an address */
+        }
+        return null;
+      };
       const connect = inner.connectOpenActionSocket || inner.connectElgatoStreamDeckSocket;
       if (typeof connect !== "function") {
         box.append(el("div", { class: "gone", text: "This settings page cannot be shown here. Set the action up in OpenDeck." }));

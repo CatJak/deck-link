@@ -220,6 +220,9 @@ export class SettingsPage {
     this.connected = [];
     this.document = new Document().read(readFileSync(join(pi, "index.html"), "utf8"));
     this.document.frameLoads = (frame) => {
+      frame.contentDocument.baseURI = /<base href="([^"]*)">/.exec(frame.srcdoc)?.[1] ?? "about:srcdoc";
+      // a webview without windows of its own to open
+      frame.contentWindow.open = () => null;
       frame.contentWindow.connectElgatoStreamDeckSocket = (...args) => this.connected.push({ frame, args });
       this.#timer(() => frame.dispatch("load"), 1);
     };

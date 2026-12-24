@@ -713,7 +713,7 @@ await test("HubDeck's plugin: OpenDeck seen starting is no problem for a moment;
   link.emit("up");
 });
 
-await test("HubDeck's settings page: Refresh pressed twice shows the picked action's own settings page once", async () => {
+await test("HubDeck's settings page: the picked action's own settings page opens web pages in the browser, and Refresh pressed twice shows it once", async () => {
   const slot = { control: "key", index: 4, action: "a.lamp", name: "Lamp", settings: true };
   const url = "http://127.0.0.1:57118/plugins/lamp/pi/lamp.html";
   const answer = (n) => ({ type: "inspector", app: "opendeck", ok: true, none: false, name: "Lamp", control: "key", index: 4, url, port: 57116, context: "vd-hubdeck.Default.Keypad.4.0", registerEvent: "registerPropertyInspector", info: {}, actionInfo: {}, ...(n === undefined ? {} : { n }) });
@@ -723,6 +723,11 @@ await test("HubDeck's settings page: Refresh pressed twice shows the picked acti
   page.give(answer(page.asked("inspect").at(-1).n));
   await page.pass(50);
   assert.equal(page.connected.length, 1);
+  // a window it opens: HubDeck shows none, and opens a web address in the browser when asked
+  const opened = () => page.sent.filter((m) => m.event === "openUrl").map((m) => m.payload.url);
+  const inner = page.connected[0].frame.contentWindow;
+  for (const address of ["https://example.com/help?a=1", "http://example.com/", "help.html", "file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "http://", "", undefined]) assert.equal(inner.open(address, "_blank"), null);
+  assert.deepEqual(opened(), ["https://example.com/help?a=1", "http://example.com/", "http://127.0.0.1:57118/plugins/lamp/pi/help.html"]);
   const before = page.asked("inspect").length;
   page.$("refresh").click();
   page.$("refresh").click();
