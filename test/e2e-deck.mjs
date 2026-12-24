@@ -120,6 +120,16 @@ async function openPage(context) {
 }
 /** Press Refresh in the page: the state looked at anew. */
 const refresh = (p = page) => p.ask({ type: "state", fresh: true, settings: p.settings, controller: placeOf(p.context).controller }, "state");
+/**
+ * Press Refresh until the page says `code`: a press is answered by a look at OpenDeck's side that is
+ * under way already, if there is one, and that may have begun before what the test just changed.
+ */
+async function refreshed(code) {
+  const end = Date.now() + 5000;
+  let state = await refresh();
+  while (state.status.code !== code && Date.now() < end) state = await refresh();
+  return state;
+}
 /** Pick in a control's settings page; HubDeck stores the settings the plugin saves. */
 async function pick(context, what) {
   const p = context === page.context ? page : await openPage(context);
@@ -432,7 +442,7 @@ try {
   await check("OpenDeck there, Deck Link's OpenDeck plugin not installed: the message names the folder to put where", async () => {
     furnishConfig(config, { source: sdSource });
     rmSync(half, { recursive: true });
-    const state = await refresh();
+    const state = await refreshed("half-missing");
     assert.equal(state.status.code, "half-missing");
     assert.equal(state.status.text, `Deck Link's OpenDeck plugin is not installed in OpenDeck. Put the folder ${PLUGIN_UUID} into ${join(config, "plugins")}, restart OpenDeck, then press Refresh.`);
     assert.equal(count(host.logs, /OpenDeck plugin is not installed in OpenDeck/), 1);
@@ -441,33 +451,34 @@ try {
   await check("Deck Link 0.3's OpenDeck plugin there: too old, the message says which version is needed", async () => {
     mkdirSync(half);
     writeFileSync(join(half, "manifest.json"), JSON.stringify({ Name: "Deck Link", Version: "0.3.1", Actions: [] }));
-    const state = await refresh();
+    const state = await refreshed("half-old");
     assert.equal(state.status.code, "half-old");
     assert.match(state.status.text, /is version 0\.3\.1, too old for this one \(0\.4\.1\)\. Replace the folder .* with the one of Deck Link 0\.4\.0 or later, restart OpenDeck, then press Refresh\.$/);
     assert.ok(state.chain.some((c) => c.ok === false && /too old \(0\.3\.1 in /.test(c.text)));
   });
 
   await check("the right OpenDeck plugin installed, OpenDeck not running, then running without having started it: each said", async () => {
+    const logged = host.logs.length;
     furnishConfig(config, { source: sdSource });
-    let state = await refresh();
+    let state = await refreshed("not-running");
     assert.deepEqual([state.status.code, state.status.text], ["not-running", "OpenDeck is not running. Start it, then press Refresh."]);
     assert.ok(state.chain.some((c) => c.ok === true && /is installed in OpenDeck \(0\.4\.1, /.test(c.text)));
     mkdirSync(join(proc, "4242"));
     writeFileSync(join(proc, "4242", "comm"), "opendeck\n");
-    state = await refresh();
+    state = await refreshed("not-started");
     assert.equal(state.status.code, "not-started");
     assert.match(state.status.text, /^OpenDeck is running, but it has not started Deck Link's plugin\. It needs Node 22 or later/);
     assert.match(state.status.more[0], /logs.plugins.io\.github\.catjak\.decklink\.sdPlugin\.log$/);
     // OpenDeck's plugin runs but looks for HubDeck's somewhere else
     writeFileSync(join(half, "status.json"), JSON.stringify({ version: "0.4.0", pid: process.pid, linked: false, hubdeck: { looked: ["/somewhere/else/plugins"], plugin: null } }));
-    state = await refresh();
+    state = await refreshed("not-linked");
     assert.equal(state.status.code, "not-linked");
     assert.match(state.status.more[0], /It does not find this plugin: it looked in \/somewhere\/else\/plugins\. If HubDeck keeps its data somewhere else, set "HubDeck's data folder"/);
     rmSync(join(half, "status.json"));
     rmSync(join(proc, "4242"), { recursive: true });
-    state = await refresh();
+    state = await refreshed("not-running");
     assert.equal(state.status.code, "not-running");
-    assert.equal(count(host.logs, /OpenDeck is not running\. Start it/), 2, "said again when it is so again, not at every look");
+    assert.equal(count(host.logs.slice(logged), /OpenDeck is not running\. Start it/), 2, "said again when it is so again, not at every look");
   });
 
   await check("a press with nothing picked: a sign on the key for a moment, one line for many presses, and the page says what the press did", async () => {
@@ -1117,7 +1128,7 @@ try {
     assert.ok(!/linked to HubDeck's/.test(odLog()));
     assert.equal(count(host.logs.slice(hostLogged), /refused a link to OpenDeck: it did not prove/), 1, "once on HubDeck's side too");
     // the page meanwhile: OpenDeck's plugin runs and found this one, but is not linked
-    const state = await refresh();
+    const state = await refreshed("not-linked");
     assert.equal(state.status.code, "not-linked");
     assert.deepEqual(state.status.more, ["It links within a few seconds of starting. Press Refresh."]);
     writeFileSync(linkFile, JSON.stringify({ version: 1, port: JSON.parse(good).port, pid: 1 }), { mode: 0o600 });
