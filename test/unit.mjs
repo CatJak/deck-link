@@ -556,7 +556,7 @@ await test("OpenDeck's files: which versions Deck Link writes for, and what a pr
   assert.ok(!atLeast("0.2.9", "0.3.0") && !atLeast("", "0.3.0") && !atLeast(undefined, "0.3.0"));
 });
 
-await test("OpenDeck's files: only the profile of Deck Link's own deck is ever written or taken away", async () => {
+await test("OpenDeck's files: only those of Deck Link's own deck are ever written or taken away", async () => {
   const config = mkdtempSync(join(tmpdir(), "decklink-unit-"));
   try {
     mkdirSync(join(config, "plugins"));
@@ -570,6 +570,7 @@ await test("OpenDeck's files: only the profile of Deck Link's own deck is ever w
     const good = { keys: [null], sliders: [] };
     for (const other of ["sd-TEST", "vd-other", "../vd-hubdeck", "vd-hubdeck/../sd-TEST"]) {
       await assert.rejects(files.writeOwnProfile(other, "Default", good), /is not Deck Link's deck; not written/, other);
+      await assert.rejects(files.writeOwnDeck(other, { from: "sd-TEST", profile: "Default", had: good, next: good }), /is not Deck Link's deck; not written/, other);
       await files.forgetOwnDeck(other);
     }
     assert.equal(readFileSync(join(config, "profiles", "sd-TEST", "Default.json"), "utf8"), '{"keys":[],"sliders":[]}');
@@ -579,8 +580,23 @@ await test("OpenDeck's files: only the profile of Deck Link's own deck is ever w
     await files.writeOwnProfile("vd-hubdeck-2", "Default", good);
     assert.deepEqual(json(join(config, "profiles", "vd-hubdeck-2", "Default.json")), { keys: [null], sliders: [], infobars: [] });
     assert.ok(await files.hasOwnDeck("vd-hubdeck-2"));
+    // the deck as a new one: pictures go along, except those of what is no longer on it
+    const state = { image: "0.png", text: "" };
+    const instance = (context, image) => ({ action: { name: "Lamp", uuid: "a.lamp", plugin: "a.sdPlugin", states: [state] }, context, states: [{ ...state, image }], current_state: 0, settings: {}, children: null });
+    const had = { keys: [instance("Keypad.0.0", "0.png"), instance("Keypad.1.0", "images/vd-hubdeck-2/Default/Keypad.7.0/0.png")], sliders: [] };
+    for (const context of ["Keypad.0.0", "Keypad.1.0", "Keypad.7.0"]) {
+      mkdirSync(join(config, "images", "vd-hubdeck-2", "Default", context), { recursive: true });
+      writeFileSync(join(config, "images", "vd-hubdeck-2", "Default", context, "0.png"), "x");
+    }
+    await files.writeOwnProfile("vd-hubdeck-2", "Default", had);
+    await files.writeOwnDeck("vd-hubdeck-3", { from: "vd-hubdeck-2", profile: "Default", had, next: { keys: [null, had.keys[1]], sliders: [null] } });
+    assert.deepEqual(json(join(config, "profiles", "vd-hubdeck-3", "Default.json")).keys.map((k) => k?.states[0].image ?? null), [null, "images/vd-hubdeck-3/Default/Keypad.7.0/0.png"]);
+    assert.deepEqual(["Keypad.0.0", "Keypad.1.0", "Keypad.7.0"].map((context) => existsSync(join(config, "images", "vd-hubdeck-3", "Default", context, "0.png"))), [false, true, true]);
+    assert.deepEqual(json(join(config, "profiles", "vd-hubdeck-3.json")), { selected_profile: "Default" });
+    assert.deepEqual(json(join(config, "profiles", "vd-hubdeck-2", "Default.json")).keys, had.keys, "the deck it was made from is left alone");
+    await files.forgetOwnDeck("vd-hubdeck-3");
     await files.forgetOwnDeck("vd-hubdeck-2");
-    assert.ok(!existsSync(join(config, "profiles", "vd-hubdeck-2")));
+    assert.ok(!existsSync(join(config, "profiles", "vd-hubdeck-2")) && !existsSync(join(config, "images", "vd-hubdeck-3")));
     // another OpenDeck: nothing is written
     writeFileSync(join(config, "settings.json"), '{"version":"3.1.0"}');
     const can = await files.canWrite();

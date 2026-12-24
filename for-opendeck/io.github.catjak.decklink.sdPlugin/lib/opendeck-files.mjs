@@ -1,6 +1,6 @@
 // OpenDeck's own files, as Deck Link uses them: what is set on every deck's keys and dials (its
-// profiles), which actions its plugins have (their manifests), and the one file Deck Link writes:
-// the profile of the deck it adds to OpenDeck itself. Nothing here talks to OpenDeck or HubDeck.
+// profiles), which actions its plugins have (their manifests), and the only files Deck Link writes:
+// those of the deck it adds to OpenDeck itself. Nothing here talks to OpenDeck or HubDeck.
 //
 // Read in OpenDeck's source (2.14.3) and checked against the files a real OpenDeck 2.14.3 wrote:
 // - the config folder is Tauri's for the identifier `opendeck` (src-tauri/tauri.conf.json;
@@ -19,7 +19,7 @@
 //   deregisters, after saving the selected one (src-tauri/src/events/inbound/devices.rs).
 
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, sep } from "node:path";
 
@@ -407,19 +407,45 @@ export class OpenDeckFiles {
     return copy;
   }
 
-  // ---------- writing: only ever the profile of Deck Link's own deck ----------
+  // ---------- writing: only ever the files of Deck Link's own deck ----------
+
+  /** Write a file whole or not at all. */
+  async #write(path, text) {
+    await mkdir(dirname(path), { recursive: true });
+    // OpenDeck takes any `.json`, `.json.temp` and `.json.bak` in the folder for a profile: another ending
+    const temporary = `${path}.decklink`;
+    await writeFile(temporary, text);
+    await rename(temporary, path);
+  }
 
   /** Write a profile of one of Deck Link's own decks, whole or not at all. */
   async writeOwnProfile(device, profile, json) {
     if (!isOwnDeck(device)) throw new Error(`${device} is not Deck Link's deck; not written`);
     const why = profileProblem(json);
     if (why) throw new Error(`not written: the profile made for ${device} has ${why}`);
-    const path = this.profilePath(device, profile);
-    await mkdir(dirname(path), { recursive: true });
-    // OpenDeck takes any `.json`, `.json.temp` and `.json.bak` in the folder for a profile: another ending
-    const temporary = `${path}.decklink`;
-    await writeFile(temporary, JSON.stringify({ keys: json.keys, sliders: json.sliders, infobars: [] }, null, 2));
-    await rename(temporary, path);
+    await this.#write(this.profilePath(device, profile), JSON.stringify({ keys: json.keys, sliders: json.sliders, infobars: [] }, null, 2));
+  }
+
+  /**
+   * One of Deck Link's own decks as a new one, `device`: every profile of the deck `from`, their
+   * pictures (files in OpenDeck's images folder, which a profile names by their file name alone)
+   * and which profile is shown. Its profile `profile`, `had` until now, becomes `next`; the
+   * pictures of what is no longer on it are left behind. Nothing of `from` is changed.
+   */
+  async writeOwnDeck(device, { from, profile, had, next }) {
+    if (!isOwnDeck(device)) throw new Error(`${device} is not Deck Link's deck; not written`);
+    const pictures = (id) => join(this.folder(), "images", id);
+    // OpenDeck names a picture in another key's folder by its path (simplified_profile.rs `normalise_path`)
+    const moved = (text) => text.replaceAll(`"images/${from}/`, `"images/${device}/`);
+    for (const id of await this.profiles(from)) if (id !== profile) await this.#write(this.profilePath(device, id), moved(await readFile(this.profilePath(from, id), "utf8")));
+    await this.writeOwnProfile(device, profile, JSON.parse(moved(JSON.stringify(next))));
+    if (existsSync(pictures(from))) {
+      const gone = new Set();
+      for (const list of ["keys", "sliders"]) for (const [i, was] of had[list].entries()) if (was && next[list][i] !== was) for (const one of [was, ...(was.children ?? [])]) gone.add(join(pictures(from), ...profile.split("/"), one.context));
+      await cp(pictures(from), pictures(device), { recursive: true, filter: (path) => !gone.has(path) });
+    }
+    // as OpenDeck keeps it (store/profiles.rs `DeviceConfig`); it reads it when it first sees the deck
+    await this.#write(join(this.folder(), "profiles", `${device}.json`), JSON.stringify({ selected_profile: await this.selected(from) }, null, 2));
   }
 
   /** Take away what OpenDeck kept for one of Deck Link's own decks that is no longer used. */
