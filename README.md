@@ -14,6 +14,18 @@ both directions. It is made of three plugins, one for each app:
 
 Current version: 0.4.1.
 
+Each app gets its own plugin. To install one, copy its folder and restart the app; nothing needs to
+be built.
+
+| App | Copy this folder | Into (on Linux) | Adds |
+| --- | --- | --- | --- |
+| OpenDeck | `for-opendeck/io.github.catjak.decklink.sdPlugin` | `~/.config/opendeck/plugins/` | **HubDeck action** |
+| HubDeck | `for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin` | `~/.local/share/dev.hubdeck.app/plugins/` | **OpenDeck or StreamController action** |
+| StreamController | `for-streamcontroller/io_github_catjak_decklink` | `~/.var/app/com.core447.StreamController/data/plugins/` | **HubDeck action** |
+
+[Requirements](#requirements) says what each app needs, and [Installation](#installation) has the
+commands and the folders of other setups.
+
 ![OpenDeck with a Stream Deck XL: a key set to HubDeck action runs HubDeck's "Ring my phone"](docs/images/opendeck-hubdeck-action.webp)
 
 In OpenDeck, a Stream Deck XL key runs HubDeck's **Ring my phone** (from HubDeck's KDE Connect
@@ -85,14 +97,7 @@ In HubDeck, a key set to **OpenDeck or StreamController action** runs the Stream
 
 ## Installation
 
-Each app gets its own plugin, in its own folder of this repository. Copy the plugin folder into
-that app's plugins folder; nothing needs to be built.
-
-| App | Copy this folder | Into | Adds |
-| --- | --- | --- | --- |
-| OpenDeck | `for-opendeck/io.github.catjak.decklink.sdPlugin` | OpenDeck's plugins folder | **HubDeck action** |
-| HubDeck | `for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin` | HubDeck's plugins folder | **OpenDeck or StreamController action** |
-| StreamController | `for-streamcontroller/io_github_catjak_decklink` | StreamController's plugins folder | **HubDeck action** |
+Copy each plugin's folder into its app's plugins folder, as in the [table above](#deck-link).
 
 Keep the folder names as they are. OpenDeck uses the folder name as the plugin's id and stores
 it in every key, so with a renamed folder the keys you've already set up lose their plugin
