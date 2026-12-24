@@ -504,9 +504,8 @@ try {
     assert.ok(state.chain.slice(0, 4).every((c) => c.ok === true), JSON.stringify(state.chain));
     assert.match(state.chain[3].text, /^The two plugins are linked \(since \d\d:\d\d:\d\d\)\.$/);
     assert.equal(count(host.logs, /^OpenDeck's Deck Link plugin linked\.$/), 1);
-    assert.equal(count(od.pluginLog, /HubDeck still has Deck Link 0\.2's plugin in .*deck-link: this version does not link to it/), 1);
     const status = json(join(half, "status.json"));
-    assert.deepEqual([status.version, status.linked, status.hubdeck.plugin, status.hubdeck.old], ["0.4.1", true, installed, oldFolder]);
+    assert.deepEqual([status.version, status.linked, status.hubdeck.plugin], ["0.4.1", true, installed]);
   });
 
   let lists;

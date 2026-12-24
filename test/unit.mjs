@@ -13,7 +13,7 @@ import { actionGroups, bindingGroups, choices, controlName, defaultsOf, inputsOf
 import { fieldOf, fieldsOf, nestedActions, paramsForLog, pickLists, shownNow, usedNames } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck-fields.mjs";
 import { keyPicture } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/key-picture.mjs";
 import { parseArgs } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/opendeck.mjs";
-import { DEVICE, HUBDECK_ACTION, HUBDECK_PLUGIN_FOLDER, HUBDECK_PLUGIN_UUID, OLD_HUBDECK_PLUGIN_ID, OWN_PLUGIN, findHubDeckPlugin, isDeckLinkAction } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/deck.mjs";
+import { DEVICE, HUBDECK_ACTION, HUBDECK_PLUGIN_FOLDER, HUBDECK_PLUGIN_UUID, OWN_PLUGIN, findHubDeckPlugin, isDeckLinkAction } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/deck.mjs";
 import { proof } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/link.mjs";
 import { OpenDeckFiles, checkedVersion, configFolders, isOwnDeck, nextDeckId, profileProblem, slotName, summary } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/opendeck-files.mjs";
 import { Controls, targetOf } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/controls.mjs";
@@ -438,25 +438,21 @@ await test("the two halves: ids, folders and actions of their own, and each mani
   assert.ok(!forOpenDeck.Actions.some((a) => a.UUID === action.UUID));
   assert.ok(forOpenDeck.OS.some((o) => o.Platform === "linux"));
   assert.ok(isDeckLinkAction(HUBDECK_ACTION));
-  assert.ok(isDeckLinkAction(`${OLD_HUBDECK_PLUGIN_ID}/key`) && isDeckLinkAction(`${OLD_HUBDECK_PLUGIN_ID}/dial`), "0.2's actions press the deck too");
-  assert.ok(!isDeckLinkAction("core.media") && !isDeckLinkAction(`${OLD_HUBDECK_PLUGIN_ID}.other/key`) && !isDeckLinkAction(null));
+  assert.ok(!isDeckLinkAction("core.media") && !isDeckLinkAction(`${HUBDECK_PLUGIN_UUID}.other/key`) && !isDeckLinkAction(null));
   // each half tells which app started it by the devices in `-info`
   assert.ok(startedByHubDeck({ devices: [{ id: "hubdeck", name: "HubDeck" }] }));
   assert.ok(!startedByHubDeck({ devices: [{ id: "sd-ABC" }] }) && !startedByHubDeck({ devices: [] }) && !startedByHubDeck({}));
 });
 
-await test("HubDeck's Deck Link plugin is found in HubDeck's plugins folder by its manifest; 0.2's is named apart", async () => {
+await test("HubDeck's Deck Link plugin is found in HubDeck's plugins folder by its manifest", async () => {
   const data = mkdtempSync(join(tmpdir(), "decklink-unit-"));
   try {
-    assert.deepEqual(await findHubDeckPlugin([join(data, "none"), data]), { folder: null, data: null, old: null });
-    mkdirSync(join(data, "plugins", "deck-link"), { recursive: true });
-    writeFileSync(join(data, "plugins", "deck-link", "manifest.json"), JSON.stringify({ id: OLD_HUBDECK_PLUGIN_ID, command: "node plugin.mjs" }));
-    assert.deepEqual(await findHubDeckPlugin([data]), { folder: null, data: null, old: join(data, "plugins", "deck-link") });
-    mkdirSync(join(data, "plugins", "any-name.sdPlugin"));
+    assert.deepEqual(await findHubDeckPlugin([join(data, "none"), data]), { folder: null, data: null });
+    mkdirSync(join(data, "plugins", "any-name.sdPlugin"), { recursive: true });
     writeFileSync(join(data, "plugins", "any-name.sdPlugin", "manifest.json"), readFileSync(join(hd, "manifest.json")));
     mkdirSync(join(data, "plugins", "other.sdPlugin"));
     writeFileSync(join(data, "plugins", "other.sdPlugin", "manifest.json"), JSON.stringify({ Actions: [] }));
-    assert.deepEqual(await findHubDeckPlugin([data]), { folder: join(data, "plugins", "any-name.sdPlugin"), data, old: join(data, "plugins", "deck-link") });
+    assert.deepEqual(await findHubDeckPlugin([data]), { folder: join(data, "plugins", "any-name.sdPlugin"), data });
   } finally {
     rmSync(data, { recursive: true, force: true });
   }

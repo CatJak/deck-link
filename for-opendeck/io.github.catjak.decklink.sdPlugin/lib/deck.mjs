@@ -45,8 +45,6 @@ export { isOwnDeck };
 export const HUBDECK_PLUGIN_UUID = "io.github.catjak.decklink.for-hubdeck";
 export const HUBDECK_PLUGIN_FOLDER = `${HUBDECK_PLUGIN_UUID}.sdPlugin`;
 export const HUBDECK_ACTION = `${HUBDECK_PLUGIN_UUID}/${HUBDECK_PLUGIN_UUID}.opendeck`;
-/** Deck Link 0.2's HubDeck plugin (HubDeck's own format), which this version does not link to. */
-export const OLD_HUBDECK_PLUGIN_ID = "io.github.catjak.decklink";
 /** Where Deck Link's HubDeck plugin keeps the link file: next to HubDeck's plugins folder, not in it (HubDeck serves a plugin's own files to any program on this computer). */
 export const LINK_FOLDER = "deck-link";
 /** This plugin's folder in OpenDeck, and its own action there: neither is offered to HubDeck. */
@@ -74,17 +72,16 @@ const QUIET_MS = 150;
 /** The profile picks are put on: the one OpenDeck makes for a new deck (src-tauri/src/store/profiles.rs `get_device_profiles`). */
 const HOME = "Default";
 
-/** Whether a HubDeck action id is Deck Link's own ("OpenDeck or StreamController action"; 0.2's "OpenDeck key" and "OpenDeck dial"). */
+/** Whether a HubDeck action id is Deck Link's own ("OpenDeck or StreamController action"). */
 export function isDeckLinkAction(action) {
-  return typeof action === "string" && (action.startsWith(`${HUBDECK_PLUGIN_UUID}/`) || action.startsWith(`${OLD_HUBDECK_PLUGIN_ID}/`));
+  return typeof action === "string" && action.startsWith(`${HUBDECK_PLUGIN_UUID}/`);
 }
 
 /**
  * Deck Link's HubDeck plugin in HubDeck's plugins folders (the data folders are the candidates of
- * lib/hubdeck.mjs): `{folder, data}` of this version's, `old` the folder of 0.2's if that is there.
+ * lib/hubdeck.mjs): `{folder, data}`, each null while it is in none of them.
  */
 export async function findHubDeckPlugin(dataFolders) {
-  const found = { folder: null, data: null, old: null };
   for (const data of dataFolders) {
     const plugins = join(data, "plugins");
     let entries = [];
@@ -98,13 +95,11 @@ export async function findHubDeckPlugin(dataFolders) {
       try {
         const manifest = JSON.parse(await readFile(join(plugins, entry.name, "manifest.json"), "utf8"));
         const uuid = manifest?.UUID ?? (entry.name.endsWith(".sdPlugin") ? entry.name.slice(0, -9) : null);
-        if (uuid === HUBDECK_PLUGIN_UUID && Array.isArray(manifest?.Actions)) {
-          if (!found.folder) Object.assign(found, { folder: join(plugins, entry.name), data });
-        } else if (manifest?.id === OLD_HUBDECK_PLUGIN_ID) found.old ??= join(plugins, entry.name);
+        if (uuid === HUBDECK_PLUGIN_UUID && Array.isArray(manifest?.Actions)) return { folder: join(plugins, entry.name), data };
       } catch {}
     }
   }
-  return found;
+  return { folder: null, data: null };
 }
 
 /** Something a pick could not do; `problem` is for the settings page, `message` for people. */
@@ -157,7 +152,6 @@ export class LinkedDeck {
   #found = null;
   #foundIn = "";
   #saidMissing = false;
-  #saidOld = false;
   /** "key:3" / "dial:1" -> the last picture OpenDeck sent for it (null: nothing on it) */
   #images = new Map();
   /** what is on the deck, as last told to HubDeck */
@@ -270,7 +264,7 @@ export class LinkedDeck {
    */
   #status() {
     if (!this.#statusFile) return;
-    const status = { version: this.#version, pid: process.pid, linked: this.linked, hubdeck: { looked: this.#hd.candidates().map((f) => join(f, "plugins")), plugin: this.#found?.folder ?? null, old: this.#found?.old ?? null } };
+    const status = { version: this.#version, pid: process.pid, linked: this.linked, hubdeck: { looked: this.#hd.candidates().map((f) => join(f, "plugins")), plugin: this.#found?.folder ?? null } };
     const text = JSON.stringify(status, null, 2);
     if (text === this.#statusSaid) return;
     this.#statusSaid = text;
@@ -368,10 +362,6 @@ export class LinkedDeck {
       this.#foundIn = key;
     }
     this.#status();
-    if (this.#found.old && !this.#saidOld) {
-      this.#saidOld = true;
-      this.#log(`HubDeck still has Deck Link 0.2's plugin in ${this.#found.old}: this version does not link to it. Delete that folder and install "${HUBDECK_PLUGIN_FOLDER}" in HubDeck (see Deck Link's README).`);
-    }
     if (!this.#found.folder) {
       if (!this.#saidMissing) {
         this.#saidMissing = true;
