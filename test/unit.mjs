@@ -261,6 +261,11 @@ await test("short titles fit a key", () => {
   assert.equal(shortTitle("Tools page"), "Tools\npage");
   assert.equal(shortTitle("Switch to the stream profile"), "Switch\nto the\nstream…");
   assert.equal(shortTitle("abcdefghijklmnop"), "abcdefgh\nijklmnop");
+  // an emoji is one letter and stays whole: at the end of a line, where the title is cut, joined ones, flags
+  assert.equal(shortTitle("abcdefg😀hi"), "abcdefg😀\nhi");
+  assert.equal(shortTitle("one two three four 5678😀😀😀😀😀"), "one two\nthree\nfour…");
+  assert.equal(shortTitle("a b c d e f g h 123456😀😀 i"), "a b c d\ne f g h\n123456😀…");
+  assert.equal(shortTitle("👨‍👩‍👧‍👦👍🏽🇩🇪🇫🇷❤️1️⃣éxyz"), "👨‍👩‍👧‍👦👍🏽🇩🇪🇫🇷❤️1️⃣éx\nyz");
   assert.equal(shortTitle(""), "");
 });
 
