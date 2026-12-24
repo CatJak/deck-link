@@ -69,6 +69,7 @@ In HubDeck, a key set to **OpenDeck or StreamController action** runs the Stream
 
 ## Requirements
 
+- **Linux.** Windows and macOS are untested.
 - **OpenDeck 2.14.3** for the OpenDeck plugin. It was tested with a source build made shortly
   after the 2.14.3 release (commit 42d777d); other versions haven't been tried.
 - **StreamController 1.5.0-beta.16 or later** for the StreamController plugin. See
