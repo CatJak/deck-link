@@ -275,18 +275,22 @@ export class Controls {
   #reachable(context, c) {
     const standing = this.#standing(c);
     if (standing.code === "ok") return true;
-    this.#failed(context, c, standing.code === "waiting" ? `${this.#app.name}'s list of its deck is not here yet.` : standing.text);
+    this.#failed(context, c, standing.code === "waiting" ? `${this.#app.name}'s list of its deck is not here yet.` : standing.text, this.#app.titles[standing.code]);
     if (standing.code === "away") this.#once("away", `${context}: not run: ${this.#app.name}'s Deck Link plugin is not linked. Presses go nowhere until it is; the settings page of the control says what is missing.`);
     else this.#once(`pick ${context}`, `${context}: not run: ${standing.text}`);
     return false;
   }
 
-  /** A press that went nowhere: a sign on the control for a moment, and a line for the settings page. */
-  #failed(context, c, text) {
+  /** A press that went nowhere: a sign on the control for a moment (`words` on HubDeck's dial for one without a screen), and a line for the settings page. */
+  #failed(context, c, text, words = "Not run") {
     c.last = { at: Date.now(), ok: false, text: `not run: ${text}` };
     this.#tell(context);
     const screen = screenOf(context);
-    if (!screen) return;
+    if (!screen) {
+      // a control another deck runs (`run.…`) is on no control of HubDeck's: HubDeck drops what is set for it
+      if (!context.startsWith("run.")) this.#host.setFeedback(context, words.replace("\n", " "));
+      return;
+    }
     clearTimeout(this.#alerts.get(context));
     this.#host.setImage(context, alertPicture(screen));
     this.#host.setTitle(context, "");
@@ -403,7 +407,7 @@ export class Controls {
         this.#tell(context);
       } else {
         this.#once(`pick ${context}`, `${context}: pressed, but ${this.#app.name} has no action on ${place} of its deck any more: pick it again in the control's settings.`);
-        this.#failed(context, c, `${this.#app.name} has no action on ${place} of its deck any more.`);
+        this.#failed(context, c, `${this.#app.name} has no action on ${place} of its deck any more.`, this.#app.titles.empty);
       }
     }
   }

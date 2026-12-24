@@ -63,6 +63,9 @@ export class Apps {
       setTitle: (context, title) => {
         if (this.#owner.get(context) === id) host.setTitle(context, title);
       },
+      setFeedback: (context, words) => {
+        if (this.#owner.get(context) === id) host.setFeedback(context, words);
+      },
       setSettings: (context, settings) => {
         this.#claim(context, appOf(settings), { context, payload: { settings } });
         host.setSettings(context, settings);

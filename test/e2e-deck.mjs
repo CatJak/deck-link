@@ -249,6 +249,21 @@ try {
     assert.deepEqual(host.flashes, [], "HubDeck only logs showAlert; the plugin draws the sign itself");
   });
 
+  await check("the same for a control without a screen, a knob or a hold gesture: HubDeck's dial says it for a moment; a control another deck runs shows nothing", async () => {
+    host.show("knobs.3", ACTION, {});
+    host.show("keys.7:hold", ACTION, {});
+    host.label("keys.7:hold", "Lamp");
+    host.turn("knobs.3", 1);
+    await host.press("keys.7:hold", 20);
+    await host.press("run.other/knobs.3", 20, { action: ACTION, settings: {} });
+    await host.until(() => host.onDial.length >= 2, "both on the dial");
+    assert.deepEqual(host.onDial, [{ context: "knobs.3", words: "Pick an action" }, { context: "keys.7:hold", words: "Lamp Pick an action" }]);
+    await sleep(100);
+    assert.deepEqual(host.dropped, []);
+    assert.ok(host.logs.some((l) => l === "run.other/knobs.3: not run: Nothing picked yet."), "in the log all the same");
+    for (const context of ["knobs.3", "keys.7:hold"]) host.hide(context);
+  });
+
   await check("OpenDeck starts (HubDeck was first): its plugin finds HubDeck's, adds its deck and links; the page says linked", async () => {
     await startOpenDeck();
     await od.until(() => od.devices.has("vd-hubdeck"), "the deck", 4000);

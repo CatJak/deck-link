@@ -20,6 +20,9 @@
 //   `setSettings` stores
 //   the control's settings in the profile on the deck and tells the control's open settings page;
 //   `showAlert` and `showOk` are only written to HubDeck's debug log (engine/mod.rs `flash`);
+//   `setFeedback {title, value}` of a control without a screen shows on HubDeck's dial for a
+//   moment, when that control was pressed or turned in the last two seconds (engine/mod.rs
+//   `sdFeedback`, sdplugins.rs `touched_lately`);
 //   `logMessage` is a line in HubDeck's log, after `plugin <uuid>:`.
 
 import { EventEmitter } from "node:events";
@@ -106,6 +109,11 @@ export class Host extends EventEmitter {
   /** The control's label: "" for an empty one, null for the one the user gave it in HubDeck, if any. */
   setTitle(context, title) {
     this.send({ event: "setTitle", context, payload: title == null ? { target: 0 } : { title, target: 0 } });
+  }
+
+  /** A few words on HubDeck's dial, for a control without a screen that was just used (after the label the user gave it). */
+  setFeedback(context, words) {
+    this.send({ event: "setFeedback", context, payload: { title: "", value: words } });
   }
 
   /** Stores the control's settings in HubDeck's profile and tells its open settings page. */

@@ -286,6 +286,9 @@ export class FakePluginHost {
     this.dropped = [];
     /** showOk and showAlert: HubDeck only writes them to its debug log */
     this.flashes = [];
+    /** words of controls without a screen, as HubDeck's dial showed them: { context, words } (engine/mod.rs `sdFeedback`) */
+    this.onDial = [];
+    this.touched = new Map();
     /** lines the plugin sent to HubDeck's log */
     this.logs = [];
     /** the plugin's output (HubDeck does not keep it) */
@@ -362,6 +365,7 @@ export class FakePluginHost {
 
   #words(event, context, extra = {}) {
     const v = extra.binding ?? this.visible.get(context);
+    if (/^(key|dial)[A-Z]/.test(event)) this.touched.set(context, Date.now());
     const { controller, coordinates } = placeOf(context);
     const payload = { settings: v?.settings ?? {}, coordinates, controller, ...(controller === "Encoder" ? {} : { isInMultiAction: false }), ...(extra.payload ?? {}) };
     return { event, action: (v?.action ?? "").split("/")[1] ?? "", context, device: "hubdeck", payload };
@@ -444,6 +448,12 @@ export class FakePluginHost {
       case "setState":
         look.state = Number.isInteger(p?.state) ? p.state : 0;
         break;
+      case "setFeedback": {
+        // on the dial for a moment, for a control pressed or turned in the last two seconds; the user's label for it comes first
+        const words = [this.labels.get(context) || p?.title, p?.value].filter(Boolean).join(" ");
+        if (!screenIsDial(context) && Date.now() - (this.touched.get(context) ?? 0) < 2000) this.onDial.push({ context, words });
+        return;
+      }
       case "showOk":
       case "showAlert":
         this.flashes.push(m);
