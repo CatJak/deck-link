@@ -60,7 +60,6 @@ export class Controls {
   #look;
   #version;
   #node;
-  #old;
   #deck = { ...DECK };
   /** context -> { action, controller, settings, target, shown, last, saidFirst } */
   #controls = new Map();
@@ -100,10 +99,9 @@ export class Controls {
    * `host`: the connection to HubDeck (lib/host.mjs, or its part for one app from lib/apps.mjs);
    * `link`: the LinkServer the app's plugin connects to; `app`: which app (`APPS` of
    * lib/words.mjs); `look()`: what lib/opendeck-side.mjs or lib/streamcontroller-side.mjs sees;
-   * `old`: the folder of Deck Link 0.2's HubDeck plugin if it is still installed; `log(line)`;
-   * `debug(line)`: more, while debugging is on.
+   * `log(line)`; `debug(line)`: more, while debugging is on.
    */
-  constructor({ host, link, look, version, app = APPS.opendeck, node = process.version, old = null, settleMs = SETTLE_MS, log, debug = () => {} }) {
+  constructor({ host, link, look, version, app = APPS.opendeck, node = process.version, settleMs = SETTLE_MS, log, debug = () => {} }) {
     this.#settleMs = settleMs;
     this.#host = host;
     this.#link = link;
@@ -111,7 +109,6 @@ export class Controls {
     this.#look = look;
     this.#version = version;
     this.#node = node;
-    this.#old = old;
     this.#log = log;
     this.#debug = debug;
     link.on("up", () => this.#linked());
@@ -510,7 +507,7 @@ export class Controls {
     const c = this.#controls.get(context);
     const linked = this.#link.connected;
     const standing = c ? this.#standing(c) : null;
-    const facts = { version: this.#version, node: this.#node, linked, since: this.#since, hello: this.#hello, side: this.#side, standing, last: c?.last ?? null, old: this.#old };
+    const facts = { version: this.#version, node: this.#node, linked, since: this.#since, hello: this.#hello, side: this.#side, standing, last: c?.last ?? null };
     return {
       type: "state",
       app: this.#app.id,
@@ -522,7 +519,6 @@ export class Controls {
       deck: { ...this.#deck },
       slots: [...this.#slots.values()],
       slotsKnown: this.#slotsKnown,
-      old: this.#old,
       control: c ? { context, controller: c.controller, settings: c.settings, target: c.target, standing, slot: c.target ? (this.#slots.get(slotKey(c.target)) ?? null) : null, last: c.last } : null,
     };
   }

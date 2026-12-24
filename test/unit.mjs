@@ -473,11 +473,10 @@ await test("what a control stands for, and the list of what Deck Link checks", (
   assert.equal(pressLine(null), "No press since HubDeck started.");
   assert.match(pressLine({ at: Date.now(), ok: true, text: "sent." }), /^\d\d:\d\d:\d\d: sent\.$/);
   // each link of the chain: started, installed, running, linked, this control, the last press
-  const linked = chainOf({ version: "0.3.0", node: "v22.1.0", linked: true, since: Date.now(), hello: { version: "0.3.0", opendeck: "2.14.3" }, side: null, standing: standingOf({ target, settings, linked: true, slotsKnown: true, slot }), last: null, old: null });
+  const linked = chainOf({ version: "0.3.0", node: "v22.1.0", linked: true, since: Date.now(), hello: { version: "0.3.0", opendeck: "2.14.3" }, side: null, standing: standingOf({ target, settings, linked: true, slotsKnown: true, slot }), last: null });
   assert.deepEqual(linked.map((c) => c.ok), [true, true, true, true, true, null]);
-  const away = chainOf({ version: "0.3.0", node: "v22.1.0", linked: false, hello: null, side: { looked: ["/p"], config: "/c", half: "ok", halfVersion: "0.3.0", halfFolder: "/c/plugins/x", running: "no" }, standing: standingOf({ target, settings, linked: false }), last: { at: 0, ok: false, text: "not run" }, old: "/old" });
-  assert.deepEqual(away.map((c) => c.ok), [true, true, false, null, null, false, false]);
-  assert.match(away.at(-1).text, /Deck Link 0\.2's HubDeck plugin is still installed \(\/old\)/);
+  const away = chainOf({ version: "0.3.0", node: "v22.1.0", linked: false, hello: null, side: { looked: ["/p"], config: "/c", half: "ok", halfVersion: "0.3.0", halfFolder: "/c/plugins/x", running: "no" }, standing: standingOf({ target, settings, linked: false }), last: { at: 0, ok: false, text: "not run" } });
+  assert.deepEqual(away.map((c) => c.ok), [true, true, false, null, null, false]);
 });
 
 await test("HubDeck's plugin: OpenDeck's plugin says a press found no action (the key was emptied a moment before): shown and said once", () => {

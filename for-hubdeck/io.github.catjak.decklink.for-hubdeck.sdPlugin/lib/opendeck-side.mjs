@@ -90,7 +90,7 @@ async function appRuns(proc) {
  * `looked` the plugins folders looked in, `config` OpenDeck's config folder (null: none found),
  * `opendeck` its version, `running` whether Deck Link's OpenDeck plugin runs ("plugin"), only
  * OpenDeck itself ("app"), neither ("no"), `waiting` what the running plugin says about finding
- * this one (`{looked, plugin, old}`).
+ * this one (`{looked, plugin}`).
  */
 export async function lookAtOpenDeck({ folders = configFolders(), proc = process.platform === "linux" ? (process.env.DECKLINK_PROC ?? "/proc") : null } = {}) {
   const looked = folders.map((f) => join(f, "plugins"));

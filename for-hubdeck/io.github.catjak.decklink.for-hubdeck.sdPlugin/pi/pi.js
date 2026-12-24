@@ -169,10 +169,6 @@
     box.append(status.text);
     for (const line of status.more || []) box.append(el("div", { class: "note", text: line }));
     if (pickedSomething() && settingsApp() !== page.app) box.append(el("div", { class: "note", text: `This control runs an action of ${appName(settingsApp())} (see "Runs"). Picking here sets it to an action of ${appName()} instead.` }));
-    const oldFolder = APPS.map((app) => page.states[app] && page.states[app].old).find(Boolean);
-    const old = $("old");
-    old.hidden = !oldFolder;
-    if (oldFolder) old.textContent = `Deck Link 0.2's HubDeck plugin is still installed (${oldFolder}). Delete that folder and restart HubDeck: controls set to its "OpenDeck key" or "OpenDeck dial" do nothing with this version.`;
   }
 
   // HubDeck's switch as its window names it, and where it is (lib/run-switch.mjs)

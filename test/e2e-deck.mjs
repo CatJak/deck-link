@@ -28,7 +28,6 @@ const scratch = mkdtempSync(join(tmpdir(), "decklink-deck-"));
 const data = join(scratch, "hubdeck");
 const plugins = join(data, "plugins");
 const installed = join(plugins, `${HD}.sdPlugin`);
-const oldFolder = join(plugins, "deck-link");
 const linkFolder = join(data, "deck-link");
 const linkFile = join(linkFolder, "link.json");
 const config = join(scratch, "opendeck");
@@ -59,9 +58,6 @@ const isAlert = (image) => typeof image === "string" && image.startsWith("data:i
 mkdirSync(proc);
 mkdirSync(plugins, { recursive: true });
 cpSync(hdSource, installed, { recursive: true, filter: notRuntime });
-// Deck Link 0.2's HubDeck plugin, as an owner who tried it still has it
-mkdirSync(oldFolder);
-writeFileSync(join(oldFolder, "manifest.json"), JSON.stringify({ id: "io.github.catjak.decklink", name: "Deck Link", version: "0.2.0", command: "node plugin.mjs", actions: [{ id: "key", name: "OpenDeck key" }] }));
 
 const api = await new FakeHubDeck({ folder: data }).start();
 // StreamController's data folder: an empty one here (test/e2e-sc.mjs is about StreamController)
@@ -158,10 +154,6 @@ try {
     assert.ok(!readFileSync(join(installed, "status.json"), "utf8").includes(link.token));
   });
 
-  await check("Deck Link 0.2's HubDeck plugin still installed: one line in HubDeck's log says to delete its folder", async () => {
-    assert.equal(count(host.logs, /Deck Link 0\.2's HubDeck plugin is still installed in .*deck-link: delete that folder and restart HubDeck/), 1, host.logs.join(" | "));
-  });
-
   await check("the settings page, OpenDeck not on this computer: the message says so and where it looked; one line in the log", async () => {
     page = await openPage("keys.0");
     const state = page.last("state");
@@ -170,11 +162,9 @@ try {
     assert.ok(state.status.more[0].includes(join(config, "plugins")));
     assert.equal(state.control.standing.code, "nothing");
     assert.deepEqual(state.control.settings, {});
-    assert.equal(state.old, oldFolder);
     assert.match(state.chain[0].text, /^HubDeck started Deck Link's plugin \(0\.4\.1, Node v/);
     assert.equal(state.chain[0].ok, true);
     assert.ok(state.chain.some((c) => c.ok === false && /not installed in OpenDeck/.test(c.text)));
-    assert.ok(state.chain.some((c) => c.ok === false && /Deck Link 0\.2's HubDeck plugin is still installed/.test(c.text)));
     assert.ok(state.chain.some((c) => /^Last press: No press since HubDeck started\.$/.test(c.text)));
     await refresh();
     await refresh();
@@ -215,13 +205,13 @@ try {
     assert.equal(count(host.logs, /OpenDeck plugin is not installed in OpenDeck/), 1);
   });
 
-  await check("Deck Link 0.2's OpenDeck plugin there: too old, the message says which version is needed", async () => {
+  await check("Deck Link 0.3's OpenDeck plugin there: too old, the message says which version is needed", async () => {
     mkdirSync(half);
-    writeFileSync(join(half, "manifest.json"), JSON.stringify({ Name: "Deck Link", Version: "0.2.0", Actions: [] }));
+    writeFileSync(join(half, "manifest.json"), JSON.stringify({ Name: "Deck Link", Version: "0.3.1", Actions: [] }));
     const state = await refresh();
     assert.equal(state.status.code, "half-old");
-    assert.match(state.status.text, /is version 0\.2\.0, too old for this one \(0\.4\.1\)\. Replace the folder .* with the one of Deck Link 0\.4\.0 or later, restart OpenDeck, then press Refresh\.$/);
-    assert.ok(state.chain.some((c) => c.ok === false && /too old \(0\.2\.0 in /.test(c.text)));
+    assert.match(state.status.text, /is version 0\.3\.1, too old for this one \(0\.4\.1\)\. Replace the folder .* with the one of Deck Link 0\.4\.0 or later, restart OpenDeck, then press Refresh\.$/);
+    assert.ok(state.chain.some((c) => c.ok === false && /too old \(0\.3\.1 in /.test(c.text)));
   });
 
   await check("the right OpenDeck plugin installed, OpenDeck not running, then running without having started it: each said", async () => {
@@ -236,7 +226,7 @@ try {
     assert.match(state.status.text, /^OpenDeck is running, but it has not started Deck Link's plugin\. It needs Node 22 or later/);
     assert.match(state.status.more[0], /logs.plugins.io\.github\.catjak\.decklink\.sdPlugin\.log$/);
     // OpenDeck's plugin runs but looks for HubDeck's somewhere else
-    writeFileSync(join(half, "status.json"), JSON.stringify({ version: "0.4.0", pid: process.pid, linked: false, hubdeck: { looked: ["/somewhere/else/plugins"], plugin: null, old: null } }));
+    writeFileSync(join(half, "status.json"), JSON.stringify({ version: "0.4.0", pid: process.pid, linked: false, hubdeck: { looked: ["/somewhere/else/plugins"], plugin: null } }));
     state = await refresh();
     assert.equal(state.status.code, "not-linked");
     assert.match(state.status.more[0], /It does not find this plugin: it looked in \/somewhere\/else\/plugins\. If HubDeck keeps its data somewhere else, set "HubDeck's data folder"/);
@@ -271,9 +261,8 @@ try {
     assert.ok(state.chain.slice(0, 4).every((c) => c.ok === true), JSON.stringify(state.chain));
     assert.match(state.chain[3].text, /^The two plugins are linked \(since \d\d:\d\d:\d\d\)\.$/);
     assert.equal(count(host.logs, /^OpenDeck's Deck Link plugin linked\.$/), 1);
-    assert.equal(count(od.pluginLog, /HubDeck still has Deck Link 0\.2's plugin in .*deck-link: this version does not link to it/), 1);
     const status = json(join(half, "status.json"));
-    assert.deepEqual([status.version, status.linked, status.hubdeck.plugin, status.hubdeck.old], ["0.4.1", true, installed, oldFolder]);
+    assert.deepEqual([status.version, status.linked, status.hubdeck.plugin], ["0.4.1", true, installed]);
   });
 
   let lists;
@@ -701,7 +690,6 @@ try {
   });
 
   await check("HubDeck's plugin crashes while a key is held: OpenDeck lets go of it; HubDeck starts it again, it links again and the pictures come back", async () => {
-    rmSync(oldFolder, { recursive: true });
     const where = `${dev()}.Keypad.0`;
     const n = od.otherEvents.length;
     const linkedBefore = count(od.pluginLog, /linked to HubDeck's Deck Link plugin/);
@@ -720,11 +708,9 @@ try {
     host.up("keys.0");
     await sleep(300);
     assert.deepEqual(events(n, where).map((e) => e.event), ["keyDown", "keyUp"]);
-    // the page that stayed open is answered by the new process; the old plugin's folder is gone, and no longer named
+    // the page that stayed open is answered by the new process
     const state = await page.ask({ type: "state", settings: page.settings, controller: "Keypad" }, "state");
-    assert.deepEqual([state.status.code, state.control.standing.code, state.old], ["linked", "ok", null]);
-    assert.ok(!state.chain.some((c) => /0\.2/.test(c.text)));
-    assert.equal(count(host.logs, /Deck Link 0\.2's HubDeck plugin is still installed/), 1, "not said by the new process");
+    assert.deepEqual([state.status.code, state.control.standing.code], ["linked", "ok"]);
     await host.until(() => page.received.findLast((p) => p.type === "pictures")?.images["key:0"] === od.deviceImage(dev(), 0), "the pictures for the page");
   });
 

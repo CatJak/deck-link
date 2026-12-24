@@ -103,7 +103,7 @@ async function appRuns(proc) {
  * `looked` the plugins folders looked in, `data` StreamController's data folder (null: none found),
  * `running` whether Deck Link's StreamController plugin runs ("plugin"), only StreamController
  * itself ("app"), neither ("no"); `waiting` what the running plugin says about finding this one
- * (`{looked, plugin, version, old}`), `app` StreamController's version as the plugin last said it,
+ * (`{looked, plugin, version}`), `app` StreamController's version as the plugin last said it,
  * `daemonOnly` whether StreamController runs without its window (as it does when it starts at login),
  * `flatpak` what the plugin saw of StreamController's Flatpak (`{network}`; null: not a Flatpak),
  * `disabled` why StreamController turned the plugin off ("app-out-of-date": StreamController is
