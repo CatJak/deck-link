@@ -165,12 +165,17 @@ npm install
 npm test
 ```
 
-`npm test` also runs the StreamController plugin's tests (`test/sc/test_plugin.py`, standard
-library only) and `test/e2e-sc.mjs`, which runs the HubDeck plugin against the StreamController
-plugin's link and deck side, without StreamController itself. `test/sc/standin_app.py` has stand-ins
+`npm test` first reads every JavaScript and Python file for syntax errors (`test/syntax.mjs`), then
+runs the suites one after the other. They can also run at the same time in one checkout: each runs
+the plugins from a copy in a temporary folder. GitHub runs `npm test` for every push and pull
+request (`.github/workflows/test.yml`), on Linux with Node 22 and 24 and Python 3.10 and 3.14.
+
+It also runs the StreamController plugin's tests (`test/sc/test_plugin.py`, standard library only)
+and `test/e2e-sc.mjs`, which runs the HubDeck plugin against the StreamController plugin's link and
+deck side, without StreamController itself. `test/sc/standin_app.py` has stand-ins
 for StreamController and GTK, so that `main.py`, `hubdeck_action.py` and `sc_deck.py` can be loaded
 without either. These tests need `python3` (3.10 or later); without it they're skipped with a
-message. Two of them draw keys and are skipped if that Python can't use librsvg. To run only the
+message. Two of them draw keys and are skipped if that Python can't use librsvg, as on GitHub. To run only the
 Python tests:
 
 ```bash
