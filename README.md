@@ -274,8 +274,8 @@ control in HubDeck's own window, which has all the lists, and then pick that con
   on **Refresh**. A counter, timer or light that changes in HubDeck doesn't change on the key.
 - **A few pictures are still 72 x 72.** Keys show HubDeck's drawing, which is sharp at any size. If
   that drawing is over 1 MB, because the key shows a large photo, or if it holds an animated PNG or
-  WebP, the key gets HubDeck's 72 x 72 picture instead, which looks a little soft on a Stream Deck
-  XL or +. A GIF shows its first frame.
+  WebP, or if its label has an emoji (in StreamController), the key gets HubDeck's 72 x 72 picture
+  instead, which looks a little soft on a Stream Deck XL or +. A GIF shows its first frame.
 - **Timers, clocks and pomodoros** only work on HubDeck's own controls, so they aren't offered
   under **Any HubDeck action**. A control set to one is listed with a warning: it only runs while
   its profile is on HubDeck's deck; otherwise the key shows an alert and the log says why.
@@ -581,6 +581,8 @@ aren't offered under **Already set in StreamController** (a line under the list 
 - **Deck Link's deck appears in StreamController's window and deck list.** Leave it on its own
   page: if asked to show another page it stays put, and the log says so once. A copied **Change
   Page** action changes the page of the deck it names, so set its deck to your own Stream Deck.
+- **Deck Link's deck can't be turned.** StreamController's **Rotation** setting does nothing on the
+  deck **HubDeck (Deck Link)**, because HubDeck's controls know its keys by their number.
 - **A copy, not the original key**, as with OpenDeck. A copy doesn't follow its original until
   **Update from the original**, and a two-state action keeps its own state.
 - **Any StreamController action has no pictures**: StreamController has no picture per action
@@ -595,8 +597,10 @@ aren't offered under **Already set in StreamController** (a line under the list 
   count.
 - **Sharp pictures need librsvg.** Deck Link draws HubDeck's keys with it, and it's part of the
   runtime StreamController's Flatpak uses. A StreamController run from source needs it on the
-  computer, with its GObject bindings (`Rsvg-2.0.typelib`). Without it keys show HubDeck's 72 x 72
-  picture, a little soft on a Stream Deck XL or +, and StreamController's log says so once.
+  computer, with its GObject bindings (`Rsvg-2.0.typelib`) and PyGObject's cairo part (the package
+  `python3-gi-cairo`; on Fedora `python3-gobject`). Without them keys show HubDeck's 72 x 72
+  picture, a little soft on a Stream Deck XL or +. StreamController's log says so once at the start
+  and names what is missing.
 - **[streamcontroller-opendeck](https://github.com/nekename/streamcontroller-opendeck)**, a separate
   plugin that shows StreamController's decks in OpenDeck, would show Deck Link's deck there too, as
   one more deck. Deck Link doesn't depend on it.
@@ -821,7 +825,7 @@ And for StreamController:
    | Message | What to do |
    | --- | --- |
    | HubDeck's data folder was not found | Start HubDeck once. If it keeps its data elsewhere, set **HubDeck's data folder**. Under the Flatpak, see the command it names. |
-   | HubDeck is not running | Start HubDeck, then press **Refresh**. |
+   | HubDeck is not running | Start HubDeck, then press **Refresh**. If StreamController's log says that HubDeck's port "belongs to another user of this computer", another user's program took the port after HubDeck quit. Deck Link sends it nothing; starting HubDeck gives it a new port. |
    | HubDeck refused Deck Link's token | The folder in use belongs to a different HubDeck; check **HubDeck's data folder**. |
    | HubDeck does not let other programs run anything yet | HubDeck's `run` switch is off. In HubDeck, open **Settings > Plugins** and, under **Advanced**, turn on **"Let other programs run your controls and actions"**. No restart needed; the message clears by itself within a few seconds. |
    | This HubDeck cannot run actions for other decks | This HubDeck build has no `run`: see [Requirements](#requirements). |

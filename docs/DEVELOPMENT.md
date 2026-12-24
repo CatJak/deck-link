@@ -167,8 +167,11 @@ npm test
 
 `npm test` also runs the StreamController plugin's tests (`test/sc/test_plugin.py`, standard
 library only) and `test/e2e-sc.mjs`, which runs the HubDeck plugin against the StreamController
-plugin's link and deck side, without StreamController itself. These need `python3` (3.10 or
-later); without it they're skipped with a message. To run only the Python tests:
+plugin's link and deck side, without StreamController itself. `test/sc/standin_app.py` has stand-ins
+for StreamController and GTK, so that `main.py`, `hubdeck_action.py` and `sc_deck.py` can be loaded
+without either. These tests need `python3` (3.10 or later); without it they're skipped with a
+message. Two of them draw keys and are skipped if that Python can't use librsvg. To run only the
+Python tests:
 
 ```bash
 python3 -m unittest discover -s test/sc
