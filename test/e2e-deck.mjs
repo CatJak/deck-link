@@ -329,6 +329,19 @@ async function openDeckHalfAlone() {
     assert.deepEqual([(await a.pick(1, LAMP, { source: { device: "sd-TEST", profile: "Games", controller: "Keypad", position: 1, action: LAMP } })).note, a.od.pagesAsked.length], [undefined, asked]);
     await a.end();
   });
+
+  await check("OpenDeck first sends a settings page what it kept for it, old settings among it: the last ones count, for a copy and for the action's own page", async () => {
+    const a = await aloneWith("kept-for-the-page");
+    const earlier = [{ room: "one" }, { room: "two" }];
+    a.od.pageQueues.set("sd-TEST.Default.Keypad.0.0", earlier);
+    assert.equal((await a.pick(0, LAMP)).ok, true);
+    assert.deepEqual(a.file("Default").keys[0].settings, { room: "desk" });
+    a.od.pageQueues.set(`${a.dev()}.Default.Keypad.0.0`, earlier);
+    const inspector = await a.ask({ type: "inspect", control: "key", index: 0 }, "inspector");
+    assert.deepEqual(inspector.actionInfo.payload.settings, { room: "desk" });
+    assert.deepEqual([a.od.pageSockets.size, a.od.pageQueues.size], [0, 0]);
+    await a.end();
+  });
 }
 
 try {

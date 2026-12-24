@@ -69,6 +69,8 @@ const YOUNG_MS = 60_000;
 const MAX_PICTURES = 5_000_000;
 /** How long OpenDeck gets to answer when the deck is taken away or put back. */
 const DEVICE_MS = 4000;
+/** How long nothing more has to come for the settings OpenDeck sent to be the ones of now. */
+const QUIET_MS = 150;
 /** The profile picks are put on: the one OpenDeck makes for a new deck (src-tauri/src/store/profiles.rs `get_device_profiles`). */
 const HOME = "Default";
 
@@ -953,12 +955,15 @@ export class LinkedDeck {
    * up to 30 s behind): `{settings}`, or `{held: true}` when OpenDeck closes the connection at
    * once, which it does when the instance's settings page is registered already: OpenDeck's own
    * window opens the pages of every action of the deck it shows (src-tauri/src/events/mod.rs
-   * `register_plugin`; src/components/PropertyInspectorView.svelte).
+   * `register_plugin`; src/components/PropertyInspectorView.svelte). Before its answer OpenDeck
+   * sends what it kept for the page while none was open, settings the plugin saved earlier among
+   * it, so the last ones that come count.
    */
   #settingsNow(context) {
     return new Promise((resolve) => {
       let done = false;
       const answer = {};
+      let quiet;
       const socket = new WebSocket(`ws://127.0.0.1:${this.#od.port}`);
       const finish = () => {
         if (done) return;
@@ -980,7 +985,8 @@ export class LinkedDeck {
           const m = JSON.parse(String(event.data));
           if (m.event === "didReceiveSettings") {
             answer.settings = m.payload?.settings;
-            socket.close();
+            clearTimeout(quiet);
+            quiet = setTimeout(() => socket.close(), QUIET_MS);
           }
         } catch {}
       });

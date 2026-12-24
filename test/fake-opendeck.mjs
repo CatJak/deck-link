@@ -194,6 +194,8 @@ export class FakeOpenDeck {
     this.unsaved = new Map();
     /** every context a settings page registered for, in order */
     this.pagesAsked = [];
+    /** context -> settings its plugin saved while no page was open: sent to the next one first (events/mod.rs PROPERTY_INSPECTOR_QUEUES) */
+    this.pageQueues = new Map();
     /** while true, a deregisterDevice is not answered (an OpenDeck that is busy, or stuck) */
     this.deaf = false;
     /** while true, a registerDevice of a deck it does not know is not taken */
@@ -704,6 +706,9 @@ export class FakeOpenDeck {
     const window = this.windowShows === device && this.shown(device) === profile && Boolean(this.#instanceNow(context)?.action.property_inspector);
     if (this.pageSockets.has(context) || window) return ws.close();
     this.pageSockets.set(context, ws);
+    const received = (settings) => ws.send(JSON.stringify({ event: "didReceiveSettings", action: this.#instanceNow(context)?.action.uuid, context, device, payload: { settings, coordinates: { row: 0, column: 0 }, controller, state: 0, isInMultiAction: false } }));
+    for (const settings of this.pageQueues.get(context) ?? []) received(settings);
+    this.pageQueues.delete(context);
     ws.on("message", (raw) => {
       let m;
       try {
@@ -713,7 +718,7 @@ export class FakeOpenDeck {
       }
       const json = this.#instanceNow(context);
       if (m.context !== context || !json) return;
-      if (m.event === "getSettings") ws.send(JSON.stringify({ event: "didReceiveSettings", action: json.action.uuid, context, device, payload: { settings: json.settings, coordinates: { row: 0, column: 0 }, controller, state: 0, isInMultiAction: false } }));
+      if (m.event === "getSettings") received(json.settings);
       else if (m.event === "setSettings") {
         const slot = this.devices.has(device) ? this.slots.get(`${device}.${controller}.${position}`) : null;
         if (slot) slot.json = { ...json, settings: m.payload };
