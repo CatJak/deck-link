@@ -95,6 +95,8 @@ async function startOpenDeck(env = {}) {
 async function stopOpenDeck() {
   kept = od.global;
   await od.stop();
+  // so that `linked` does not take what the page was told before for what it is told next
+  await host.until(() => !page.last("state").linked, "the page told that OpenDeck went away");
 }
 async function linked() {
   await od.until(() => /linked to HubDeck's Deck Link plugin/.test(odLog()), "the link, from OpenDeck's side", 6000);
@@ -120,6 +122,17 @@ async function openPage(context) {
 }
 /** Press Refresh in the page: the state looked at anew. */
 const refresh = (p = page) => p.ask({ type: "state", fresh: true, settings: p.settings, controller: placeOf(p.context).controller }, "state");
+/**
+ * Press Refresh until the page says `code` (with a text like `text`): a press is answered by a look at
+ * OpenDeck's side that is under way already, if there is one, and that may have begun before what the
+ * test just changed.
+ */
+async function refreshed(code, text = /./) {
+  const end = Date.now() + 5000;
+  let state = await refresh();
+  while (!(state.status.code === code && text.test(state.status.text)) && Date.now() < end) state = await refresh();
+  return state;
+}
 /** Pick in a control's settings page; HubDeck stores the settings the plugin saves. */
 async function pick(context, what) {
   const p = context === page.context ? page : await openPage(context);
@@ -357,7 +370,8 @@ async function openDeckHalfAlone() {
     a.od.pageQueues.set(`${a.dev()}.Default.Keypad.0.0`, earlier);
     const inspector = await a.ask({ type: "inspect", control: "key", index: 0 }, "inspector");
     assert.deepEqual(inspector.actionInfo.payload.settings, { room: "desk" });
-    assert.deepEqual([a.od.pageSockets.size, a.od.pageQueues.size], [0, 0]);
+    await a.od.until(() => !a.od.pageSockets.size, "the page's place left to OpenDeck's window");
+    assert.equal(a.od.pageQueues.size, 0);
     await a.end();
   });
 }
@@ -432,7 +446,7 @@ try {
   await check("OpenDeck there, Deck Link's OpenDeck plugin not installed: the message names the folder to put where", async () => {
     furnishConfig(config, { source: sdSource });
     rmSync(half, { recursive: true });
-    const state = await refresh();
+    const state = await refreshed("half-missing");
     assert.equal(state.status.code, "half-missing");
     assert.equal(state.status.text, `Deck Link's OpenDeck plugin is not installed in OpenDeck. Put the folder ${PLUGIN_UUID} into ${join(config, "plugins")}, restart OpenDeck, then press Refresh.`);
     assert.equal(count(host.logs, /OpenDeck plugin is not installed in OpenDeck/), 1);
@@ -441,33 +455,34 @@ try {
   await check("Deck Link 0.3's OpenDeck plugin there: too old, the message says which version is needed", async () => {
     mkdirSync(half);
     writeFileSync(join(half, "manifest.json"), JSON.stringify({ Name: "Deck Link", Version: "0.3.1", Actions: [] }));
-    const state = await refresh();
+    const state = await refreshed("half-old", /0\.3\.1/);
     assert.equal(state.status.code, "half-old");
     assert.match(state.status.text, /is version 0\.3\.1, too old for this one \(0\.4\.1\)\. Replace the folder .* with the one of Deck Link 0\.4\.0 or later, restart OpenDeck, then press Refresh\.$/);
     assert.ok(state.chain.some((c) => c.ok === false && /too old \(0\.3\.1 in /.test(c.text)));
   });
 
   await check("the right OpenDeck plugin installed, OpenDeck not running, then running without having started it: each said", async () => {
+    const logged = host.logs.length;
     furnishConfig(config, { source: sdSource });
-    let state = await refresh();
+    let state = await refreshed("not-running");
     assert.deepEqual([state.status.code, state.status.text], ["not-running", "OpenDeck is not running. Start it, then press Refresh."]);
     assert.ok(state.chain.some((c) => c.ok === true && /is installed in OpenDeck \(0\.4\.1, /.test(c.text)));
     mkdirSync(join(proc, "4242"));
     writeFileSync(join(proc, "4242", "comm"), "opendeck\n");
-    state = await refresh();
+    state = await refreshed("not-started");
     assert.equal(state.status.code, "not-started");
     assert.match(state.status.text, /^OpenDeck is running, but it has not started Deck Link's plugin\. It needs Node 22 or later/);
     assert.match(state.status.more[0], /logs.plugins.io\.github\.catjak\.decklink\.sdPlugin\.log$/);
     // OpenDeck's plugin runs but looks for HubDeck's somewhere else
     writeFileSync(join(half, "status.json"), JSON.stringify({ version: "0.4.0", pid: process.pid, linked: false, hubdeck: { looked: ["/somewhere/else/plugins"], plugin: null } }));
-    state = await refresh();
+    state = await refreshed("not-linked");
     assert.equal(state.status.code, "not-linked");
     assert.match(state.status.more[0], /It does not find this plugin: it looked in \/somewhere\/else\/plugins\. If HubDeck keeps its data somewhere else, set "HubDeck's data folder"/);
     rmSync(join(half, "status.json"));
     rmSync(join(proc, "4242"), { recursive: true });
-    state = await refresh();
+    state = await refreshed("not-running");
     assert.equal(state.status.code, "not-running");
-    assert.equal(count(host.logs, /OpenDeck is not running\. Start it/), 2, "said again when it is so again, not at every look");
+    assert.equal(count(host.logs.slice(logged), /OpenDeck is not running\. Start it/), 2, "said again when it is so again, not at every look");
   });
 
   await check("a press with nothing picked: a sign on the key for a moment, one line for many presses, and the page says what the press did", async () => {
@@ -493,7 +508,7 @@ try {
     assert.deepEqual(host.onDial, [{ context: "knobs.3", words: "Pick an action" }, { context: "keys.7:hold", words: "Lamp Pick an action" }]);
     await sleep(100);
     assert.deepEqual(host.dropped, []);
-    assert.ok(host.logs.some((l) => l === "run.other/knobs.3: not run: Nothing picked yet."), "in the log all the same");
+    await host.until(() => host.logs.includes("run.other/knobs.3: not run: Nothing picked yet."), "the other deck's press in the log all the same");
     for (const context of ["knobs.3", "keys.7:hold"]) host.hide(context);
   });
 
@@ -999,7 +1014,7 @@ try {
     await stopOpenDeck();
     await host.until(() => host.logs.some((l) => /^OpenDeck's Deck Link plugin went away; HubDeck's OpenDeck actions wait for it\.$/.test(l)), "the line");
     await host.until(() => host.looks.get("keys.0").title === "No\nOpenDeck" && host.looks.get("keys.0").image === null, "keys.0 without OpenDeck");
-    assert.equal(host.looks.get("dial").title, "No\nOpenDeck");
+    await host.until(() => host.looks.get("dial").title === "No\nOpenDeck", "the dial without OpenDeck");
     await host.until(() => page.last("state").status.code === "not-running", "the page: OpenDeck is not running", 4000);
     assert.equal(page.last("state").control.standing.text, 'OpenDeck is not linked, so "Desk lamp" cannot run.');
     assert.deepEqual(page.received.findLast((p) => p.type === "pictures").images, {}, "the page's pictures are taken away");
@@ -1023,8 +1038,7 @@ try {
     assert.equal(dev(), id);
     assert.equal(od.devices.get(id).rows, 4, "at the size it had grown to");
     await linked();
-    await host.until(() => host.looks.get("keys.0")?.image === od.deviceImage(dev(), 0) && od.deviceImage(dev(), 0) !== null, "keys.0's picture");
-    assert.equal(host.looks.get("keys.0").title, null);
+    await host.until(() => host.looks.get("keys.0")?.image === od.deviceImage(dev(), 0) && od.deviceImage(dev(), 0) !== null && host.looks.get("keys.0").title === null, "keys.0's picture, without a title");
     await host.until(() => page.last("state").control.slot?.from?.where === "Key 1", "the page still knows where the copy is from");
     const n = od.otherEvents.length;
     await host.press("keys.0");
@@ -1120,9 +1134,11 @@ try {
     await sleep(800);
     assert.equal(count(od.pluginLog, /refused the link/), 1, "said once, though it tries again");
     assert.ok(!/linked to HubDeck's/.test(odLog()));
-    assert.equal(count(host.logs.slice(hostLogged), /refused a link to OpenDeck: it did not prove/), 1, "once on HubDeck's side too");
+    const refused = () => count(host.logs.slice(hostLogged), /refused a link to OpenDeck: it did not prove/);
+    await host.until(refused, "the line on HubDeck's side too");
+    assert.equal(refused(), 1, "once there too");
     // the page meanwhile: OpenDeck's plugin runs and found this one, but is not linked
-    const state = await refresh();
+    const state = await refreshed("not-linked");
     assert.equal(state.status.code, "not-linked");
     assert.deepEqual(state.status.more, ["It links within a few seconds of starting. Press Refresh."]);
     writeFileSync(linkFile, JSON.stringify({ version: 1, port: JSON.parse(good).port, pid: 1 }), { mode: 0o600 });
@@ -1169,7 +1185,7 @@ try {
       s.on("error", () => resolve(text));
     });
     assert.match(answer, /"refused"/);
-    assert.ok(host.logs.slice(hostLogged).some((l) => /refused a link to OpenDeck/.test(l)));
+    await host.until(() => host.logs.slice(hostLogged).some((l) => /refused a link to OpenDeck/.test(l)), "the line in HubDeck's log");
     const n = od.otherEvents.length;
     await host.press("keys.0");
     await od.until(() => events(n, `${dev()}.Keypad.0`).length === 2, "the real link still works");

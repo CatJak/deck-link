@@ -136,13 +136,10 @@ export class FakeHubDeck {
       if (req.method === "POST" && path === "/api/run" && this.mode === "off") return this.#reply(res, 403, RUN_OFF_ANSWER);
       if (req.method === "POST" && path === "/api/run" && this.mode === "run") {
         this.runs.push(parsed);
+        // decided now: an answer given late must not be the one a test sets meanwhile for the next run
+        const [status, answer] = this.nextRun ? [this.nextRun.status, this.nextRun.answer] : this.#run(parsed);
+        this.nextRun = null;
         if (this.runDelay) await new Promise((r) => setTimeout(r, this.runDelay));
-        if (this.nextRun) {
-          const { status, answer } = this.nextRun;
-          this.nextRun = null;
-          return this.#reply(res, status, answer);
-        }
-        const [status, answer] = this.#run(parsed);
         return this.#reply(res, status, answer);
       }
       if (req.method === "POST" && /^\/api\/[A-Za-z0-9]+$/.test(path)) {
@@ -201,6 +198,7 @@ export class FakeHubDeck {
     if (has("control") && has("action")) return [400, { error: "give a control or an action, not both" }];
     if (!has("control") && !has("action")) return [400, fixture.answers.runEmpty.answer];
     let action;
+    let params;
     let onDeck = false;
     if (has("control")) {
       const p = has("profile") ? this.profiles.get(m.profile) ?? [...this.profiles.values()].find((x) => x.name === m.profile) : this.profiles.get(this.index.active);
@@ -208,16 +206,23 @@ export class FakeHubDeck {
       const b = p.controls[m.control];
       if (!b || !b.action) return [404, { error: `${m.control} runs nothing in profile ${JSON.stringify(p.name)}` }];
       action = b.action;
+      params = b.params;
       onDeck = p.id === this.index.active;
     } else {
       if (has("profile")) return [400, { error: "profile goes with control; an action runs with its own params" }];
       action = m.action;
+      params = m.params;
     }
     if (!this.catalog.actions.some((a) => a.id === action)) return [404, { error: `unknown action ${JSON.stringify(action)} (GET /api/catalog lists them)` }];
     if (!onDeck && ON_ITS_CONTROL.includes(action)) return [400, { error: `${action} shows on its own control: run it as a control of a profile the deck shows` }];
+    // a page is one of the profile on the deck, whichever profile the control is of
+    const page = params?.page;
+    if (action === "core.page" && page && !this.profiles.get(this.index.active)?.pages?.some((p) => p.id === page)) return [404, { error: `no page ${JSON.stringify(page)} in the active profile` }];
     const kind = m.kind ?? "press";
     if (!["press", "down", "up", "turn", "slide"].includes(kind)) return [400, { error: "kind is press, down, up, turn or slide" }];
     if (kind === "turn" && !(Number.isInteger(m.value) && m.value !== 0 && Math.abs(m.value) <= 127)) return [400, { error: "a turn's value is its detents, -127 to 127 and not 0" }];
+    // a system monitor's turn and its "next value" press only change what its own control shows; its other press opens the system's monitor
+    if (!onDeck && action === "core.monitor" && (kind === "turn" || params?.press === "next")) return [400, { error: `${action} shows its values on its own control: run it as a control of a profile the deck shows` }];
     return [200, { ok: true }];
   }
 }
@@ -284,6 +289,8 @@ export class FakePluginHost {
     this.received = [];
     /** what HubDeck drops, with why (the `late` rule) */
     this.dropped = [];
+    /** controls that left the screen, until the plugin has heard of it (see `hide`) */
+    this.leaving = new Set();
     /** showOk and showAlert: HubDeck only writes them to its debug log */
     this.flashes = [];
     /** words of controls without a screen, as HubDeck's dial showed them: { context, words } (engine/mod.rs `sdFeedback`) */
@@ -413,8 +420,11 @@ export class FakePluginHost {
       this.received.push(m);
       this.#take(m);
     });
+    ws.on("pong", (context) => this.leaving.delete(context.toString()));
     ws.on("close", () => {
-      if (this.socket === ws) this.socket = null;
+      if (this.socket !== ws) return;
+      this.socket = null;
+      this.leaving.clear();
     });
   }
 
@@ -432,7 +442,7 @@ export class FakePluginHost {
     const mine = shown && shown.action.split("/")[0] === this.uuid;
     const p = m.payload;
     if (["setTitle", "setImage", "setState", "setFeedback", "setFeedbackLayout", "showOk", "showAlert"].includes(m.event) && !mine) {
-      this.dropped.push({ why: `${m.event} for a control that does not show this plugin's action (late)`, m });
+      if (!this.leaving.has(context)) this.dropped.push({ why: `${m.event} for a control that does not show this plugin's action (late)`, m });
       return;
     }
     const look = { ...(this.looks.get(context) ?? {}) };
@@ -573,6 +583,12 @@ export class FakePluginHost {
     const was = this.visible.get(context);
     if (!was) return;
     this.send(this.#words("willDisappear", context));
+    // what was on its way when the control left is dropped too, but is no mistake of the plugin: all
+    // it sent before it heard of this comes before its answer to a ping
+    if (this.socket?.readyState === 1) {
+      this.leaving.add(context);
+      this.socket.ping(context);
+    }
     this.visible.delete(context);
     this.looks.delete(context);
     this.toldLabels.delete(context);

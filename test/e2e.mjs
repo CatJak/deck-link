@@ -8,13 +8,13 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { FakeOpenDeck, PLUGIN_UUID } from "./fake-opendeck.mjs";
+import { FakeOpenDeck, PLUGIN_UUID, copyPlugin } from "./fake-opendeck.mjs";
 import { FakeHubDeck, TINY_PNG, fixture } from "./fake-hubdeck.mjs";
 import { keyPicture } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/key-picture.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const pluginFolder = join(here, "..", "for-opendeck", "io.github.catjak.decklink.sdPlugin");
 const scratch = mkdtempSync(join(tmpdir(), "decklink-"));
+const pluginFolder = copyPlugin(join(here, "..", "for-opendeck", PLUGIN_UUID), join(scratch, PLUGIN_UUID));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // what keys show for HubDeck's two answers (unit.mjs checks what keyPicture makes of them)
 const PICTURE = keyPicture(fixture.answers.previewBinding.answer);
@@ -48,7 +48,13 @@ const folderFromPage = async (settings) => {
   od.globalFromPage(settings);
   await od.until(() => od.received.slice(sent).filter((m) => m.event === "setImage").length >= od.instances.size, "every key drawn again");
 };
-const listsFor = (context, payload = { type: "lists" }) => answerFor(context, payload, "lists");
+const listsFor = async (context, payload = { type: "lists" }) => {
+  const before = od.toPI[context]?.length ?? 0;
+  const lists = await answerFor(context, payload, "lists");
+  // what the fields pick from follows by itself: not to be taken for the answer to what is asked next
+  if (lists.ok) await od.until(() => od.toPI[context].slice(before).some((m) => m.type === "more"), `more for ${context}`);
+  return lists;
+};
 
 try {
   await check("registers as OpenDeck expects and asks for its global settings", async () => {
@@ -265,7 +271,8 @@ try {
     od.keyUp(ptt);
     await od.until(() => hub.runs.length >= n + 2, "the release", 6000);
     assert.deepEqual(runsSince(n).map((r) => r.kind), ["down", "up"]);
-    assert.equal(od.alerts[ptt], 1, "the push that got no answer shows the alert");
+    await od.until(() => od.alerts[ptt], "the alert for the push that got no answer");
+    assert.equal(od.alerts[ptt], 1);
   });
 
   await check("settings changed on the page: a new picture, and the next press runs the new pick", async () => {
@@ -308,6 +315,42 @@ try {
     await od.press(timer);
     await od.until(() => hub.runs.length >= runs + 2, "a push that HubDeck took, and its release");
     assert.equal(await refuse(null, 6), 3, "the release was refused and said again, the next push not");
+  });
+
+  await check("a page that the profile on the deck does not have, and a system monitor turned or set to show the next value: the alert, and HubDeck's reason in the log", async () => {
+    const page = od.addKey({ position: 8, settings: { action: "core.page", params: { page: "tools" }, label: "Tools", inputs: ["press"] } });
+    const stored = od.addKey({ position: 9, settings: { profile: hub.desk, control: "keys.13", label: "Tools page", inputs: ["press"] } });
+    const next = od.addKey({ position: 13, settings: { action: "core.monitor", params: { press: "next" }, label: "CPU", inputs: ["press"] } });
+    const dial = od.addKey({ position: 4, controller: "Encoder", settings: { action: "core.monitor", params: { press: "open" }, label: "CPU", inputs: ["press", "turn"] } });
+    const refused = async (key, act, reason) => {
+      const [alerts, logged] = [od.alerts[key] ?? 0, od.pluginLog.length];
+      await act();
+      await od.until(() => (od.alerts[key] ?? 0) > alerts && reason.test(logSince(logged)), () => `the alert and the line: ${logSince(logged)}`);
+    };
+    const taken = async (act, runs) => {
+      const n = hub.runs.length;
+      await act();
+      await od.until(() => hub.runs.length >= n + runs, "the runs");
+    };
+    // the deck shows the desk, which has the page
+    await taken(() => od.press(page), 2);
+    await taken(() => od.press(stored), 2);
+    // it shows a profile without that page: refused, also as a control stored in the profile that has it
+    hub.index.active = hub.stream;
+    await refused(page, () => od.press(page), /key 9 .*\(down\) failed: no page "tools" in the active profile/);
+    await refused(stored, () => od.press(stored), /key 10 .*\(down\) failed: no page "tools" in the active profile/);
+    hub.index.active = hub.desk;
+    // a system monitor shows its values on a control of the deck only; a press that opens the system's one runs anywhere
+    await refused(next, () => od.press(next), /key 14 .*\(down\) failed: core\.monitor shows its values on its own control: run it as a control of a profile the deck shows/);
+    await refused(dial, () => od.dialRotate(dial, 1), /dial 5 .*\(turn\) failed: core\.monitor shows its values on its own control/);
+    const alerts = od.alerts[dial];
+    await taken(() => (od.dialDown(dial), od.dialUp(dial)), 2);
+    hub.profiles.get(hub.desk).controls["keys.3"] = { action: "core.monitor", params: { press: "next" }, look: {} };
+    od.settingsFromPage(next, { profile: hub.desk, control: "keys.3", label: "CPU", inputs: ["press"] });
+    await taken(() => od.press(next), 2);
+    await sleep(100);
+    assert.deepEqual([od.alerts[page], od.alerts[stored], od.alerts[next], od.alerts[dial]], [1, 1, 1, alerts], "no alert for what HubDeck took");
+    for (const key of [page, stored, next, dial]) od.removeKey(key);
   });
 
   await check("nothing picked: a press shows the alert and runs nothing", async () => {

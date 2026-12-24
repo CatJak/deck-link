@@ -50,7 +50,7 @@
 //   `unsaved`, for a device that is not the plugin's own.
 
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { deflateSync } from "node:zlib";
 import { WebSocketServer } from "ws";
@@ -59,6 +59,22 @@ export const PLUGIN_UUID = "io.github.catjak.decklink.sdPlugin";
 export const ACTION_UUID = "io.github.catjak.decklink.hubdeck";
 /** Another plugin installed in the stand-in's config folder: its actions are the "other" actions. */
 export const STANDIN_PLUGIN = "com.example.standin.sdPlugin";
+
+/** store/mod.rs `save`: into another file first, then put in place, so that the plugin never reads half a file. */
+function writeWhole(file, text) {
+  writeFileSync(`${file}.temp`, text);
+  renameSync(`${file}.temp`, file);
+}
+
+/**
+ * Deck Link's plugin copied from the repository's folder into another one, where it can write its
+ * `status.json` without another test, running beside this one, seeing it. What a plugin that was
+ * run in the repository's folder left there is not copied.
+ */
+export function copyPlugin(source, folder) {
+  cpSync(source, folder, { recursive: true, filter: (src) => !/(link\.json|debug\.txt|status\.json)$/.test(src) });
+  return folder;
+}
 
 /**
  * An OpenDeck config folder for the stand-in: `settings.json` with OpenDeck's version, Deck Link's
@@ -71,7 +87,7 @@ export function furnishConfig(config, { source, version = "2.14.3" }) {
   mkdirSync(join(config, "plugins", STANDIN_PLUGIN, "icons"), { recursive: true });
   mkdirSync(join(config, "plugins", STANDIN_PLUGIN, "pi"), { recursive: true });
   writeFileSync(join(config, "settings.json"), JSON.stringify({ version, language: "en" }));
-  cpSync(source, join(config, "plugins", PLUGIN_UUID), { recursive: true });
+  copyPlugin(source, join(config, "plugins", PLUGIN_UUID));
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#48c"/></svg>';
   writeFileSync(join(config, "plugins", STANDIN_PLUGIN, "icons", "lamp.svg"), svg);
   writeFileSync(join(config, "plugins", STANDIN_PLUGIN, "pi", "lamp.html"), "<!doctype html><title>Lamp</title>");
@@ -215,6 +231,8 @@ export class FakeOpenDeck {
     this.received = [];
     /** messages OpenDeck would drop (wrong context, unknown event, bad payload), with why */
     this.dropped = [];
+    /** instances that went away, until the plugin has heard of it (see `removeKey`) */
+    this.leaving = new Set();
     this.images = {};
     this.titles = {};
     /** context -> the layout a dial has: the name of one of OpenDeck's own, or what is in the plugin's file */
@@ -257,6 +275,7 @@ export class FakeOpenDeck {
     this.port = this.server.address().port;
     this.server.on("connection", (ws) => {
       let first = true;
+      ws.on("pong", (context) => this.leaving.delete(context.toString()));
       ws.on("message", (raw) => {
         let m;
         try {
@@ -318,7 +337,7 @@ export class FakeOpenDeck {
     if (["registerDevice", "deregisterDevice", "keyDown", "keyUp", "encoderChange", "encoderDown", "encoderUp"].includes(m.event)) return this.#fromDeck(m);
     const needsInstance = ["setSettings", "getSettings", "setTitle", "setImage", "setState", "showAlert", "showOk", "sendToPropertyInspector"];
     if (needsInstance.includes(m.event) && !this.#instance(m.context)) {
-      this.dropped.push({ why: `${m.event} for a context that is not an instance of this plugin`, m });
+      if (!this.leaving.has(m.context)) this.dropped.push({ why: `${m.event} for a context that is not an instance of this plugin`, m });
       return;
     }
     switch (m.event) {
@@ -411,6 +430,10 @@ export class FakeOpenDeck {
 
   removeKey(context) {
     this.#event("willDisappear", context);
+    // what was on its way when the key went is dropped too, but is no mistake of the plugin: all it
+    // sent before it heard of this comes before its answer to a ping
+    this.leaving.add(context);
+    this.socket.ping(context);
     this.instances.delete(context);
   }
 
@@ -620,7 +643,7 @@ export class FakeOpenDeck {
       }
     }
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(written, null, 2));
+    writeWhole(file, JSON.stringify(written, null, 2));
   }
 
   /** An instance as OpenDeck keeps it in a profile file, for a slot made with `place`. */
@@ -668,7 +691,7 @@ export class FakeOpenDeck {
       (controller === "Encoder" ? sliders : keys)[Number(position)] = json;
     }
     this.#write(device, this.shown(device), { keys, sliders });
-    writeFileSync(join(this.config, "profiles", `${device}.json`), JSON.stringify({ selected_profile: this.shown(device) }));
+    writeWhole(join(this.config, "profiles", `${device}.json`), JSON.stringify({ selected_profile: this.shown(device) }));
   }
 
   /** What is on the device now: the profile it shows, as its file has it. */

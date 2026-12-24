@@ -165,9 +165,20 @@ async function pageOf(context) {
   return pages.get(context);
 }
 const controller = (context) => (/^(dial|knobs|faders|rollers)/.test(context.split("/").pop()) ? "Encoder" : "Keypad");
-async function state(context, app = SC) {
+async function state(context, app = SC, ms = undefined) {
   const p = await pageOf(context);
-  return answerOf(p, { type: "state", fresh: true, settings: host.visible.get(context)?.settings ?? {}, controller: controller(context) }, "state", app);
+  return answerOf(p, { type: "state", fresh: true, settings: host.visible.get(context)?.settings ?? {}, controller: controller(context) }, "state", app, ms);
+}
+/**
+ * The state of keys.0 once it says `code` (with a text like `text`), asked as Refresh in the page does:
+ * it is answered by a look at StreamController's side that is under way already, if there is one, and
+ * that may have begun before what the test just changed.
+ */
+async function refreshed(code, text = /./) {
+  const end = Date.now() + 5000;
+  let s = await state("keys.0");
+  while (!(s.status.code === code && text.test(s.status.text)) && Date.now() < end) s = await state("keys.0");
+  return s;
 }
 async function pick(context, what) {
   const p = await pageOf(context);
@@ -175,10 +186,25 @@ async function pick(context, what) {
   if (answer.ok) stored(context);
   return answer;
 }
+/**
+ * HubDeck's plugin knows what is on StreamController's deck. It runs nothing there before, though
+ * its controls show their names already. Asked again until it is answered, as the page does: HubDeck
+ * drops what a page sends before a plugin that was just started has connected.
+ */
+async function deckKnown() {
+  const end = Date.now() + 10000;
+  for (let known = false; !known; ) {
+    if (Date.now() > end) throw new Error("timed out waiting for the deck's list on HubDeck's side");
+    const s = await state("keys.0", SC, 500).catch(() => null);
+    known = s?.slotsKnown;
+    if (s && !known) await sleep(20);
+  }
+}
 async function linked() {
   await sc.until(() => /linked to HubDeck's Deck Link plugin/.test(sc.logs.slice(-8).join("\n")), "the link, from StreamController's side");
   await host.until(() => /StreamController's Deck Link plugin linked\./.test(host.logs.slice(-8).join("\n")), "the link, from HubDeck's side", 6000);
   readLink();
+  await deckKnown();
 }
 
 try {
@@ -209,24 +235,26 @@ try {
 
   await check("StreamController there, its plugin not installed, then too old, then installed but StreamController not running, then running without it", async () => {
     mkdirSync(join(scData, "plugins"), { recursive: true });
-    let s = await state("keys.0");
+    let s = await refreshed("half-missing");
     assert.equal(s.status.code, "half-missing");
     assert.equal(s.status.text, `Deck Link's StreamController plugin is not installed in StreamController. Put the folder ${SC_HALF} into ${join(scData, "plugins")}, restart StreamController, then press Refresh.`);
     cpSync(scSource, scHalf, { recursive: true, filter: notRuntime });
     const manifest = json(join(scHalf, "manifest.json"));
     writeFileSync(join(scHalf, "manifest.json"), JSON.stringify({ ...manifest, version: "0.3.0" }));
-    s = await state("keys.0");
+    s = await refreshed("half-old", /0\.3\.0/);
     assert.equal(s.status.code, "half-old");
     assert.match(s.status.text, /is version 0\.3\.0, too old for this one \(0\.4\.1\)/);
     writeFileSync(join(scHalf, "manifest.json"), JSON.stringify(manifest, null, 4));
-    s = await state("keys.0");
+    s = await refreshed("not-running");
     assert.deepEqual([s.status.code, s.status.text], ["not-running", "StreamController is not running. Start it, then press Refresh."]);
     mkdirSync(join(proc, "4243"));
     writeFileSync(join(proc, "4243", "comm"), "StreamControlle\n");
-    s = await state("keys.0");
+    s = await refreshed("not-started");
     assert.equal(s.status.code, "not-started");
     assert.match(s.status.text, /Started at login, StreamController runs without its window and loads only the plugins its pages use: open its window once/);
-    assert.equal(count(host.logs, /StreamController is running, but it has not loaded Deck Link's plugin/), 1);
+    const noted = () => count(host.logs, /StreamController is running, but it has not loaded Deck Link's plugin/);
+    await host.until(noted, "the line in HubDeck's log");
+    assert.equal(noted(), 1);
   });
 
   await check("StreamController's plugin starts: the two link, each says so once; the page says linked and which app is which", async () => {
@@ -287,8 +315,7 @@ try {
     const picture = "data:image/jpeg;base64," + readFileSync(join(here, "..", "for-streamcontroller", "io_github_catjak_decklink", "assets", "action.png")).toString("base64");
     sc.order({ do: "image", control: "key", index: 0, image: picture });
     // a key's picture on a key goes as it is (lib/pictures.mjs `fitted`); on a dial it is framed
-    await host.until(() => host.looks.get("keys.0")?.image === picture, "the picture on the control");
-    assert.equal(host.looks.get("keys.0").title, null);
+    await host.until(() => host.looks.get("keys.0")?.image === picture && host.looks.get("keys.0").title === null, "the picture on the control, without a title");
   });
 
   await check('"Any StreamController action" on HubDeck\'s dial: put on a dial of the deck; turns and pushes pass through', async () => {
@@ -351,11 +378,12 @@ try {
     await host.until(() => host.looks.get("keys.0")?.title === "Not\nlinked", "the control says it");
     await host.press("keys.0");
     await host.press("keys.0");
+    const notRun = () => count(host.logs, /keys\.0: not run: StreamController's Deck Link plugin is not linked/);
+    await host.until(notRun, "the line in HubDeck's log");
     await sleep(100);
-    assert.equal(count(host.logs, /keys\.0: not run: StreamController's Deck Link plugin is not linked/), 1);
+    assert.equal(notRun(), 1);
     rmSync(join(proc, "4243"), { recursive: true });
-    const s = await state("keys.0");
-    assert.equal(s.status.code, "not-running");
+    assert.equal((await refreshed("not-running")).status.code, "not-running");
     sc.start();
     await linked();
     await host.until(() => host.looks.get("keys.0")?.title === "Run\nCommand", "the control shows its action again");
@@ -376,6 +404,7 @@ try {
     await host.until(() => host.child, "HubDeck starts its plugin again", 5000);
     await sc.until(() => count(sc.logs, /linked to HubDeck's Deck Link plugin/) >= 3, "linked again", 8000);
     readLink();
+    await deckKnown();
     await host.until(() => host.looks.get("keys.0")?.title === "Run\nCommand", "the control shows its action again");
   });
 
@@ -388,7 +417,7 @@ try {
     host.resume();
     await sc.until(() => count(sc.logs, /linked to HubDeck's Deck Link plugin/) >= 4, "linked again", 8000);
     readLink();
-    await host.until(() => host.looks.get("keys.8")?.title === "HubDeck\naction", "the deck's list again");
+    await deckKnown();
     const runs = api.runs.length;
     await host.press("keys.8", 60);
     await sc.until(() => api.runs.length >= runs + 2, "HubDeck's keys.1 run on HubDeck's new port");
