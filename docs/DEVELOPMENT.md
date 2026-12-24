@@ -131,22 +131,16 @@ nothing outside the Flatpak sandbox.
 
 ## Environment variables
 
-For tests and unusual setups. Set them in the environment of the app that starts the plugin
-(OpenDeck, HubDeck or StreamController). OpenDeck's Flatpak doesn't pass its environment on to
-Node plugins, so they have no effect there.
+For unusual setups. Set them in the environment of the app that starts the plugin (OpenDeck,
+HubDeck or StreamController). OpenDeck's Flatpak doesn't pass its environment on to Node plugins,
+so they have no effect there.
 
 | Variable | Read by | Effect |
 | --- | --- | --- |
 | `DECKLINK_HUBDECK_FOLDER` | OpenDeck and StreamController plugins | HubDeck's data folder |
 | `DECKLINK_DEBUG=1` | All three plugins | Debug lines on, like `debug.txt` |
-| `DECKLINK_WATCH_MS` | OpenDeck plugin | How often keys waiting for HubDeck check whether it's back (default 15000) |
-| `DECKLINK_LINK_MS` | OpenDeck plugin | How often it retries the link while it's down (default 3000) |
-| `DECKLINK_YOUNG_MS` | OpenDeck plugin | How long a key made for HubDeck is kept although no control uses it yet (default 60000) |
 | `DECKLINK_OPENDECK_FOLDER` | OpenDeck and HubDeck plugins | OpenDeck's config folder |
-| `DECKLINK_SETTLE_MS` | HubDeck plugin | How long OpenDeck may take to start its plugin before the settings page calls it a problem (default 12000) |
-| `DECKLINK_PROC` | HubDeck plugin | A folder read in place of `/proc` to see whether OpenDeck or StreamController is running |
 | `DECKLINK_STREAMCONTROLLER_FOLDER` | HubDeck plugin | StreamController's data folder |
-| `DECKLINK_RUN_SWITCH_MS` | HubDeck plugin | How long it trusts its last reading of the `run` switch (default 2500) |
 
 ## Tests
 
