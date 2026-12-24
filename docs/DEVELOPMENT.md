@@ -30,13 +30,15 @@ OpenDeck plugin (`for-opendeck/io.github.catjak.decklink.sdPlugin`):
 - `lib/action.mjs`: the **HubDeck action**: keys, presses, pictures and the settings page's
   requests.
 - `lib/key-picture.mjs`: what a key shows: HubDeck's drawing (SVG) with HubDeck's font from `fonts/`
-  inside it, or HubDeck's PNG.
+  inside it, or HubDeck's PNG. A dial always gets the PNG: OpenDeck draws dials itself and knows no
+  font inside an SVG.
+- `layouts/dial.json`: how a dial shows HubDeck's picture.
 - `lib/deck.mjs`: Deck Link's deck in OpenDeck (`DeviceNamespace` `vd`, `registerDevice`, then
   `keyDown`/`keyUp` and `encoderChange`/`encoderDown`/`encoderUp`), the lists it gives HubDeck,
   and placing picked actions on free keys. It keeps the last picture OpenDeck sent for each key and
   dial and passes it on.
 - `lib/opendeck-files.mjs`: reads OpenDeck's profiles and plugin manifests for the lists, and
-  writes the one file Deck Link writes, its own deck's profile.
+  writes the files of Deck Link's own deck (its profiles, their pictures and which one is shown).
 - `lib/link.mjs`: the link to the HubDeck plugin.
 - `pi/`: the settings page. It never talks to HubDeck directly: it asks the plugin for the lists
   (`sendToPlugin {type: "lists"}`), receives them through `sendToPropertyInspector`, and saves a
@@ -120,9 +122,9 @@ plugin sends `{type: "key", index, down}` and `{type: "dial", index, event, tick
 
 Putting a pick on the deck: OpenDeck has no message that lets a plugin create an action on a key,
 but it reads a deck's profile files when the deck registers. So Deck Link unregisters its deck
-(`deregisterDevice`; OpenDeck saves it), writes the deck's profile file with the new action in it,
-and registers the deck again under a new id (`vd-hubdeck-2`, `-3`, ...), because OpenDeck's window
-only reads a deck's profile the first time it sees its id.
+(`deregisterDevice`; OpenDeck saves it), copies all the deck's profiles and pictures to a new id
+(`vd-hubdeck-2`, `-3`, ...), with the new action in **Default**, and registers the deck again under
+that id, because OpenDeck's window only reads a deck's profile the first time it sees its id.
 
 Each plugin writes a small `status.json` to its own folder while it runs (version, process id,
 what it found of the other side), which the other plugins read to explain what's missing. The

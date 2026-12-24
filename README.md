@@ -290,8 +290,8 @@ control in HubDeck's own window, which has all the lists, and then pick that con
   the key shows an alert and the log says why. Going to the main page always works.
 - **Actions from Any HubDeck action run on hub 1.** For hub 2, pick one of its controls under
   **Already set in HubDeck**.
-- **On a dial**, OpenDeck shows the action's name above a small (48 x 48) copy of HubDeck's
-  picture. Turns are sent; a fader's slide isn't.
+- **On a dial**, turns are sent; a fader's slide isn't. In OpenDeck, HubDeck's picture is as high as
+  the dial's part of the strip (100 x 100), and a title typed in OpenDeck's window stands over it.
 - **One HubDeck per computer.** Its data folder is found automatically
   (`~/.local/share/dev.hubdeck.app` on Linux); a different one can be set at the bottom of the
   settings.
@@ -335,14 +335,25 @@ its own, **HubDeck (Deck Link)**, and puts each picked action on a free key or d
 never need to open that deck. It starts with 3 rows of 8 keys and 4 dials and grows as needed; a
 slot whose HubDeck control is gone or set to something else gets reused.
 
-So a pick from **Already set in OpenDeck** runs a **copy** of that key, with the settings it had
-when you picked it. The key on your Stream Deck stays as it is, and changing one later doesn't
+So a pick from **Already set in OpenDeck** runs a **copy** of that key, with the settings it has
+when you pick it. The key on your Stream Deck stays as it is, and changing one later doesn't
 change the other: **Update from the original** under **Runs** copies the key again. A toggle keeps
 its own state in the copy. Two HubDeck controls that pick the same OpenDeck key share one copy,
 and its state.
 
+While OpenDeck's window has that key's settings page open, Deck Link can only read what OpenDeck
+last saved, up to 30 seconds ago, and says so under **Runs**. OpenDeck opens the settings pages of
+all keys of the profile it shows, also while its window is hidden in the tray, so you'll see that
+note often. If you just changed the key, wait half a minute and use **Update from the original**.
+
 The deck appears in OpenDeck's deck list at the top left. Actions you drag onto it there can also
 be picked in HubDeck, under **Deck Link's deck in OpenDeck** at the bottom of the settings.
+
+You can add profiles to that deck in OpenDeck, and all of them are kept. Picks always go on the
+profile **Default** (or, if you renamed it, the one with the picked actions), and they only run
+while OpenDeck shows that profile. While it shows another one, a press shows a warning sign and the
+control's settings say which profile to choose. An action you put on another profile at the place of
+a picked one isn't listed in HubDeck.
 
 A **HubDeck action** on Deck Link's own deck isn't run if it would press that deck again (that is,
 if it runs a HubDeck control set to **OpenDeck or StreamController action**), because it would
@@ -367,9 +378,10 @@ happened and what came of it.
 ### Limitations
 
 - **A copy, not the original key** (see above).
-- **Deck Link writes one kind of OpenDeck file**: the profile of its own deck, **HubDeck (Deck
-  Link)**, in OpenDeck's config folder, never a Stream Deck's. It only does so with OpenDeck 2.14
-  and later 2.x, the versions whose file format it was checked against. With other versions the
+- **Deck Link writes only the files of its own deck**, **HubDeck (Deck Link)**, in OpenDeck's config
+  folder: its profiles (`profiles/vd-hubdeck-N/`), which one is shown (`profiles/vd-hubdeck-N.json`)
+  and their pictures (`images/vd-hubdeck-N/`), never a Stream Deck's. It only does so with OpenDeck
+  2.14 and later 2.x, the versions whose file format it was checked against. With other versions the
   settings page says so and nothing is written; you can still drag actions onto the deck yourself
   and pick them under **Deck Link's deck in OpenDeck**.
 - **While OpenDeck's window shows the deck HubDeck (Deck Link)**, OpenDeck holds the settings pages
@@ -677,7 +689,8 @@ StreamController is running and holding the deck, or was killed and left it with
    ```
 
    The first line says which Node version runs the plugin. A press HubDeck refuses is logged with
-   HubDeck's reason. HubDeck stopping and coming back is logged once each, not on every press.
+   HubDeck's reason, once per key until a press of it works again. HubDeck stopping and coming back
+   is logged once each, not on every press.
 
 2. Look at the top of the key's settings:
 
@@ -692,6 +705,10 @@ StreamController is running and holding the deck, or was killed and left it with
    The settings page notices the switch going off at the next key press, when it's opened, and on
    **Refresh**. The log gets one line when it's off, however often the key is pressed, and one when
    presses go through again.
+
+   A line in the log like `HubDeck is not running. Port 41234, where it was, belongs to another user
+   of this computer: nothing is sent to it.` means that HubDeck has quit and a program of another
+   user has its old port. Start HubDeck: it takes a new one.
 
 3. Check that your HubDeck has `run`. This asks it to run nothing:
 
