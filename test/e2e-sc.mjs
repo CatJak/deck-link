@@ -221,7 +221,7 @@ try {
   await host.start();
 
   await check("StreamController not on this computer: the page says so and where it looked; OpenDeck's words are OpenDeck's", async () => {
-    await host.until(() => host.logs.some((l) => /^Deck Link 0\.4\.1 started \(Node v[\d.]+\); OpenDeck's Deck Link plugin links on port \d+, StreamController's on port \d+\.$/.test(l)), "the start line");
+    await host.until(() => host.logs.some((l) => /^Deck Link 0\.4\.2 started \(Node v[\d.]+\); OpenDeck's Deck Link plugin links on port \d+, StreamController's on port \d+\.$/.test(l)), "the start line");
     const s = await state("keys.0");
     assert.deepEqual([s.linked, s.status.code, s.status.level], [false, "no-app", "bad"]);
     assert.match(s.status.text, /^StreamController was not found on this computer\./);
@@ -243,7 +243,7 @@ try {
     writeFileSync(join(scHalf, "manifest.json"), JSON.stringify({ ...manifest, version: "0.3.0" }));
     s = await refreshed("half-old", /0\.3\.0/);
     assert.equal(s.status.code, "half-old");
-    assert.match(s.status.text, /is version 0\.3\.0, too old for this one \(0\.4\.1\)/);
+    assert.match(s.status.text, /is version 0\.3\.0, too old for this one \(0\.4\.2\)/);
     writeFileSync(join(scHalf, "manifest.json"), JSON.stringify(manifest, null, 4));
     s = await refreshed("not-running");
     assert.deepEqual([s.status.code, s.status.text], ["not-running", "StreamController is not running. Start it, then press Refresh."]);
