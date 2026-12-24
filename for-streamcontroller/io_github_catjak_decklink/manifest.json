@@ -1,7 +1,7 @@
 {
     "id": "io_github_catjak_decklink",
     "name": "Deck Link",
-    "version": "0.4.1",
+    "version": "0.4.2",
     "author": "CatJak",
     "github": "https://github.com/CatJak/deck-link",
     "minimum-app-version": "1.5.0-beta.16",

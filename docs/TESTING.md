@@ -412,7 +412,7 @@ grep "Deck Link" ~/.var/app/com.core447.StreamController/data/logs/logs.log | ta
 
 It should show, from this start:
 
-- `Deck Link: Deck Link 0.4.1 loaded (StreamController 1.5.0-beta.16).`
+- `Deck Link: Deck Link 0.4.2 loaded (StreamController 1.5.0-beta.16).`
 - `Deck Link: HubDeck's Deck Link plugin found in ~/.local/share/dev.hubdeck.app/plugins/...`
 - `Deck Link: added the deck "HubDeck (Deck Link)" to StreamController (4 x 8 keys, 4 dials); ...`
 - `Deck Link: linked to HubDeck's Deck Link plugin (port ...).`
@@ -766,7 +766,7 @@ again.
 head -n 5 ~/.local/share/opendeck/logs/plugins/io.github.catjak.decklink.sdPlugin.log
 ```
 
-The first line should be `Deck Link 0.4.1 starting (Node v22...`. In OpenDeck, the list on the
+The first line should be `Deck Link 0.4.2 starting (Node v22...`. In OpenDeck, the list on the
 right should have a group **Deck Link** with **HubDeck action**. While HubDeck's Deck Link plugin
 is not installed (step 2 and step 31 install it), the log also says so once: that is expected.
 
@@ -887,7 +887,7 @@ leaves the list.
 ## 31. OpenDeck: install the HubDeck plugin
 
 From here on, HubDeck's controls run OpenDeck's actions. OpenDeck's Deck Link plugin must be the
-one of this version (step 19 copied it; its log's first line says `Deck Link 0.4.1 starting`).
+one of this version (step 19 copied it; its log's first line says `Deck Link 0.4.2 starting`).
 
 Step 2 installed Deck Link's HubDeck plugin and turned on its debug lines. If you skipped it,
 install the plugin as in the README's [HubDeck](../README.md#hubdeck); the command for the debug
@@ -897,12 +897,12 @@ lines is in step 2. Then:
 grep "io.github.catjak.decklink" ~/.local/share/dev.hubdeck.app/logs/hubdeck.log | tail -n 8
 ```
 
-It should show `Stream Deck plugin io.github.catjak.decklink.for-hubdeck 0.4.1 started`,
+It should show `Stream Deck plugin io.github.catjak.decklink.for-hubdeck 0.4.2 started`,
 `plugin io.github.catjak.decklink.for-hubdeck connected`, then
-`plugin io.github.catjak.decklink.for-hubdeck: Deck Link 0.4.1 started (Node v22...)`, and, as
+`plugin io.github.catjak.decklink.for-hubdeck: Deck Link 0.4.2 started (Node v22...)`, and, as
 OpenDeck is running, `OpenDeck's Deck Link plugin linked.` a few seconds later.
 
-OpenDeck needs no restart if it runs the 0.4.1 plugin already. Its Deck Link log (the terminal of
+OpenDeck needs no restart if it runs the 0.4.2 plugin already. Its Deck Link log (the terminal of
 step 20) should say, within a few seconds: `HubDeck's Deck Link plugin found in ...`,
 `added the deck "HubDeck (Deck Link)" to OpenDeck (3 x 8 keys, 4 dials, id vd-hubdeck).` and
 `linked to HubDeck's Deck Link plugin`.

@@ -1,7 +1,7 @@
 {
   "Name": "Deck Link",
   "Author": "CatJak",
-  "Version": "0.4.1",
+  "Version": "0.4.2",
   "Description": "For HubDeck: a control runs an action of OpenDeck or StreamController and shows its picture. Needs OpenDeck or StreamController with Deck Link's plugin for it on the same computer.",
   "URL": "https://github.com/CatJak/deck-link",
   "UUID": "io.github.catjak.decklink.for-hubdeck",

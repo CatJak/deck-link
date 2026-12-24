@@ -274,7 +274,7 @@ try {
     assert.equal(count(host.logs, /StreamController's Deck Link plugin linked\./), 1);
     assert.equal(count(sc.logs, /linked to HubDeck's Deck Link plugin/), 1);
     const status = json(join(scHalf, "status.json"));
-    assert.deepEqual([status.version, status.linked, status.deck], ["0.4.1", true, true]);
+    assert.deepEqual([status.version, status.linked, status.deck], ["0.4.2", true, true]);
   });
 
   await check('"Already set in StreamController" and "Any StreamController action": the lists, without Deck Link\'s own action', async () => {

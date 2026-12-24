@@ -388,7 +388,7 @@ try {
     await host.until(() => host.looks.get("keys.0")?.title === "Pick an\naction", "a control with nothing picked says so");
     assert.equal(host.looks.get("keys.0").image, null, "with the plugin's own picture");
     const status = json(join(installed, "status.json"));
-    assert.deepEqual([status.version, status.problem, status.pid], ["0.4.1", null, host.child.pid]);
+    assert.deepEqual([status.version, status.problem, status.pid], ["0.4.2", null, host.child.pid]);
   });
 
   await check("the link file: next to HubDeck's plugins folder, not in the folder HubDeck serves; for this user only; the port and the token", async () => {
@@ -525,7 +525,7 @@ try {
     assert.match(state.chain[3].text, /^The two plugins are linked \(since \d\d:\d\d:\d\d\)\.$/);
     assert.equal(count(host.logs, /^OpenDeck's Deck Link plugin linked\.$/), 1);
     const status = json(join(half, "status.json"));
-    assert.deepEqual([status.version, status.linked, status.hubdeck.plugin], ["0.4.1", true, installed]);
+    assert.deepEqual([status.version, status.linked, status.hubdeck.plugin], ["0.4.2", true, installed]);
   });
 
   let lists;

@@ -419,12 +419,12 @@ await test("the link: a program without the token gets a few lines, one bad line
 
 await test("one version in the three manifests and package.json", () => {
   const version = json(join(root, "package.json")).version;
-  assert.equal(version, "0.4.1");
+  assert.equal(version, "0.4.2");
   assert.equal(json(join(sd, "manifest.json")).Version, version);
   assert.equal(json(join(hd, "manifest.json")).Version, version);
   assert.equal(json(join(sc, "manifest.json")).version, version);
   assert.equal(json(join(root, "package-lock.json")).version, version);
-  // nothing in the links changed since 0.4.0: a half of 0.4.0 still links with the others of this version
+  // what the links say more since 0.4.0 can be left out: a half of 0.4.0 still links with the others of this version
   assert.deepEqual([NEEDS, SC_NEEDS], ["0.4.0", "0.4.0"], "the first versions of the other halves that HubDeck's half links with");
   assert.ok(atLeast(version, NEEDS) && atLeast(version, SC_NEEDS));
 });

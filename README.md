@@ -12,7 +12,7 @@ both directions. It is made of three plugins, one for each app:
   either a key you already set up there or any action from that app's plugins. A press runs it in
   that app, and the HubDeck control shows that app's picture for it.
 
-Current version: 0.4.1.
+Current version: 0.4.2.
 
 Each app gets its own plugin. To install one, copy its folder and restart the app; nothing needs to
 be built.
@@ -759,8 +759,8 @@ key's settings or the settings page.
    grep "io.github.catjak.decklink" ~/.local/share/dev.hubdeck.app/logs/hubdeck.log | tail -n 30
    ```
 
-   `Stream Deck plugin io.github.catjak.decklink.for-hubdeck 0.4.1 started` means HubDeck started
-   it, `Deck Link 0.4.1 started (Node v22...)` that it connected to HubDeck, and `OpenDeck's Deck
+   `Stream Deck plugin io.github.catjak.decklink.for-hubdeck 0.4.2 started` means HubDeck started
+   it, `Deck Link 0.4.2 started (Node v22...)` that it connected to HubDeck, and `OpenDeck's Deck
    Link plugin linked.` that both plugins are talking. Each control logs once what it was set to,
    and once that its first press went through. A press that can't go through is logged with the
    reason, once.
@@ -815,7 +815,7 @@ And for StreamController:
    grep "Deck Link" ~/.var/app/com.core447.StreamController/data/logs/logs.log | tail -n 30
    ```
 
-   `Deck Link 0.4.1 loaded (StreamController 1.5.0-beta.16).` means StreamController loaded it,
+   `Deck Link 0.4.2 loaded (StreamController 1.5.0-beta.16).` means StreamController loaded it,
    `HubDeck found in ... (port ...)` that it reaches HubDeck, `linked to HubDeck's Deck Link
    plugin` that HubDeck controls can run StreamController actions, and `added the deck "HubDeck
    (Deck Link)"` that Deck Link's deck is there. Each change is logged once, not on every press.

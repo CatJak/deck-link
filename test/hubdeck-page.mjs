@@ -336,7 +336,7 @@ export function stateOf({ app = "opendeck", linked = true, slot = null, slots = 
   return {
     type: "state",
     app,
-    version: "0.4.1",
+    version: "0.4.2",
     linked,
     status,
     chain: [],

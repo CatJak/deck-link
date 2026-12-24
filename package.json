@@ -1,6 +1,6 @@
 {
   "name": "deck-link",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Connects OpenDeck and StreamController with HubDeck: a Stream Deck key runs a HubDeck action, and a HubDeck control runs an OpenDeck or StreamController action",
   "scripts": {
     "test": "node test/syntax.mjs && node test/unit.mjs && node test/e2e.mjs && node test/e2e-deck.mjs && node test/e2e-sc.mjs",
