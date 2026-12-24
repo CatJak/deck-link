@@ -408,6 +408,11 @@ button:hover {
   text-overflow: ellipsis;
 }
 
+/* on the picked row's blue the dimmed colour cannot be read (2.9 to 1; this has 4.6) */
+.item[aria-selected="true"] .more {
+  color: #c4c4c4;
+}
+
 .item .tag {
   flex: 0 0 auto;
   padding: 0 4px;

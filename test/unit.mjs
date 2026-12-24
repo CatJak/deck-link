@@ -812,6 +812,25 @@ await test("HubDeck's settings page: a plugin that comes late, or dies while it 
   assert.equal(page.asked("inspect", from).length, 0);
 });
 
+await test("HubDeck's settings page: the second line of the picked row can be read on its blue", () => {
+  const css = readFileSync(join(hd, "pi", "pi.css"), "utf8");
+  const value = (rule, property) => {
+    const found = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].findLast(([, name]) => name.replace(/\/\*[^]*?\*\//g, "").trim() === rule);
+    const said = new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+);`).exec(found?.[2] ?? "")?.[1] ?? null;
+    const name = /^var\((--[\w-]+)\)$/.exec(said ?? "")?.[1];
+    return name ? value(":root", name) : said;
+  };
+  // WCAG 2: the light of a colour, and the contrast of two
+  const light = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+  const text = value('.item[aria-selected="true"] .more', "color") ?? value(".item .more", "color");
+  const ratio = contrast(text, value('.item[aria-selected="true"]', "background"));
+  assert.ok(ratio >= 4.5, `${ratio.toFixed(2)} to 1`);
+});
+
 await test("OpenDeck's files: which versions Deck Link writes for, and what a profile file must look like", () => {
   for (const ok of ["2.14.0", "2.14.3", "2.15.1", "2.99.0"]) assert.ok(checkedVersion(ok), ok);
   for (const no of ["2.13.9", "3.0.0", "1.14.0", "", null, "2.14", "v2.14.3"]) assert.ok(!checkedVersion(no), String(no));
