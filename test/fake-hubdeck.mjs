@@ -136,13 +136,10 @@ export class FakeHubDeck {
       if (req.method === "POST" && path === "/api/run" && this.mode === "off") return this.#reply(res, 403, RUN_OFF_ANSWER);
       if (req.method === "POST" && path === "/api/run" && this.mode === "run") {
         this.runs.push(parsed);
+        // decided now: an answer given late must not be the one a test sets meanwhile for the next run
+        const [status, answer] = this.nextRun ? [this.nextRun.status, this.nextRun.answer] : this.#run(parsed);
+        this.nextRun = null;
         if (this.runDelay) await new Promise((r) => setTimeout(r, this.runDelay));
-        if (this.nextRun) {
-          const { status, answer } = this.nextRun;
-          this.nextRun = null;
-          return this.#reply(res, status, answer);
-        }
-        const [status, answer] = this.#run(parsed);
         return this.#reply(res, status, answer);
       }
       if (req.method === "POST" && /^\/api\/[A-Za-z0-9]+$/.test(path)) {
