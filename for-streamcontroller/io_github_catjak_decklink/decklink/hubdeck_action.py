@@ -284,7 +284,7 @@ class SettingsArea:
         self.picture_rows = []
         # the lists are open while nothing is picked; once something is, "Change…" opens them
         self.picker_open = not pick_of(self.settings)
-        self.form = Form(lambda: self.lists, lambda: self.more, self.find_action, self.service, log=action.plugin_base.log)
+        self.form = Form(lambda: self.lists, lambda: self.more, self.find_action, self.service, log=action.plugin_base.log, ask_playlists=self._ask_playlists)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=8, margin_bottom=8, margin_start=4, margin_end=4)
         box.connect("destroy", self._gone)
@@ -419,11 +419,20 @@ class SettingsArea:
             if fresh:
                 self.action.draw()
             if lists.get("ok"):
-                # after the lists, so that a slow one (Spotify's playlists) holds nothing up
-                more = self.service.pick_lists(fresh=fresh)
-                GLib.idle_add(self._more_loaded, more)
+                # after the lists, so that a slow one holds nothing up
+                self.service.pick_lists(fresh=fresh)
+                GLib.idle_add(self._more_loaded)
 
         threading.Thread(target=work, name="DeckLinkLists", daemon=True).start()
+
+    def _ask_playlists(self):
+        """A field for Spotify's playlists shows: its "Pick…" button comes once HubDeck has given them."""
+
+        def work():
+            self.service.playlists()
+            GLib.idle_add(self._more_loaded)
+
+        threading.Thread(target=work, name="DeckLinkPlaylists", daemon=True).start()
 
     def _loaded(self, lists):
         self.asking = False
@@ -443,7 +452,8 @@ class SettingsArea:
             self.action.draw()
         return False
 
-    def _more_loaded(self, more):
+    def _more_loaded(self):
+        more = self.service.more()
         if self.alive and more != self.more:
             self.more = more
             self.form.refresh_pickers()

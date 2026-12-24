@@ -632,12 +632,31 @@ class KeyRunsTest(unittest.TestCase):
         self.assertEqual(picks["playlists"], [])
         self.assertFalse(picks["playlistsConnected"])
         asked = len(self.api.requests)
-        self.assertIs(self.service.pick_lists(), picks)
+        self.assertEqual(self.service.pick_lists(), picks)
         self.assertEqual(len(self.api.requests), asked)
         # HubDeck away: empty lists, the fields are typed then
         self.api.stop()
         away = self.service.pick_lists(fresh=True)
         self.assertEqual([away[k] for k in ("programs", "apps", "games", "playlists")], [[], [], [], []])
+
+    def test_spotify_s_playlists_are_asked_for_only_when_wanted(self):
+        # HubDeck answers nothing else, a press neither, while it asks Spotify for them (up to 6 s)
+        self.api.playlists = {"connected": True, "playlists": [{"name": "Morning", "playlist": "spotify:playlist:1"}]}
+        asked = lambda: [r["path"] for r in self.api.requests].count("/api/spotify/playlists")  # noqa: E731
+        self.service.lists()
+        self.service.pick_lists()
+        self.service.pick_lists(fresh=True)
+        self.assertEqual(asked(), 0)
+        morning = [{"value": "spotify:playlist:1", "label": "Morning"}]
+        self.assertEqual(self.service.playlists()["playlists"], morning)
+        self.assertEqual(self.service.playlists()["games"][0]["label"], "Counter-Strike 2")
+        self.assertEqual(self.service.pick_lists()["playlists"], morning, "kept beside the other lists")
+        self.assertEqual(asked(), 1)
+        # Refresh in the settings
+        self.service.forget()
+        self.assertEqual(self.service.more()["playlists"], [])
+        self.service.playlists()
+        self.assertEqual(asked(), 2)
 
     def test_the_lists_for_the_settings(self):
         lists = self.service.lists()
@@ -954,6 +973,21 @@ class InStreamControllerTest(unittest.TestCase):
         self.assertFalse(deck.press_key(7, True))
         self.assertFalse(deck.dial(1, "turn", 1))
         self.assertEqual(self.log.count("a press of key 8 did nothing"), 1, self.log.lines)
+
+    def test_playlists_are_wanted_when_a_field_for_them_shows(self):
+        form = self.app.hubdeck_form
+        asked = []
+        drawn = form.Form(lambda: None, lambda: None, lambda action: None, None, ask_playlists=lambda: asked.append(True))
+        entry = form.Gtk.Entry.return_value
+        for param, wanted in (({"key": "playlist", "type": "named", "what": "spotify.playlist"}, [True]), ({"key": "scene", "type": "named", "what": "obs.scene"}, [])):
+            entry.reset_mock()
+            asked.clear()
+            drawn.text_field(self.app.hubdeck_fields.field_of(param), "", lambda *_: None)
+            self.assertEqual(asked, [], "a field that is only made may be hidden")
+            for connected in entry.connect.call_args_list:
+                if connected.args[0] == "map":
+                    connected.args[1](entry)
+            self.assertEqual(asked, wanted)
 
     def test_a_drawing_is_tried_when_streamcontroller_starts(self):
         plugin = self.plugin()

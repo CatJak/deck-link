@@ -44,12 +44,14 @@ class Form:
 
     `lists()`: HubDeck's lists as the settings area has them now, or None; `more()`: HubDeck's
     programs, games and playlists, or None while they are not read yet; `find_action(id)`: an
-    action of the lists as `(group, item)`; `service`: HubDeckService, for giving HubDeck a picture.
+    action of the lists as `(group, item)`; `service`: HubDeckService, for giving HubDeck a picture;
+    `ask_playlists()`: a field for Spotify's playlists shows (they are asked for only then).
     """
 
-    def __init__(self, lists, more, find_action, service, log=None):
+    def __init__(self, lists, more, find_action, service, log=None, ask_playlists=None):
         self._lists = lists
         self._more = more
+        self._ask_playlists = ask_playlists or (lambda: None)
         self.find_action = find_action
         self.service = service
         self._log = log or (lambda line: None)
@@ -269,6 +271,9 @@ class Form:
                 on_set(v, False)
 
             line.append(self.pick_button(field["from"], pick, "Pick…"))
+        if field.get("from") == "playlists":
+            # "map": GTK shows the field now, and not only the ones beside it
+            entry.connect("map", lambda _entry: self._ask_playlists())
         if said is None:
             return line
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)

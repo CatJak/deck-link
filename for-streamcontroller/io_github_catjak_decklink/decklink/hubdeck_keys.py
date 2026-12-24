@@ -53,9 +53,14 @@ class HubDeckService:
         self._key_pictures = KeyPictures(log, self._debug)
         # what keys showed last, by their pick; empty when HubDeck had no picture of it
         self._last_pictures = Kept()
+        # HubDeck's programs and games, as it gave them: `(apps, games)`
         self._pick_lists = None
         self._pick_lists_at = 0.0
         self._pick_lists_loading = threading.Lock()
+        # Spotify's playlists, once settings showed a field for them
+        self._playlists = None
+        self._playlists_at = 0.0
+        self._playlists_loading = threading.Lock()
         # why HubDeck takes no run at all ("run-off", "no-run"), said once until a run goes through again
         self._no_runs = None
 
@@ -93,26 +98,49 @@ class HubDeckService:
 
     def pick_lists(self, fresh=False):
         """
-        HubDeck's programs, games and playlists for the fields that pick from them; each list that
-        cannot be read is left empty (its field is typed then). Asked after the lists, so that a
-        slow one (Spotify) never holds the settings up.
+        HubDeck's programs and games for the fields that pick from them; each list that cannot be
+        read is left empty (its field is typed then). Asked after the lists, so that a slow one
+        never holds the settings up. Returns `more()`.
         """
         with self._pick_lists_loading:
             with self._lock:
-                if not fresh and self._pick_lists is not None and time.time() - self._pick_lists_at < PICK_LISTS_FOR_S:
-                    return self._pick_lists
+                kept = not fresh and self._pick_lists is not None and time.time() - self._pick_lists_at < PICK_LISTS_FOR_S
+            if not kept:
+                lists = (self._read(self.hd.apps), self._read(self.hd.games))
+                with self._lock:
+                    self._pick_lists = lists
+                    self._pick_lists_at = time.time()
+        return self.more()
 
-            def read(call):
-                try:
-                    return call()
-                except Exception:  # noqa: BLE001 - a list that cannot be read is an empty list
-                    return None
-
-            lists = pick_lists(read(self.hd.apps), read(self.hd.games), read(self.hd.playlists))
+    def playlists(self):
+        """
+        Spotify's playlists, for a field that settings show, and only then: HubDeck asks Spotify each
+        time and waits up to 6 s for it (HubDeck: api.rs, `/api/spotify/playlists`), and its local
+        API answers nothing else meanwhile, a press neither (plugins.rs, `serve_http`). One that
+        could not be read is not asked for again at once either. Returns `more()`.
+        """
+        with self._playlists_loading:
             with self._lock:
-                self._pick_lists = lists
-                self._pick_lists_at = time.time()
-            return lists
+                kept = time.time() - self._playlists_at < PICK_LISTS_FOR_S
+            if not kept:
+                playlists = self._read(self.hd.playlists)
+                with self._lock:
+                    self._playlists = playlists
+                    self._playlists_at = time.time()
+        return self.more()
+
+    @staticmethod
+    def _read(call):
+        try:
+            return call()
+        except Exception:  # noqa: BLE001 - a list that cannot be read is an empty list
+            return None
+
+    def more(self):
+        """What fields pick from beside the lists, as far as it was asked for (hubdeck_fields.py `pick_lists`)."""
+        with self._lock:
+            apps, games = self._pick_lists or (None, None)
+            return pick_lists(apps, games, self._playlists)
 
     def catalog(self):
         with self._lock:
@@ -131,6 +159,8 @@ class HubDeckService:
             self._lists = None
             self._pictures = {}
             self._pick_lists = None
+            self._playlists = None
+            self._playlists_at = 0.0
 
     def lists(self, fresh=False):
         """
