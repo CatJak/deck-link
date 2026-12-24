@@ -323,7 +323,9 @@ either one restarts. This section covers OpenDeck; the StreamController differen
    (for example, **Run Command**'s commands). What you enter there is saved in OpenDeck.
 
 **Find** filters by name, position, plugin or deck. **Refresh** reloads OpenDeck's lists and checks
-again for anything missing.
+again for anything missing. In a list, the arrow keys, Home and End move from row to row, and Enter
+or Space picks. A pick that gets no answer is given up after 20 seconds, or at once with
+**Refresh**.
 
 Dials can be picked for HubDeck's dial, a knob or a key, and keys for a dial: a turn reaches
 OpenDeck as a turn and a push as a push.
@@ -362,7 +364,8 @@ that run a **HubDeck action** aren't offered in HubDeck's list.
 
 ### What the HubDeck control shows
 
-When it can't show OpenDeck's picture, the control shows Deck Link's icon with a title:
+A label you give the control in HubDeck stays on it, over OpenDeck's picture. When it can't show
+OpenDeck's picture, the control shows Deck Link's icon with a title:
 
 | Title | Meaning |
 | --- | --- |
@@ -372,7 +375,8 @@ When it can't show OpenDeck's picture, the control shows Deck Link's icon with a
 | **For OpenDeck** | This is the OpenDeck plugin, installed in HubDeck by mistake. |
 
 A press that can't go through also shows a warning sign on the control for a moment (HubDeck has
-no alert of its own for plugins), and the settings page shows under **Runs** when the last press
+no alert of its own for plugins). A knob or a hold gesture has no picture, so HubDeck's dial says it
+instead, for example **No OpenDeck**. The settings page shows under **Runs** when the last press
 happened and what came of it.
 
 ### Limitations
@@ -391,7 +395,9 @@ happened and what came of it.
   inner actions are set) and then picked under **Already set in OpenDeck**. They aren't offered
   under **Any OpenDeck action**.
 - **An action's settings page is its plugin's own page**, made for OpenDeck's wider panel. It's
-  fitted into HubDeck's panel and scaled down if it needs more room.
+  fitted into HubDeck's panel and scaled down if it needs more room. What it opens in a new window
+  (a help page, for example) opens in your browser. A page that waits for an answer from that window
+  (some logins) has to be set up in OpenDeck.
 - **Pictures are OpenDeck's**, 144 x 144 for a key and 200 x 100 for a dial, scaled to HubDeck's
   screens. A key's picture on HubDeck's round dial, or a dial's picture on a key, is shown whole
   on black.
@@ -779,6 +785,7 @@ The message at the top of the settings page, for OpenDeck:
 | Deck Link's OpenDeck plugin is not installed in OpenDeck | Copy the folder it names into the plugins folder it names, and restart OpenDeck. |
 | Deck Link's OpenDeck plugin is version ..., too old | Copy this version's folder over it and restart OpenDeck. |
 | OpenDeck is not running | Start OpenDeck. |
+| OpenDeck's Deck Link plugin is not running, and on this system Deck Link cannot see whether OpenDeck is | macOS and Windows only. Start OpenDeck. If it runs already, install Node 22 or later where OpenDeck finds it and restart OpenDeck. The line below names the plugin's log. |
 | OpenDeck is running, but it has not started Deck Link's plugin | Node 22 or later is missing where OpenDeck looks for it. With Node 20 or 21 the plugin's log (named in the line below) says so; with no Node or an older one, OpenDeck's own log in `~/.local/share/opendeck/logs/` does. |
 | OpenDeck's Deck Link plugin is running but has not linked with HubDeck yet | Wait a few seconds. If it stays, the line below says where that plugin looks for HubDeck. |
 | Linked to OpenDeck ..., but Deck Link puts nothing on its deck by itself here | This OpenDeck stores its profiles in a format Deck Link wasn't checked against. Drag actions onto the deck **HubDeck (Deck Link)** in OpenDeck's window and pick them under **Deck Link's deck in OpenDeck**. |

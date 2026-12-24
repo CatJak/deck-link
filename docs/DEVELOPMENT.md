@@ -112,13 +112,17 @@ The link between the plugins is TCP on `127.0.0.1`, one JSON object per line. Th
 listens on a port the system picks and writes it, with a token, to
 `<HubDeck's data folder>/deck-link/link.json` (for StreamController,
 `deck-link/streamcontroller/link.json`). The other plugin reads the file and connects, and each
-side proves with HMAC-SHA256 over a nonce that it knows the token. The OpenDeck plugin then sends
-`{type: "deck"}` (its keys and dials), `{type: "slots"}` (what's on them) and
-`{type: "image", control, index, image}` for each picture, and answers `list` (the two lists),
-`place` (put a pick on the deck) and `inspect` (how to reach an action's settings page). The HubDeck
-plugin sends `{type: "key", index, down}` and `{type: "dial", index, event, ticks}` and gets
-`{type: "pressed", ok}` back for each. The comments at the top of `lib/link.mjs` and
-`lib/deck.mjs` have the details.
+side proves with HMAC-SHA256 over a nonce that it knows the token. Until a program has proved it, it
+may send 4 KB, and the first line that isn't the link's own closes the connection. At most 64
+connections may wait for that proof.
+
+The OpenDeck plugin then sends `{type: "deck"}` (its keys and dials), `{type: "slots"}` (what's on
+them) and `{type: "image", control, index, image}` for each picture, and answers `list` (the two
+lists), `place` (put a pick on the deck) and `inspect` (how to reach an action's settings page). The
+HubDeck plugin sends `{type: "key", index, down}` and `{type: "dial", index, event, ticks}` and gets
+`{type: "pressed", ok}` back for each push. The answer to `place` may hold a `note` and `pressed` a
+`why`, each a sentence for the user. The comments at the top of `lib/link.mjs` and `lib/deck.mjs`
+have the details.
 
 Putting a pick on the deck: OpenDeck has no message that lets a plugin create an action on a key,
 but it reads a deck's profile files when the deck registers. So Deck Link unregisters its deck
@@ -150,7 +154,8 @@ The tests start the OpenDeck plugin the way OpenDeck does, against a stand-in Op
 stand-in HubDeck that answers as a real HubDeck test copy did (`test/fixtures`). For the HubDeck
 plugin they also play HubDeck's plugin host and settings panel (`test/fake-hubdeck.mjs`,
 `test/e2e-deck.mjs`; the HubDeck and OpenDeck source files they follow are named at the top of
-each).
+each). `test/hubdeck-page.mjs` and `test/opendeck-page.mjs` run the scripts of the two settings pages
+without a browser, for the unit tests.
 
 ```bash
 npm install
