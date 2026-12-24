@@ -48,6 +48,8 @@
     /** counts the picks, so that only the last one is given up */
     picks: 0,
     problem: "",
+    /** what the app's plugin said about the last pick, which went well */
+    note: "",
     drawn: {},
     /** list -> the row (its `data-key`) the focus was on last */
     at: {},
@@ -275,7 +277,7 @@
       const same = !c.last.ok && c.last.text === `not run: ${standing.text}`;
       box.append(el("div", { class: c.last.ok ? "note" : "gone", text: `Last press ${new Date(c.last.at).toTimeString().slice(0, 8)}: ${same ? "not run." : c.last.text}` }));
     }
-    if (page.problem) box.append(el("div", { class: "gone", text: page.problem }));
+    if (page.problem || page.note) box.append(el("div", { class: "gone", text: page.problem || page.note }));
   }
 
   // ---------- the lists (each in a frame of its own) ----------
@@ -561,6 +563,7 @@
   function working(text) {
     page.busy = text;
     page.problem = "";
+    page.note = "";
     const pick = ++page.picks;
     setTimeout(() => {
       if (!page.busy || pick !== page.picks) return;
@@ -839,6 +842,7 @@
     page.lists = null;
     page.drawn = {};
     page.problem = "";
+    page.note = "";
     const state = current();
     if (state && state.linked) askLists(false);
     else if (!state) askState(app);
@@ -909,6 +913,7 @@
     } else if (p.type === "picked") {
       page.busy = "";
       page.problem = p.ok ? "" : `Not picked: ${p.message || p.problem}`;
+      page.note = (p.ok && p.note) || "";
       page.formKey = "";
       if (p.ok) askLists(true);
       render();
@@ -957,6 +962,7 @@
       page.lists = null;
       page.busy = "";
       page.problem = "";
+      page.note = "";
       page.formKey = "";
       page.answered = false;
       render();

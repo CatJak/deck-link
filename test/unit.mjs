@@ -644,6 +644,76 @@ await test("HubDeck's plugin: OpenDeck's plugin says a press found no action (th
   link.emit("down");
 });
 
+await test("HubDeck's plugin: what the app's plugin says about a pick or a press goes to the user as it is; from a plugin that says nothing, all stays as it was", async () => {
+  const why = "This key is on the profile Games of Deck Link's deck, and OpenDeck shows Default now.";
+  const note = "OpenDeck's window has the key's settings open: press Update from the original once they are saved.";
+  const { host, links, sent, toApp, logs } = bothApps();
+  const page = () => sent.filter((m) => m.event === "page").map((m) => m.value);
+  const settings = { control: "key", index: 4, action: "a.lamp", name: "Lamp" };
+  const lamp = { control: "key", index: 4, action: "a.lamp", name: "Lamp", from: { device: "sd-TEST", profile: "Default", controller: "Keypad", position: 0 } };
+  host.emit("willAppear", { context: "keys.1", action: "x.opendeck", payload: { settings, controller: "Keypad" } });
+  host.emit("willAppear", { context: "dials.0.press", action: "x.opendeck", payload: { settings, controller: "Keypad" } });
+  host.emit("propertyInspectorDidAppear", { context: "keys.1" });
+  const slots = () => links.opendeck.emit("message", { type: "slots", slots: [lamp] });
+  const press = (answer) => {
+    host.emit("keyDown", { context: "keys.1", payload: { settings, controller: "Keypad" } });
+    host.emit("keyUp", { context: "keys.1", payload: { settings, controller: "Keypad" } });
+    links.opendeck.emit("message", { type: "pressed", control: "key", index: 4, ok: false, ...answer });
+    return page().findLast((p) => p.type === "state" && p.app === "opendeck").control.last.text;
+  };
+  slots();
+  assert.equal(press({ why }), `not run: ${why}`);
+  assert.equal(press({ why }), `not run: ${why}`);
+  assert.deepEqual(logs.filter((l) => l.startsWith("keys.1: ")), [`keys.1: not run: ${why}`], "once, and nothing about picking it again");
+  slots();
+  assert.equal(press({}), "not run: OpenDeck has no action on key 5 of its deck any more.");
+  assert.equal(logs.filter((l) => l.startsWith("keys.1: ")).at(-1), "keys.1: pressed, but OpenDeck has no action on key 5 of its deck any more: pick it again in the control's settings.");
+
+  const answered = async (ask, answer) => {
+    host.emit("sendToPlugin", { context: "keys.1", action: "x.opendeck", payload: { app: "opendeck", ...ask } });
+    await new Promise((resolve) => setImmediate(resolve));
+    links.opendeck.emit("message", { type: "placed", id: toApp.opendeck.findLast((m) => m.type === "place").id, control: "key", index: 4, slot: lamp, ...answer });
+    await new Promise((resolve) => setImmediate(resolve));
+    return page().findLast((p) => p.type === "picked");
+  };
+  const pick = { type: "pick", kind: "set", source: { ...lamp.from, action: "a.lamp" } };
+  assert.deepEqual(await answered(pick, { ok: true, note }), { type: "picked", ok: true, control: "key", index: 4, note, app: "opendeck" });
+  assert.equal((await answered({ type: "update" }, { ok: true, note })).note, note, "and for Update from the original");
+  assert.deepEqual(await answered(pick, { ok: true }), { type: "picked", ok: true, control: "key", index: 4, app: "opendeck" });
+  for (const link of Object.values(links)) link.emit("down");
+});
+
+await test("HubDeck's settings page: what the app's plugin says about a pick that went well stands under it, as text, until the next pick, Refresh or the other app", () => {
+  const note = "OpenDeck's window holds <b>this</b> page: use Update from the original once it is saved.";
+  const slot = { control: "key", index: 0, action: "a.Lamp", name: "Lamp", settings: false };
+  const page = new SettingsPage();
+  const runs = () => page.$("picked").textContent;
+  page.give(stateOf());
+  const pick = (answer) => {
+    page.give(listsOf({ set: ["Lamp", "Fan"] }));
+    page.rows()[0].click();
+    assert.ok(!runs().includes(note), "gone with the next pick");
+    page.give(stateOf({ slot }));
+    page.give({ type: "picked", app: "opendeck", control: "key", index: 0, ...answer });
+    return runs();
+  };
+  assert.ok(pick({ ok: true, note }).endsWith(note));
+  assert.ok(!runs().includes("Not picked"));
+  assert.equal(page.$("picked").querySelectorAll("b").length, 0);
+  page.give(stateOf({ slot }));
+  assert.ok(runs().endsWith(note), "it stays while news comes in");
+  const plain = pick({ ok: true });
+  assert.match(plain, /Put on the deck "HubDeck \(Deck Link\)" in OpenDeck's window\.$/, "without one, nothing is added");
+  pick({ ok: true, note });
+  page.$("refresh").click();
+  assert.equal(runs(), plain);
+  pick({ ok: true, note });
+  page.$("app-streamcontroller").click();
+  assert.equal(runs(), plain);
+  page.$("app-opendeck").click();
+  assert.ok(pick({ ok: false, message: "OpenDeck did not answer." }).endsWith("Not picked: OpenDeck did not answer."));
+});
+
 /** Both apps' Controls behind the one connection to HubDeck, as plugin.mjs has them: `host` sends HubDeck's events, `sent` is what went to HubDeck, `toApp` what went over each link. */
 function bothApps() {
   const sent = [];

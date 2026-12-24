@@ -392,7 +392,7 @@ export class Controls {
     }
   }
 
-  /** What became of a press in the app's plugin: `{control, index, ok, why}`. */
+  /** What became of a press in the app's plugin: `{control, index, ok, why}`; `why`, if given, is a sentence for the user. */
   #pressed(m) {
     const name = `${m.control === "dial" ? "dial" : "key"}:${Number(m.index)}`;
     for (const [context, c] of this.#controls) {
@@ -406,8 +406,9 @@ export class Controls {
         }
         this.#tell(context);
       } else {
-        this.#once(`pick ${context}`, `${context}: pressed, but ${this.#app.name} has no action on ${place} of its deck any more: pick it again in the control's settings.`);
-        this.#failed(context, c, `${this.#app.name} has no action on ${place} of its deck any more.`, this.#app.titles.empty);
+        const why = typeof m.why === "string" ? m.why.trim() : "";
+        this.#once(`pick ${context}`, why ? `${context}: not run: ${why}` : `${context}: pressed, but ${this.#app.name} has no action on ${place} of its deck any more: pick it again in the control's settings.`);
+        this.#failed(context, c, why || `${this.#app.name} has no action on ${place} of its deck any more.`, why ? undefined : this.#app.titles.empty);
       }
     }
   }
@@ -618,6 +619,8 @@ export class Controls {
     // a control first met here (it was the other app's until now): its place as HubDeck said it (lib/apps.mjs)
     const c = this.#controls.get(context) ?? this.#known(context, { payload: { controller: p.controller } });
     let slot;
+    // what the app's plugin has to say about a pick that went well
+    let note;
     if (p.kind === "deck") {
       const target = targetOf(p);
       slot = target ? this.#slots.get(slotKey(target)) : null;
@@ -626,6 +629,7 @@ export class Controls {
       const ask = p.kind === "set" ? { type: "place", kind: "set", source: p.source, again: p.again } : { type: "place", kind: "any", plugin: p.plugin, action: p.action, prefer: c.controller === "Encoder" ? "dial" : "key" };
       const placed = await this.#ask(ask);
       if (!placed.ok) return { type: "picked", ok: false, problem: placed.problem ?? "error", message: placed.message ?? `${this.#app.name}'s plugin could not put it on its deck.` };
+      if (typeof placed.note === "string" && placed.note) note = placed.note;
       slot = placed.slot ?? this.#slots.get(`${placed.control}:${placed.index}`);
       if (!slot) return { type: "picked", ok: false, problem: "dropped", message: `${this.#app.name} did not keep the action on Deck Link's deck.` };
       // the deck's list as it is now, before the control is drawn with its new settings
@@ -642,6 +646,6 @@ export class Controls {
     this.#draw(context);
     this.#tell(context);
     this.#log(`${context}: set to "${slot.name}"${slot.plugin ? ` (${slot.plugin})` : ""}, ${placeName(slot.control, slot.index)} of the deck "${this.#deck.name}" in ${this.#app.name}.`);
-    return { type: "picked", ok: true, control: slot.control, index: slot.index };
+    return { type: "picked", ok: true, control: slot.control, index: slot.index, ...(note ? { note } : {}) };
   }
 }
