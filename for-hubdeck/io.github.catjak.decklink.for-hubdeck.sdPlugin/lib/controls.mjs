@@ -63,6 +63,8 @@ export class Controls {
   #deck = { ...DECK };
   /** context -> { action, controller, settings, target, shown, last, saidFirst } */
   #controls = new Map();
+  /** context -> the label the user gave the control in HubDeck ("": none). HubDeck tells it when it changes only, so it is kept when the control goes. */
+  #labels = new Map();
   /** contexts whose settings page is open */
   #pages = new Set();
   /** "key:3" -> what OpenDeck's plugin says is there */
@@ -144,6 +146,10 @@ export class Controls {
       this.#known(context, m);
       this.#draw(context);
       this.#tell(context);
+    });
+    on("titleParametersDidChange", (context, m) => {
+      this.#labels.set(context, String(m.payload?.title ?? "").trim());
+      this.#draw(context);
     });
     on("keyDown", this.#down);
     on("dialDown", this.#down);
@@ -482,7 +488,9 @@ export class Controls {
       const fit = picture ? fitted(picture, c.target.control, screen) : null;
       if (fit) {
         image = fit;
-        title = "";
+        // none, so that the label the user gave the control in HubDeck stays. Without one, HubDeck
+        // writes the profile's name on a dial (HubDeck: engine/mod.rs, "look.label.is_none()").
+        title = screen === "dial" && !this.#labels.get(context) ? "" : null;
       } else title = shortTitle(this.#slots.get(slotKey(c.target)).name);
     }
     const was = c.shown;

@@ -311,7 +311,8 @@ try {
     assert.deepEqual([control.slot.name, control.slot.plugin, control.slot.title, control.slot.summary, control.slot.made, control.slot.settings], ["Lamp", "Stand-in Plugin", "Desk lamp", "room: desk", true, true]);
     await host.until(() => said(host.looks.get("keys.0")?.image) === "JPEG 144x144 Lamp state 0", "OpenDeck's picture on the control");
     assert.equal(host.looks.get("keys.0").image, od.deviceImage(dev(), 0));
-    assert.equal(host.looks.get("keys.0").title, "", "no label over OpenDeck's picture");
+    assert.equal(host.looks.get("keys.0").title, null, "no label over OpenDeck's picture, and the one it had (\"Pick an action\") taken away");
+    assert.equal(host.written("keys.0"), "");
     await host.until(() => page.received.some((p) => p.type === "picture" && p.name === "key:0" && p.image === od.deviceImage(dev(), 0)), "the picture in the page too");
     assert.ok(host.logs.some((l) => l === 'keys.0: set to "Lamp" (Stand-in Plugin), key 1 of the deck "HubDeck (Deck Link)" in OpenDeck.'));
     assert.match(odLog(), /put Lamp on key 1 of the deck "HubDeck \(Deck Link\)" \(a copy of key 1 of Test deck, profile Default\)\./);
@@ -406,6 +407,23 @@ try {
     await sleep(200);
     assert.equal(count(host.logs, /^dial\.1: turned, but/), 1);
     host.hide("dial.1");
+  });
+
+  await check("a label the user gave a control in HubDeck stays on it over OpenDeck's picture; what the plugin has to say goes before it", async () => {
+    host.label("keys.0", "My lamp");
+    host.label("dial", "My volume");
+    await host.until(() => host.written("keys.0") === "My lamp" && host.written("dial") === "My volume", "both labels");
+    assert.ok(host.looks.get("keys.0").image && host.looks.get("dial").image, "over the pictures");
+    // a control whose action is gone
+    bind("keys.13", { control: "key", index: 17, action: LAMP, name: "Gone" });
+    host.label("keys.13", "Mine");
+    await host.until(() => host.written("keys.13") === "Pick\nagain", "what is wrong, not the label");
+    host.hide("keys.13");
+    delete api.profiles.get(api.desk).controls["keys.13"];
+    // the label taken away again: nothing on the dial, not the profile's name, which HubDeck writes on a dial without a label
+    host.label("keys.0", "");
+    host.label("dial", "");
+    await host.until(() => host.written("keys.0") === "" && host.written("dial") === "", "no label");
   });
 
   await check("a key on a page, on a second hub, and as a hold gesture: each runs; the gesture is not drawn", async () => {
@@ -702,7 +720,7 @@ try {
     await od.until(() => count(od.pluginLog, /linked to HubDeck's Deck Link plugin/) > linkedBefore, "linked again", 8000);
     assert.notEqual(readLink().port, oldPort, "a new port (and token) after the restart");
     assert.equal(host.starts, 2);
-    await host.until(() => host.looks.get("keys.0")?.image === od.deviceImage(dev(), 0) && host.looks.get("keys.0")?.title === "", "keys.0's picture again");
+    await host.until(() => host.looks.get("keys.0")?.image === od.deviceImage(dev(), 0) && host.looks.get("keys.0")?.title === null, "keys.0's picture again");
     await host.until(() => inner(host.looks.get("dial")?.image) === od.deviceImage(dev(), 0, "Encoder"), () => `the dial too: ${JSON.stringify(host.looks.get("dial"))?.slice(0, 300)} / ${said(od.deviceImage(dev(), 0, "Encoder"))} / ${JSON.stringify(host.visible.get("dial"))}`);
     // the released key stays up: HubDeck's later release goes nowhere
     host.up("keys.0");
@@ -743,7 +761,7 @@ try {
     assert.equal(od.devices.get(id).rows, 4, "at the size it had grown to");
     await linked();
     await host.until(() => host.looks.get("keys.0")?.image === od.deviceImage(dev(), 0) && od.deviceImage(dev(), 0) !== null, "keys.0's picture");
-    assert.equal(host.looks.get("keys.0").title, "");
+    assert.equal(host.looks.get("keys.0").title, null);
     await host.until(() => page.last("state").control.slot?.from?.where === "Key 1", "the page still knows where the copy is from");
     const n = od.otherEvents.length;
     await host.press("keys.0");
@@ -914,7 +932,7 @@ try {
     await host.start();
     await od.until(() => count(od.pluginLog, /linked to HubDeck's Deck Link plugin/) > linkedBefore, "linked again", 8000);
     readLink();
-    await host.until(() => host.looks.get("keys.0")?.image === od.deviceImage(dev(), 0) && host.looks.get("keys.0")?.title === "", "keys.0's picture");
+    await host.until(() => host.looks.get("keys.0")?.image === od.deviceImage(dev(), 0) && host.looks.get("keys.0")?.title === null, "keys.0's picture");
     page = await openPage("keys.0");
     assert.equal(page.last("state").status.code, "linked");
     const n = od.otherEvents.length;

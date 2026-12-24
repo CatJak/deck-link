@@ -23,8 +23,8 @@ import { appOf } from "./words.mjs";
 const OWN = ["willAppear", "willDisappear", "didReceiveSettings", "keyDown", "keyUp", "dialDown", "dialUp", "dialRotate"];
 /** Those of them that end a press. */
 const ENDS = ["keyUp", "dialUp"];
-/** Events of a control's settings page, which go to both. */
-const BOTH = ["propertyInspectorDidAppear", "propertyInspectorDidDisappear"];
+/** Events that go to both: a control's settings page, and the label the user gave a control. */
+const BOTH = ["propertyInspectorDidAppear", "propertyInspectorDidDisappear", "titleParametersDidChange"];
 
 export class Apps {
   #host;

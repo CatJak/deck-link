@@ -288,7 +288,7 @@ try {
     sc.order({ do: "image", control: "key", index: 0, image: picture });
     // a key's picture on a key goes as it is (lib/pictures.mjs `fitted`); on a dial it is framed
     await host.until(() => host.looks.get("keys.0")?.image === picture, "the picture on the control");
-    assert.equal(host.looks.get("keys.0").title, "");
+    assert.equal(host.looks.get("keys.0").title, null);
   });
 
   await check('"Any StreamController action" on HubDeck\'s dial: put on a dial of the deck; turns and pushes pass through', async () => {

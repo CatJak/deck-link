@@ -13,8 +13,11 @@
 //   a second hub, `dial`, `knobs.0`; a key (`keys.N`) is a Keypad, everything else an Encoder
 //   (`place`), which gets `dialDown`, `dialUp` and `dialRotate {ticks}` (`outgoing`);
 // - `setImage` takes a data URI (png, jpeg, gif, webp or svg+xml, under 4,000,000 characters) and
-//   "" gives back the action's own picture from the manifest; `setTitle` takes the label; both are
-//   dropped for a control that does not show this plugin's action (`late`); `setSettings` stores
+//   "" gives back the action's own picture from the manifest; `setTitle` takes the label: "" is an
+//   empty one, which hides the label the user gave the control in HubDeck, and none at all gives
+//   the user's back (engine/mod.rs, `plugin_look`); both are dropped for a control that does not
+//   show this plugin's action (`late`); `titleParametersDidChange` tells the user's own label;
+//   `setSettings` stores
 //   the control's settings in the profile on the deck and tells the control's open settings page;
 //   `showAlert` and `showOk` are only written to HubDeck's debug log (engine/mod.rs `flash`);
 //   `logMessage` is a line in HubDeck's log, after `plugin <uuid>:`.
@@ -100,9 +103,9 @@ export class Host extends EventEmitter {
     this.send({ event: "setImage", context, payload: { image, target: 0 } });
   }
 
-  /** The control's label ("" for none). */
+  /** The control's label: "" for an empty one, null for the one the user gave it in HubDeck, if any. */
   setTitle(context, title) {
-    this.send({ event: "setTitle", context, payload: { title, target: 0 } });
+    this.send({ event: "setTitle", context, payload: title == null ? { target: 0 } : { title, target: 0 } });
   }
 
   /** Stores the control's settings in HubDeck's profile and tells its open settings page. */
