@@ -5,8 +5,9 @@ A step-by-step test plan for Deck Link with a real Stream Deck and a real HubDec
 - Steps 1 to 17 cover StreamController: a StreamController key running HubDeck (steps 5 to 9),
   HubDeck controls running StreamController actions (steps 10 to 16), and both apps linked to
   HubDeck at once (step 17).
-- Steps 18 to 39 cover OpenDeck. After an update, steps 18, 20, 22, 26, 31, 32 and 38 are enough to
-  check that OpenDeck still works; do the rest only if something looks wrong.
+- Steps 18 to 39 cover OpenDeck.
+- After an update, step 7 in StreamController and steps 18, 20 to 23, 26, 31, 32 and 38 in OpenDeck
+  are enough to check that both still work; do the rest only if something looks wrong.
 - Step 40 collects the logs.
 
 Each step says what should happen. Write down anything that doesn't.
@@ -446,9 +447,9 @@ step. That is enough here: HubDeck's controls reach OpenDeck through that deck.
 
 ## 18. OpenDeck: check the requirements
 
-From here on, the steps are for OpenDeck. After an update, steps 18, 20, 22, 26, 31, 32 and 38 are
-enough to check that OpenDeck still works with HubDeck. The paths are for OpenDeck installed
-natively. With OpenDeck from Flathub, use
+From here on, the steps are for OpenDeck. After an update, steps 18, 20 to 23, 26, 31, 32 and 38 are
+enough to check that OpenDeck still works with HubDeck, and step 7 that StreamController does. The
+paths are for OpenDeck installed natively. With OpenDeck from Flathub, use
 `~/.var/app/me.amankhanna.opendeck/config/opendeck/` for `~/.config/opendeck/` and
 `~/.var/app/me.amankhanna.opendeck/data/opendeck/` for `~/.local/share/opendeck/`.
 
