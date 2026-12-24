@@ -351,6 +351,23 @@ try {
     assert.match(od.images[key], /^data:image\/svg\+xml;base64,/);
   });
 
+  await check("a dial's picture is as large as the dial is high; without one it has OpenDeck's own layout, with a title", async () => {
+    const settings = { profile: hub.desk, control: "keys.13", label: "Tools page", inputs: ["press"] };
+    const dial = od.addKey({ position: 3, controller: "Encoder", settings });
+    await od.until(() => od.images[dial], "the picture");
+    const items = od.layouts[dial].items;
+    assert.deepEqual(items.find((i) => i.key === "icon").rect, [50, 0, 100, 100]);
+    assert.ok(items.every((i) => i.rect[0] + i.rect[2] <= 200 && i.rect[1] + i.rect[3] <= 100), "inside the dial's part of the strip");
+    assert.equal(items.find((i) => i.key === "title").value, " ", "else OpenDeck writes the action's name over the picture");
+    od.settingsFromPage(dial, {});
+    await od.until(() => od.layouts[dial] === "$X1" && od.images[dial] === "", "nothing picked");
+    od.settingsFromPage(dial, settings);
+    await od.until(() => od.images[dial], "the picture again");
+    assert.ok(od.layouts[dial].items);
+    od.removeKey(dial);
+    assert.ok(!od.received.some((m) => m.event === "setFeedbackLayout" && !m.context.includes(".Encoder.")), "keys have no layout");
+  });
+
   await check("HubDeck not running: the alert, no crash, and one log line for many presses", async () => {
     await hub.stop();
     const logged = od.pluginLog.length;

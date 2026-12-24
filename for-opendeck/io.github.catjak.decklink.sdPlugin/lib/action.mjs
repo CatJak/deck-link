@@ -24,6 +24,14 @@ const CATALOG_FOR_MS = 60000;
 const PROFILE_FOR_MS = 3000;
 /** How long HubDeck's lists of programs, games and playlists are reused. */
 const PICK_LISTS_FOR_MS = 60000;
+/**
+ * How a dial shows HubDeck's picture: as large as fits, with a title typed in OpenDeck's window over
+ * it, as on a key. The title in the file is a space, because OpenDeck writes the action's name where
+ * a layout has an empty one (OpenDeck: src-tauri/src/encoder_layouts.rs, `get_encoder_image`).
+ */
+const PICTURE_LAYOUT = "layouts/dial.json";
+/** How it shows anything else: OpenDeck's own layout, as in the manifest, a title above 48 x 48. */
+const PLAIN_LAYOUT = "$X1";
 /** The largest picture the settings page may send through OpenDeck to give to HubDeck. */
 const MAX_PICTURE_FROM_PAGE = 8 * 1024 * 1024;
 
@@ -50,7 +58,7 @@ export class HubDeckKeys {
   #debugCheckedAt = 0;
   #debugOn = false;
   #debugAlways = false;
-  /** context -> { settings, controller, seq, chain, down, said } */
+  /** context -> { settings, controller, seq, chain, down, said, layout } */
   #keys = new Map();
   #catalog = null;
   #catalogAt = 0;
@@ -137,7 +145,7 @@ export class HubDeckKeys {
   }
 
   #willAppear(m) {
-    this.#key(m);
+    this.#key(m).layout = null; // OpenDeck may have read its profile anew, with the manifest's layout
     this.#debug(`willAppear ${keyName(m.context)}: ${describe(pickOf(this.#keys.get(m.context).settings))}`);
     return this.#picture(m.context);
   }
@@ -364,6 +372,7 @@ export class HubDeckKeys {
     const pick = pickOf(key.settings);
     const label = typeof key.settings.label === "string" ? key.settings.label : "";
     if (!pick) {
+      this.#dialLayout(context, key, PLAIN_LAYOUT);
       this.#od.setImage(context, "");
       this.#od.setTitle(context, "");
       return;
@@ -371,15 +380,23 @@ export class HubDeckKeys {
     try {
       const picture = keyPicture(await this.#preview(pick), key.controller);
       if (!current()) return;
+      this.#dialLayout(context, key, PICTURE_LAYOUT);
       this.#od.setImage(context, picture);
       this.#od.setTitle(context, "");
     } catch (e) {
       if (!current()) return;
+      this.#dialLayout(context, key, PLAIN_LAYOUT);
       this.#od.setImage(context, "");
       this.#od.setTitle(context, shortTitle(label || (pick.type === "binding" ? pick.control : pick.action)));
       this.#debug(`no picture for ${keyName(context)} (${describe(pick)}): ${e?.message ?? e}`);
       if (UNREACHABLE.has(e?.kind)) this.#watchForHubDeck();
     }
+  }
+
+  #dialLayout(context, key, layout) {
+    if (key.controller !== "Encoder" || key.layout === layout) return;
+    key.layout = layout;
+    this.#od.setFeedbackLayout(context, layout);
   }
 
   /** Ask now and then whether HubDeck answers; when it does, `onBack` draws every key again. */

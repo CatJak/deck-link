@@ -51,7 +51,7 @@
 
 import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { deflateSync } from "node:zlib";
 import { WebSocketServer } from "ws";
 
@@ -217,6 +217,8 @@ export class FakeOpenDeck {
     this.dropped = [];
     this.images = {};
     this.titles = {};
+    /** context -> the layout a dial has: the name of one of OpenDeck's own, or what is in the plugin's file */
+    this.layouts = {};
     this.alerts = {};
     this.oks = {};
     this.toPI = {};
@@ -282,6 +284,7 @@ export class FakeOpenDeck {
   /** Start the plugin the way OpenDeck starts a Node plugin. */
   spawnPlugin({ folder, codePath = "plugin.mjs", env = {} }) {
     this.namespace = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8")).DeviceNamespace ?? null;
+    this.pluginFolder = folder;
     const info = {
       application: { font: "ui-sans-serif", language: "en", platform: "linux", platformVersion: "24.04", version: "7.1.0" },
       plugin: { uuid: this.uuid, version: "0.1.0" },
@@ -333,6 +336,15 @@ export class FakeOpenDeck {
           this.#drawInstance(m.context);
         }
         break;
+      case "setFeedbackLayout": {
+        // shared.rs `initialise_encoder_layout`: one of its own, or a .json file inside the plugin's folder
+        const layout = m.payload?.layout;
+        const file = typeof layout === "string" && join(this.pluginFolder, layout);
+        if (/^\$(X1|A0|A1|B1|B2|C1)$/.test(layout)) this.layouts[m.context] = layout;
+        else if (file && file.startsWith(this.pluginFolder + sep) && file.endsWith(".json") && existsSync(file)) this.layouts[m.context] = JSON.parse(readFileSync(file, "utf8"));
+        else this.dropped.push({ why: "setFeedbackLayout: no such layout", m });
+        break;
+      }
       case "showAlert":
         this.alerts[m.context] = (this.alerts[m.context] ?? 0) + 1;
         this.#markInstance(m.context, "alert");
