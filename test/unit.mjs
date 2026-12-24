@@ -208,6 +208,35 @@ await test("OpenDeck's settings page asks for Spotify's playlists once a field f
   assert.deepEqual([pick.hidden, pick.options.map((o) => o.textContent)], [false, ["Pick…", "Morning"]]);
 });
 
+await test("OpenDeck's settings page: the list is one stop for Tab; arrow keys, Home and End in it; a pick keeps the focus", () => {
+  const page = settingsPage();
+  page.fromPlugin(listsOfFixtures());
+  const rows = () => page.$("list").querySelectorAll(".item");
+  // rows by their number: the page's own objects are far too much to print when a test fails
+  const stops = () => rows().flatMap((r, i) => (r.tabIndex === 0 ? [i] : []));
+  const at = () => rows().indexOf(page.active);
+  const press = (key) => page.active.fire("keydown", { key });
+  assert.ok(rows().length > 20);
+  assert.deepEqual(stops(), [0], "nothing picked: the first row");
+  rows()[0].focus();
+  const seen = ["ArrowUp", "ArrowDown", "ArrowDown", "ArrowUp", "End", "ArrowDown", "Home", "ArrowDown", "ArrowDown"].map((key) => (assert.ok(press(key).defaultPrevented), at()));
+  const last = rows().length - 1;
+  assert.deepEqual(seen, [0, 1, 2, 1, last, last, 0, 1, 2]);
+  assert.equal(press("a").defaultPrevented, false);
+  press("Enter");
+  assert.deepEqual([at(), stops(), rows()[2].getAttribute("aria-selected")], [2, [2], "true"], "picked, and the keyboard is still there");
+  assert.equal(page.messages.at(-1).event, "setSettings");
+  press("ArrowDown");
+  assert.equal(at(), 3);
+  // Tab comes back to the row it left, a list with other rows to the one picked, else to the first
+  page.$("search").focus();
+  assert.deepEqual(stops(), [3]);
+  page.$("tab-actions").click();
+  assert.deepEqual([stops(), page.active.id], [[0], "search"], "the focus is not taken from elsewhere");
+  page.$("tab-bindings").click();
+  assert.deepEqual(stops(), [2]);
+});
+
 await test("a pick and what it sends", () => {
   assert.equal(pickOf({}), null);
   assert.equal(pickOf({ control: "keys.1" }), null, "a binding needs its profile");

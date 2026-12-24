@@ -118,7 +118,7 @@ class Element {
   focus() {
     if (!this.isConnected || this.page.active === this) return;
     this.page.active = this;
-    this.fire("focusin");
+    for (const handler of this.listeners.focus ?? []) handler.call(this, { type: "focus", target: this });
   }
   getBoundingClientRect() {
     return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 };
