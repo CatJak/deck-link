@@ -32,7 +32,7 @@ from decklink.hubdeck import RUN_SWITCH, UNREACHABLE, HubDeck, HubDeckError, def
 from decklink.hubdeck_fields import field_of, fields_of, nested_actions, params_for_log, pick_lists, shown_now, used_names  # noqa: E402
 from decklink.hubdeck_keys import HubDeckService, KeyRuns  # noqa: E402
 from decklink.hubdeck_lists import action_groups, binding_groups, choices, control_name, look_of, parse_control, pick_of, run_body, short_title  # noqa: E402
-from decklink import key_picture  # noqa: E402
+from decklink import hubdeck_keys, key_picture  # noqa: E402
 from decklink.key_picture import KeyPictures  # noqa: E402
 from decklink.link import LinkClient, link_file, proof  # noqa: E402
 from decklink import threads  # noqa: E402
@@ -443,6 +443,57 @@ class KeyRunsTest(unittest.TestCase):
         self.assertEqual([r["kind"] for r in self.api.runs], ["down", "down"])
         self.assertEqual(len(self.alerts), 2)
         self.assertEqual(self.log.count("failed"), 1, self.log.lines)
+
+    def test_a_key_streamcontroller_tells_no_release_of_is_let_go_of(self):
+        # its page left the deck, the deck was locked or its screensaver came while the key was held
+        self.settings = {"profile": DESK["id"], "control": "keys.1"}
+        held = [True]
+        with mock.patch.object(hubdeck_keys, "HELD_CHECK_S", 0.05):
+            runs = KeyRuns(self.service, "Key 6", lambda: self.settings, lambda: None, log=self.log, held=lambda: held[0])
+            runs.down()
+            time.sleep(0.4)
+            self.assertEqual([r["kind"] for r in self.api.runs], ["down"], "held as long as the key is down")
+            held[0] = False
+            until(lambda: len(self.api.runs) == 2, "the release")
+            runs.up()
+            runs.wait()
+            self.assertEqual([r["kind"] for r in self.api.runs], ["down", "up"], "let go of once")
+            runs.stop()
+
+    def test_a_release_that_comes_before_its_push(self):
+        # a key with several actions: StreamController runs each event on a thread of its own, the
+        # push waits there for the action before this one, and the release does not
+        self.settings = {"profile": DESK["id"], "control": "keys.1"}
+        runs = KeyRuns(self.service, "Key 6", lambda: self.settings, lambda: None, log=self.log, held=lambda: False)
+        runs.up()
+        runs.down()
+        runs.wait()
+        self.assertEqual([r["kind"] for r in self.api.runs], ["down", "up"])
+        runs.stop()
+
+    def test_a_key_taken_off_the_page_while_held_is_let_go_of(self):
+        self.settings = {"profile": DESK["id"], "control": "keys.1"}
+        self.runs.down()
+        self.runs.stop()
+        until(lambda: len(self.api.runs) == 2, "the release")
+        self.assertEqual([r["kind"] for r in self.api.runs], ["down", "up"])
+
+    def test_a_push_hubdeck_answers_too_late_is_released(self):
+        # HubDeck runs it all the same, once its turn comes
+        self.settings = {"profile": DESK["id"], "control": "keys.1"}
+        sent = []
+
+        def run(body):
+            sent.append(body["kind"])
+            if body["kind"] == "down":
+                raise HubDeckError("timeout", "HubDeck did not answer within 4 s.")
+
+        with mock.patch.object(self.hd, "run", run):
+            self.runs.down()
+            self.runs.up()
+            self.runs.wait()
+        self.assertEqual(sent, ["down", "up"])
+        self.assertEqual(self.alerts, [True])
 
     def test_turns_and_dial_pushes(self):
         self.settings = {"profile": DESK["id"], "control": "dial", "inputs": ["turn", "press"]}

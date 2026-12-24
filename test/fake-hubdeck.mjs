@@ -357,7 +357,7 @@ export class FakePluginHost {
   #restartTimer = null;
 
   #words(event, context, extra = {}) {
-    const v = this.visible.get(context) ?? extra.binding;
+    const v = extra.binding ?? this.visible.get(context);
     const { controller, coordinates } = placeOf(context);
     const payload = { settings: v?.settings ?? {}, coordinates, controller, ...(controller === "Encoder" ? {} : { isInMultiAction: false }), ...(extra.payload ?? {}) };
     return { event, action: (v?.action ?? "").split("/")[1] ?? "", context, device: "hubdeck", payload };
@@ -539,7 +539,7 @@ export class FakePluginHost {
     this.looks.delete(context);
   }
 
-  /** `binding`: for a control that is not on screen (`{action, settings}`). */
+  /** `binding`: what is pressed (`{action, settings}`), for a control that is not on screen or shows something else. */
   down(context, binding) {
     this.send(this.#words(placeOf(context).controller === "Encoder" ? "dialDown" : "keyDown", context, { binding }));
   }

@@ -48,6 +48,9 @@ export function targetOf(settings) {
 
 const slotKey = (target) => `${target.control}:${target.index}`;
 
+/** A control's place on HubDeck's deck, without the profile that may stand before it (`#renamed`). */
+const placeOf = (context) => context.replace(/^run\.[^/]*\//, "");
+
 export class Controls {
   #host;
   #link;
@@ -135,7 +138,7 @@ export class Controls {
     });
     on("willDisappear", (context) => {
       // a control that left the screen can't be let go of by hand any more
-      this.#release(context);
+      this.#release(context, null);
       clearTimeout(this.#alerts.get(context));
       this.#alerts.delete(context);
       this.#controls.delete(context);
@@ -220,8 +223,9 @@ export class Controls {
     this.#tell(context);
   }
 
-  /** The control let go (or left the screen): its key goes up if nothing else holds it. */
-  #release(context) {
+  /** The control let go (`m`: HubDeck's message) or left the screen: its key goes up if nothing else holds it. */
+  #release(context, m) {
+    if (m && !this.#holding.has(context)) context = this.#renamed(context, m);
     const name = this.#holding.get(context);
     if (!name) return;
     this.#holding.delete(context);
@@ -232,6 +236,20 @@ export class Controls {
     const [control, index] = name.split(":");
     this.#debug(`${context}: ${name} up`);
     this.#link.send(control === "key" ? { type: "key", index: Number(index), down: false } : { type: "dial", index: Number(index), event: "up" });
+  }
+
+  /**
+   * Who holds the key a release is for, when the control that let go holds none. A control another
+   * deck runs is `run.<profile>/keys.3` while its profile is off HubDeck's deck and `keys.3` while
+   * it is on it (HubDeck: run.rs `check`), so when HubDeck changes profiles during the press, the
+   * push and the release name it differently. They are the same press when the place is the same
+   * and the release's settings run the key that is held.
+   */
+  #renamed(context, m) {
+    const target = targetOf(m.payload?.settings);
+    const place = placeOf(context);
+    if (target) for (const [holder, name] of this.#holding) if (placeOf(holder) === place && (holder === place || context === place) && name === slotKey(target)) return holder;
+    return context;
   }
 
   #turn(context, m) {

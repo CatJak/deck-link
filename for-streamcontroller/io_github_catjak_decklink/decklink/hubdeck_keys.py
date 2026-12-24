@@ -22,6 +22,8 @@ PROFILE_FOR_S = 3.0
 PICTURES_FOR_S = 60.0
 # How long HubDeck's lists of programs, games and playlists are reused.
 PICK_LISTS_FOR_S = 60.0
+# While a push is out, how often it is asked whether the key is still down.
+HELD_CHECK_S = 0.5
 
 
 def describe(pick):
@@ -232,24 +234,33 @@ class KeyRuns:
     plugin does: an action that hears the release (push to talk) gets both, any other one does its
     work at the push and HubDeck ignores the release (HubDeck: run.rs, `check`). Runs of one key go
     out one after the other, on a thread of their own, so the release never overtakes its push and
-    StreamController's thread is never kept waiting. A release follows only a push HubDeck took,
-    with the push's pick.
+    StreamController's thread is never kept waiting. A release follows only a push HubDeck took or
+    may have taken, with the push's pick.
+
+    StreamController does not tell every release: not after it changed pages, locked the deck or
+    showed its screensaver while the key was held, and on a key with several actions, whose events
+    run on threads of their own, a quick release comes before the push. So `held()` is asked right
+    after a push and while one is out, and when the key is up, it is let go of here.
 
     `name`: the key in log lines; `settings()`: its settings now; `alert()`: show that a press went
     nowhere; `own_deck()`: whether the key is on Deck Link's own deck in StreamController; `ran()`:
-    after HubDeck took a push or a turn (its picture may have changed).
+    after HubDeck took a push or a turn (its picture may have changed); `held()`: whether the key is
+    down now.
     """
 
-    def __init__(self, service, name, settings, alert, own_deck=lambda: False, log=None, debug=None, ran=None):
+    def __init__(self, service, name, settings, alert, own_deck=lambda: False, log=None, debug=None, ran=None, held=lambda: True):
         self.service = service
         self.name = name
         self._settings = settings
         self._alert = alert
         self._own_deck = own_deck
         self._ran = ran or (lambda: None)
+        self._held = held
         self._log = log or (lambda line: None)
         self._debug = debug or (lambda line: None)
+        # the push that is out; whoever takes it sends its release, once
         self._down = None
+        self._down_lock = threading.Lock()
         self._queue = queue.Queue()
         self._said = set()
         self._thread = threading.Thread(target=self._work, name="DeckLinkRuns", daemon=True)
@@ -257,7 +268,10 @@ class KeyRuns:
 
     def _work(self):
         while True:
-            job = self._queue.get()
+            try:
+                job = self._queue.get(timeout=HELD_CHECK_S if self._down else None)
+            except queue.Empty:
+                job = self._up_if_let_go
             if job is None:
                 return
             try:
@@ -266,7 +280,14 @@ class KeyRuns:
                 self._log(f"{self.name}: {e!r}")
 
     def stop(self):
+        """The key is gone: what it holds is let go of first."""
+        self.up()
         self._queue.put(None)
+
+    def _up_if_let_go(self):
+        if self._down and not self._held():
+            self._debug(f"{self.name}: it is up, or the deck no longer tells; letting go")
+            self.up()
 
     def wait(self, timeout=5.0):
         """For tests: until what was queued so far is done."""
@@ -281,25 +302,27 @@ class KeyRuns:
         self._log(line)
 
     def down(self):
+        self.up()  # a push whose release never came
         pick = pick_of(self._settings())
         if not pick:
-            self._down = None
             self._alert()
             self._once("nothing", f"{self.name}: nothing picked yet; pick what it runs in its settings.")
             return
         state = {"pick": pick, "taken": False}
-        self._down = state
 
         def job():
             if self._echoes(pick):
                 return
             state["taken"] = self._run(pick, "down")
 
-        self._queue.put(job)
+        with self._down_lock:
+            self._down = state
+            self._queue.put(job)
+        self._up_if_let_go()
 
     def up(self):
-        state = self._down
-        self._down = None
+        with self._down_lock:
+            state, self._down = self._down, None
         if not state:
             return
 
@@ -347,7 +370,11 @@ class KeyRuns:
         return True
 
     def _run(self, pick, kind, value=None):
-        """One run; True when HubDeck took it. A failure shows the alert and is logged once (until a run goes through)."""
+        """
+        One run; True when HubDeck took it, or may have: it runs a request that waited too long all
+        the same, once its turn comes (HubDeck: plugins.rs `serve_http`, one request after the
+        other). A failure shows the alert and is logged once (until a run goes through).
+        """
         body = run_body(pick, kind, value)
         # never an action's settings themselves in the log: one of them may name a token
         what = f"{body['control']} of profile {body['profile']}" if pick["type"] == "binding" else f"action {body['action']} ({params_for_log(body.get('params'))})"
@@ -367,4 +394,4 @@ class KeyRuns:
             # HubDeck down is logged once by the HubDeck client, not at every press
             if e.kind not in UNREACHABLE:
                 self._once(f"failed {describe(pick)} {e}", f"{self.name}: {describe(pick)} ({kind}) failed: {e}")
-            return False
+            return e.kind == "timeout"

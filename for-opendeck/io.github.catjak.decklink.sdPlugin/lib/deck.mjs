@@ -476,7 +476,8 @@ export class LinkedDeck {
   /**
    * With OpenDeck's "sleep after" set, a sleeping deck takes the next key or dial event only to wake
    * (device_sleep.rs `note_activity`). A release of a position past the keys wakes it and does
-   * nothing else (outbound/keypad.rs `key_up`: no key went down there), so the press after it counts.
+   * nothing else (outbound/keypad.rs `key_up`: no key went down there), so the press after it
+   * counts, or the release of a key that was held until the deck slept.
    */
   #wake() {
     if (!this.#asleep) return;
@@ -497,6 +498,7 @@ export class LinkedDeck {
         this.#od.keyDown(id, index);
         this.#pressed("key", index);
       } else {
+        this.#wake();
         this.#down.delete(`key:${index}`);
         this.#od.keyUp(id, index);
       }
@@ -509,6 +511,7 @@ export class LinkedDeck {
         this.#od.encoderDown(id, index);
         this.#pressed("dial", index);
       } else if (m.event === "up") {
+        this.#wake();
         this.#down.delete(`dial:${index}`);
         this.#od.encoderUp(id, index);
       } else if (m.event === "turn") {
@@ -552,6 +555,7 @@ export class LinkedDeck {
 
   /** The link ended (or the deck is about to change): what HubDeck held down is let go, so an action that acts while held (push to talk) does not stay on. */
   #released(why = "HubDeck went away while they were held") {
+    if (this.#down.size) this.#wake();
     for (const name of this.#down) {
       const [control, index] = name.split(":");
       if (control === "key") this.#od.keyUp(this.#device.id, Number(index));

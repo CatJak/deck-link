@@ -24,6 +24,8 @@ from gi.repository import Gdk, GLib, Gtk
 from PIL import Image
 import io
 
+import globals as gl
+
 from src.backend.DeckManagement.InputIdentifier import Input
 from src.backend.PluginManager.ActionCore import ActionCore
 from src.backend.PluginManager.EventAssigner import EventAssigner
@@ -89,6 +91,7 @@ class HubDeckAction(ActionCore):
             log=self.plugin_base.log,
             debug=self.plugin_base.debug,
             ran=self._ran,
+            held=self._held,
         )
         self._redraw = None
         self.add_event_assigner(EventAssigner(id="Run Down", ui_label="Push", default_events=[Input.Key.Events.DOWN, Input.Dial.Events.DOWN], callback=lambda data=None: self.runs.down()))
@@ -113,6 +116,24 @@ class HubDeckAction(ActionCore):
             return isinstance(self.deck_controller, HubDeckController)
         except Exception:  # noqa: BLE001
             return False
+
+    def _held(self):
+        """
+        Whether the key or dial is down now, as StreamController has it (DeckController.py: a key's
+        `press_state`, a dial's `down_start_time`). While the deck takes no input (the screen is
+        locked) or is gone, a release would not be seen: that counts as up. Reads fields only and
+        asks the deck nothing, for the same reason as above.
+        """
+        try:
+            controller = self.deck_controller
+            if not controller.allow_interaction or controller not in gl.deck_manager.deck_controller:
+                return False
+            of = controller.get_input(self.input_ident)
+            if of is None:
+                return False
+            return of.down_start_time is not None if isinstance(self.input_ident, Input.Dial) else bool(of.press_state)
+        except Exception:  # noqa: BLE001 - it cannot be told: StreamController's release will do
+            return True
 
     def _alert(self):
         try:

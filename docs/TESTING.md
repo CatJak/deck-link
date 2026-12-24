@@ -297,6 +297,11 @@ kept. Note any field that is cut off, hard to use or says something that is not 
 1. Put **HubDeck action** on a key, pick **Microphone mute** under **Any HubDeck action**, and set
    **Press** to **Push to talk (hold to speak)**.
 2. Hold the key: the microphone should be on while you hold it, and off when you let go.
+3. Hold the key, and while you hold it choose another page for the deck in StreamController's
+   window. The microphone should stay on until you let go, and be off within a second after that.
+4. Hold the key and lock the screen. The microphone should be off within a second.
+
+If the microphone stays on, press the key once to switch it off, and collect the logs (step 40).
 
 ## 8. A dial (Stream Deck + only)
 
@@ -551,6 +556,10 @@ again: the pictures should be back, just as sharp.
 1. Put **HubDeck action** on a key, pick **Microphone mute** under **Any HubDeck action**, and set
    **Press** to **Push to talk (hold to speak)**.
 2. Hold the key: the microphone should be on while you hold it, and off when you let go.
+3. Hold the key, and while you hold it choose another profile for the deck in OpenDeck's window.
+   The microphone should be off at once: OpenDeck does not tell Deck Link when you let go.
+
+If the microphone stays on, press the key once to switch it off, and collect the logs (step 40).
 
 ## 24. A dial (Stream Deck + only)
 

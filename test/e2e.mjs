@@ -201,6 +201,39 @@ try {
     assert.deepEqual(runsSince(n)[0], { action: "core.mic", params: { mode: "pushToTalk" }, kind: "down" });
   });
 
+  await check("a key or dial that goes away while it is held (another profile shown): let go of in HubDeck, once", async () => {
+    const settings = { action: "core.mic", params: { mode: "pushToTalk" }, label: "Talk" };
+    for (const controller of ["Keypad", "Encoder"]) {
+      const held = od.addKey({ position: 10, controller, settings });
+      await od.until(() => od.images[held], "its picture");
+      const n = hub.runs.length;
+      if (controller === "Encoder") od.dialDown(held);
+      else od.keyDown(held);
+      await od.until(() => hub.runs.length > n, "the push");
+      od.removeKey(held);
+      await od.until(() => hub.runs.length >= n + 2, `the release of a ${controller}`);
+      // the profile is shown again, and OpenDeck tells of the release after all
+      od.addKey({ position: 10, controller, settings });
+      if (controller === "Encoder") od.dialUp(held);
+      else od.keyUp(held);
+      await sleep(200);
+      assert.deepEqual(runsSince(n).map((r) => [r.action, r.kind]), [["core.mic", "down"], ["core.mic", "up"]]);
+    }
+  });
+
+  await check("HubDeck answers a push too late: it may have run it, so the release follows", async () => {
+    const ptt = od.addKey({ position: 11, settings: { action: "core.mic", params: { mode: "pushToTalk" }, label: "Talk" } });
+    const n = hub.runs.length;
+    hub.runDelay = 4500;
+    od.keyDown(ptt);
+    await od.until(() => hub.runs.length > n, "the push");
+    hub.runDelay = 0;
+    od.keyUp(ptt);
+    await od.until(() => hub.runs.length >= n + 2, "the release", 6000);
+    assert.deepEqual(runsSince(n).map((r) => r.kind), ["down", "up"]);
+    assert.equal(od.alerts[ptt], 1, "the push that got no answer shows the alert");
+  });
+
   await check("settings changed on the page: a new picture, and the next press runs the new pick", async () => {
     const shown = hub.previews.length;
     od.settingsFromPage(empty, { profile: hub.desk, control: "h2/keys.0", label: "Hub 2 tools", inputs: ["press"] });

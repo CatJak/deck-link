@@ -644,6 +644,48 @@ try {
     assert.deepEqual(od.dropped, []);
   });
 
+  await check("the deck falls asleep while a key and a dial are held from HubDeck: both releases still go through", async () => {
+    for (const [context, where] of [
+      ["keys.0", `${dev()}.Keypad.0`],
+      ["dial", `${dev()}.Encoder.0`],
+    ]) {
+      const n = od.otherEvents.length;
+      host.down(context);
+      await od.until(() => events(n, where).length === 1, `${context} down`);
+      od.sleepDevice(dev());
+      await sleep(200);
+      host.up(context);
+      await od.until(() => events(n, where).length === 2, `${context} up`);
+      assert.match(events(n, where)[1].event, /Up$/);
+    }
+    assert.deepEqual(od.dropped, []);
+  });
+
+  await check("HubDeck changes profiles while another deck holds a control: the release comes under the control's other name and finds its key", async () => {
+    // run.rs `check`: `run.<profile>/keys.0` while the profile is off HubDeck's deck, `keys.0` while it is on it
+    const binding = { action: ACTION, settings: host.saved.get("keys.0") };
+    const other = { action: ACTION, settings: host.saved.get("dial") };
+    const where = `${dev()}.Keypad.0`;
+    for (const [push, release] of [
+      ["run.desk/keys.0", "keys.0"],
+      ["keys.0", "run.desk/keys.0"],
+    ]) {
+      const n = od.otherEvents.length;
+      host.down(push, binding);
+      await od.until(() => events(n, where).length === 1, `${push} down`);
+      // releases of another place, and of a control there that runs something else, are not this one's
+      host.up(release.replace("keys.0", "keys.5"), binding);
+      host.up(release, other);
+      await sleep(200);
+      assert.equal(events(n, where).length, 1, "still held");
+      host.up(release, binding);
+      await od.until(() => events(n, where).length === 2, `${release} up`);
+      await host.press("keys.0");
+      await od.until(() => events(n, where).length === 4, "the next press goes through");
+      assert.deepEqual(events(n, where).map((e) => e.event), ["keyDown", "keyUp", "keyDown", "keyUp"]);
+    }
+  });
+
   await check("a key just made is kept though no HubDeck control uses it yet (its control may not be saved yet)", async () => {
     bind("keys.8");
     const p = await openPage("keys.8");

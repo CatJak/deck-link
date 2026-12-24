@@ -137,8 +137,15 @@ export class HubDeckKeys {
     return this.#picture(m.context);
   }
 
+  /**
+   * A key that goes away while it is held (another profile shown, its action taken off) is let go
+   * of here: OpenDeck sends its release to nobody (outbound/keypad.rs `key_up`: only to the key
+   * the push went to; encoder.rs `dial_press`: to what the dial shows by then).
+   */
   #willDisappear(m) {
+    const key = this.#keys.get(m.context);
     this.#keys.delete(m.context);
+    if (key) return this.#release(m.context, key);
   }
 
   #didReceiveSettings(m) {
@@ -154,15 +161,15 @@ export class HubDeckKeys {
    * talk) gets both, any other one does its work at the push and HubDeck ignores the release
    * (HubDeck: run.rs, `check`: `up` gives no event to an action that does not hear releases).
    * Runs of one key go out one after the other, so the release never overtakes its push. A
-   * release follows only a push HubDeck took, with the push's pick.
+   * release follows only a push HubDeck took or may have taken, with the push's pick.
    */
   #press(m, kind) {
     const key = this.#key(m);
     const context = m.context;
     if (kind === "down") {
+      this.#release(context, key); // a push whose release never came
       const pick = pickOf(key.settings);
       if (!pick) {
-        key.down = null;
         this.#od.showAlert(context);
         this.#log(`${keyName(context)}: nothing picked yet; pick what it runs in its settings.`);
         return;
@@ -173,14 +180,18 @@ export class HubDeckKeys {
         if (await this.#echoes(m, pick)) return;
         down.taken = await this.#run(context, pick, "down");
       });
-    } else {
-      const down = key.down;
-      key.down = null;
-      if (!down) return;
-      key.chain = key.chain.then(async () => {
-        if (down.taken) await this.#run(context, down.pick, "up");
-      });
-    }
+    } else return this.#release(context, key);
+    return key.chain;
+  }
+
+  /** The release of a key's push, if one is out. */
+  #release(context, key) {
+    const down = key.down;
+    key.down = null;
+    if (!down) return;
+    key.chain = key.chain.then(async () => {
+      if (down.taken) await this.#run(context, down.pick, "up");
+    });
     return key.chain;
   }
 
@@ -254,7 +265,11 @@ export class HubDeckKeys {
     this.#od.logMessage(line);
   }
 
-  /** One run; true when HubDeck took it. A failure shows the alert on the key and is logged. */
+  /**
+   * One run; true when HubDeck took it, or may have: it runs a request that waited too long all the
+   * same, once its turn comes (HubDeck: plugins.rs `serve_http`, one request after the other). A
+   * failure shows the alert on the key and is logged.
+   */
   async #run(context, pick, kind, value) {
     const body = runBody(pick, kind, value);
     // never an action's settings themselves in the log: one of them may name a token
@@ -283,7 +298,7 @@ export class HubDeckKeys {
         this.#log(line);
         this.#od.logMessage(line);
       }
-      return false;
+      return e?.kind === "timeout";
     }
   }
 
