@@ -62,7 +62,7 @@ try {
   const empty = od.addKey({ position: 3, settings: {} });
 
   await check("willAppear: HubDeck's picture of a binding and of an action", async () => {
-    await od.until(() => od.images[binding] && od.images[action], "pictures");
+    await od.until(() => od.images[binding] && od.images[action] && od.titles[binding] !== undefined, "pictures");
     assert.equal(od.images[binding], PICTURE);
     assert.equal(od.titles[binding], "", "no title over HubDeck's own picture");
     assert.equal(od.images[action], LOOK_PICTURE);
@@ -89,7 +89,7 @@ try {
   });
 
   await check("nothing picked: the action's own icon, no title", async () => {
-    await od.until(() => od.images[empty] !== undefined, "the empty key's picture");
+    await od.until(() => od.images[empty] !== undefined && od.titles[empty] !== undefined, "the empty key's picture");
     assert.equal(od.images[empty], "");
     assert.equal(od.titles[empty], "");
   });
@@ -357,8 +357,8 @@ try {
   await check("HubDeck starts again (on a new port): the keys get their pictures back without a press", async () => {
     const requests = hub.requests.length;
     await hub.start();
-    await od.until(() => od.images[later] === LOOK_PICTURE && od.images[binding] === PICTURE, "the pictures drawn again", 5000);
-    assert.equal(od.titles[later], "", "no title over HubDeck's picture");
+    // the title is taken off in a message of its own, after the picture
+    await od.until(() => od.images[later] === LOOK_PICTURE && od.images[binding] === PICTURE && od.titles[later] === "", "the pictures drawn again, without a title over them", 5000);
     assert.match(od.pluginLog.join("\n"), /HubDeck answers again \(port \d+\)/);
     await sleep(1000);
     const asked = hub.requests.slice(requests).filter((r) => r.path === "/api/state").length;
@@ -409,8 +409,7 @@ try {
     hub.mode = "no-run";
     const logged = od.pluginLog.length;
     await od.press(action);
-    await od.until(() => (od.alerts[action] ?? 0) >= 4, "the alert");
-    assert.match(logSince(logged), /has no `run`/);
+    await od.until(() => (od.alerts[action] ?? 0) >= 4 && /has no `run`/.test(logSince(logged)), "the alert and the line in the log");
     const lists = await listsFor(binding, { type: "lists", fresh: true });
     assert.equal(lists.ok, true);
     assert.equal(lists.hasRun, false);
