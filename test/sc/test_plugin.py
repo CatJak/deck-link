@@ -472,9 +472,8 @@ class KeyRunsTest(unittest.TestCase):
         self.service = HubDeckService(self.hd, self.log)
         self.settings = {}
         self.alerts = []
-        self.ran = []
         self.own = False
-        self.runs = KeyRuns(self.service, "Key 3", lambda: self.settings, lambda: self.alerts.append(True), own_deck=lambda: self.own, log=self.log, ran=lambda: self.ran.append(True))
+        self.runs = KeyRuns(self.service, "Key 3", lambda: self.settings, lambda: self.alerts.append(True), own_deck=lambda: self.own, log=self.log)
 
     def tearDown(self):
         self.runs.stop()
@@ -488,7 +487,6 @@ class KeyRunsTest(unittest.TestCase):
         self.runs.wait()
         self.assertEqual([r["kind"] for r in self.api.runs], ["down", "up"])
         self.assertEqual(self.api.runs[0], {"profile": DESK["id"], "control": "keys.1", "kind": "down"})
-        self.assertEqual(self.ran, [True])
 
     def test_a_release_follows_only_a_push_hubdeck_took(self):
         self.settings = {"profile": DESK["id"], "control": "keys.99"}

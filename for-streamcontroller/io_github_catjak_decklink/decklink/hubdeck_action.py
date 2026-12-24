@@ -93,10 +93,8 @@ class HubDeckAction(ActionCore):
             own_deck=self._on_own_deck,
             log=self.plugin_base.log,
             debug=self.plugin_base.debug,
-            ran=self._ran,
             held=self._held,
         )
-        self._redraw = None
         self.add_event_assigner(EventAssigner(id="Run Down", ui_label="Push", default_events=[Input.Key.Events.DOWN, Input.Dial.Events.DOWN], callback=lambda data=None: self.runs.down()))
         self.add_event_assigner(EventAssigner(id="Run Up", ui_label="Release", default_events=[Input.Key.Events.UP, Input.Dial.Events.UP], callback=lambda data=None: self.runs.up()))
         self.add_event_assigner(EventAssigner(id="Turn Right", ui_label="Turn right", default_events=[Input.Dial.Events.TURN_CW], callback=lambda data=None: self.runs.turn(1)))
@@ -156,14 +154,6 @@ class HubDeckAction(ActionCore):
         except Exception:  # noqa: BLE001
             pass
 
-    def _ran(self):
-        """HubDeck took a push or a turn: its picture of it may have changed (a toggle, a volume)."""
-        if self._redraw:
-            self._redraw.cancel()
-        self._redraw = threading.Timer(0.4, self.draw)
-        self._redraw.daemon = True
-        self._redraw.start()
-
     def on_ready(self):
         """
         StreamController asks for the key's picture, having taken it off the key: at the start and
@@ -180,8 +170,6 @@ class HubDeckAction(ActionCore):
 
     def _gone(self):
         self.runs.stop()
-        if self._redraw:
-            self._redraw.cancel()
         self.plugin_base.actions.discard(self)
 
     def on_remove(self):

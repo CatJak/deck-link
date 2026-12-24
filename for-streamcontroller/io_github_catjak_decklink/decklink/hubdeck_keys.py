@@ -293,18 +293,16 @@ class KeyRuns:
     after a push and while one is out, and when the key is up, it is let go of here.
 
     `name`: the key in log lines; `settings()`: its settings now; `alert()`: show that a press went
-    nowhere; `own_deck()`: whether the key is on Deck Link's own deck in StreamController; `ran()`:
-    after HubDeck took a push or a turn (its picture may have changed); `held()`: whether the key is
-    down now.
+    nowhere; `own_deck()`: whether the key is on Deck Link's own deck in StreamController;
+    `held()`: whether the key is down now.
     """
 
-    def __init__(self, service, name, settings, alert, own_deck=lambda: False, log=None, debug=None, ran=None, held=lambda: True):
+    def __init__(self, service, name, settings, alert, own_deck=lambda: False, log=None, debug=None, held=lambda: True):
         self.service = service
         self.name = name
         self._settings = settings
         self._alert = alert
         self._own_deck = own_deck
-        self._ran = ran or (lambda: None)
         self._held = held
         self._log = log or (lambda line: None)
         self._debug = debug or (lambda line: None)
@@ -441,8 +439,6 @@ class KeyRuns:
             self.service.hd.run(body)
             self.service.runs_stand(None)
             self._said = {s for s in self._said if not s.startswith("failed ")}
-            if kind != "up":
-                self._ran()
             return True
         except HubDeckError as e:
             self._alert()
