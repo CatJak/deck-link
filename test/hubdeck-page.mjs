@@ -30,7 +30,7 @@ class Element {
     this.scrollWidth = 100;
     this.scrollTop = 0;
     if (tag === "iframe") {
-      this.contentDocument = new Document();
+      this.contentDocument = new Document(this);
       this.contentWindow = { innerWidth: 300, document: this.contentDocument };
     }
     const element = this;
@@ -147,14 +147,22 @@ class Element {
     this.dispatch("click");
   }
   focus() {
-    if (!this.isConnected || this.ownerDocument.activeElement === this) return;
-    this.ownerDocument.focused = this;
+    const doc = this.ownerDocument;
+    if (!this.isConnected) return;
+    const had = doc.activeElement === this;
+    doc.focused = this;
+    // for the page around it, the focus is on the frame
+    if (doc.frame) doc.frame.ownerDocument.focused = doc.frame;
+    if (had) return;
     this.dispatch("focus");
+    this.dispatch("focusin");
   }
 }
 
 class Document {
-  constructor() {
+  /** `frame`: the frame it is shown in, if any. */
+  constructor(frame = null) {
+    this.frame = frame;
     this.documentElement = new Element(this, "html");
     this.head = new Element(this, "head");
     this.body = new Element(this, "body");

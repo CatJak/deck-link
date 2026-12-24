@@ -812,6 +812,56 @@ await test("HubDeck's settings page: a plugin that comes late, or dies while it 
   assert.equal(page.asked("inspect", from).length, 0);
 });
 
+await test("HubDeck's settings page: a list is one stop for Tab, with the arrow keys, Home and End in it, and the focus stays on the row that was picked", async () => {
+  const names = ["Lamp", "Fan", "Door", "Radio"];
+  const page = new SettingsPage();
+  page.give(stateOf());
+  page.give(listsOf({ set: names, any: names }));
+  const list = page.$("list").contentDocument;
+  const stops = () => page.rows().flatMap((row, i) => (row.getAttribute("tabindex") === "0" ? [i] : []));
+  const at = () => page.rows().indexOf(list.activeElement);
+  const press = (key, more = {}) => list.activeElement.dispatch("keydown", { key, ...more });
+  assert.deepEqual(stops(), [0], "one stop, not one for each row");
+  assert.equal(page.document.activeElement, page.document.body, "and the list takes no focus by itself");
+  page.rows()[0].focus();
+  for (const [key, row] of [["ArrowDown", 1], ["ArrowDown", 2], ["ArrowUp", 1], ["End", 3], ["ArrowDown", 3], ["Home", 0], ["ArrowUp", 0], ["End", 3], ["ArrowUp", 2]]) {
+    assert.equal(press(key).defaultPrevented, true, "the page does not scroll as well");
+    assert.equal(at(), row, key);
+    assert.deepEqual(stops(), [row]);
+  }
+  assert.equal(press("ArrowUp", { altKey: true }).defaultPrevented, false);
+  assert.equal(press("a").defaultPrevented, false);
+  assert.equal(at(), 2);
+  // picked with the keyboard: the list is drawn again three times until all is answered
+  press("Enter");
+  assert.equal(page.asked("pick").at(-1).source.position, 2);
+  assert.deepEqual([at(), stops()], [2, [2]]);
+  const slot = { control: "key", index: 0, action: "a.Door", name: "Door", settings: false, from: { device: "sd-TEST", profile: "Default", controller: "Keypad", position: 2 } };
+  page.give(stateOf({ slot }));
+  page.give({ type: "picked", app: "opendeck", ok: true });
+  assert.deepEqual([at(), stops()], [2, [2]]);
+  await page.pass(10);
+  page.give(listsOf({ set: names, any: names }));
+  assert.deepEqual([at(), stops()], [2, [2]]);
+  assert.equal(page.rows()[2].getAttribute("aria-selected"), "true");
+  // the focus goes elsewhere: a list drawn anew does not take it back
+  page.$("search").focus();
+  page.$("search").value = "door";
+  page.$("search").dispatch("input");
+  assert.equal(page.document.activeElement, page.$("search"));
+  assert.deepEqual([page.rows().length, stops()], [1, [0]]);
+  // another list: from its first row, or the one that is picked
+  page.$("search").value = "";
+  page.$("search").dispatch("input");
+  page.$("tab-any").click();
+  assert.deepEqual(stops(), [0]);
+  const picked = new SettingsPage();
+  picked.give(stateOf({ slot }));
+  picked.give(listsOf({ set: names }));
+  assert.deepEqual(picked.rows().map((row) => row.getAttribute("tabindex")), ["-1", "-1", "0", "-1"]);
+  assert.equal(picked.rows("deck-list")[0].getAttribute("tabindex"), "0", "Deck Link's deck too");
+});
+
 await test("HubDeck's settings page: the second line of the picked row can be read on its blue", () => {
   const css = readFileSync(join(hd, "pi", "pi.css"), "utf8");
   const value = (rule, property) => {

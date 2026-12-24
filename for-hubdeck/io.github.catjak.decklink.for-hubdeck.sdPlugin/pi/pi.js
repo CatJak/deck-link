@@ -49,6 +49,8 @@
     picks: 0,
     problem: "",
     drawn: {},
+    /** list -> the row (its `data-key`) the focus was on last */
+    at: {},
     formKey: "",
     /** counts the times the picked action's settings were asked for: an answer to an earlier time, or a page still loading for it, is not shown */
     formAsked: 0,
@@ -289,8 +291,54 @@
       doc.body.className = "list-body";
       doc.body.setAttribute("role", "listbox");
       doc.body.setAttribute("aria-label", frame.title);
+      doc.body.addEventListener("focusin", (e) => stopAt(id, doc, e.target));
+      doc.body.addEventListener("keydown", (e) => moveIn(doc, e));
     }
     return doc;
+  }
+
+  /** A list is one stop for Tab, at this row; the others are reached from it with the arrow keys, Home and End. */
+  function stopAt(id, doc, row) {
+    if (!row.classList.contains("item")) return;
+    page.at[id] = row.getAttribute("data-key");
+    for (const old of doc.querySelectorAll('.item[tabindex="0"]')) old.setAttribute("tabindex", "-1");
+    row.setAttribute("tabindex", "0");
+  }
+
+  function moveIn(doc, e) {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const rows = [...doc.querySelectorAll(".item")];
+    const at = rows.indexOf(e.target);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key];
+    if (at < 0 || to === undefined) return;
+    e.preventDefault();
+    if (!rows[to]) return;
+    rows[to].focus();
+    showRow(doc, rows[to]);
+  }
+
+  /** Scroll a list as little as needed to have a row in view, below the name of its group, which stays at the top. */
+  function showRow(doc, row) {
+    const view = doc.documentElement;
+    const group = doc.querySelector(".group");
+    const top = row.offsetTop - (group ? group.offsetHeight : 0);
+    const bottom = row.offsetTop + row.offsetHeight;
+    if (top < view.scrollTop) view.scrollTop = top;
+    else if (bottom > view.scrollTop + view.clientHeight) view.scrollTop = bottom - view.clientHeight;
+  }
+
+  /**
+   * A list was drawn anew: Tab comes to the row the focus was on, else to the picked one, else to
+   * the first. If the focus was in the list, it is on that row again (returned; null: it was not).
+   */
+  function drawnList(id, doc, picked) {
+    const rows = [...doc.querySelectorAll(".item")];
+    const row = rows.find((r) => r.getAttribute("data-key") === page.at[id]) || picked || rows[0];
+    if (!row) return null;
+    row.setAttribute("tabindex", "0");
+    if (document.activeElement !== $(id)) return null;
+    row.focus({ preventScroll: true });
+    return row;
   }
 
   /** A list frame is as tall as its rows, up to `max`; past that it scrolls. */
@@ -310,7 +358,8 @@
       {
         class: "item",
         role: "option",
-        tabindex: "0",
+        tabindex: "-1",
+        "data-key": attrs.key,
         "aria-selected": attrs.selected ? "true" : "false",
         title: attrs.title,
         onclick: attrs.onpick,
@@ -376,7 +425,7 @@
             const selected = Boolean(slot) && slot.action === item.action && sameSource(slot.from, item);
             const row = itemRow(
               doc,
-              { selected, title: [item.where, item.title, item.name, item.plugin, item.summary].filter(Boolean).join(" · "), onpick: () => pick({ kind: "set", source: { device: item.device, profile: item.profile, controller: item.controller, position: item.position, action: item.action } }, item.title || item.name) },
+              { selected, key: JSON.stringify([item.device, item.profile, item.controller, item.position]), title: [item.where, item.title, item.name, item.plugin, item.summary].filter(Boolean).join(" · "), onpick: () => pick({ kind: "set", source: { device: item.device, profile: item.profile, controller: item.controller, position: item.position, action: item.action } }, item.title || item.name) },
               thumb(doc, picture(item.image), item.controller === "Encoder"),
               item.where,
               item.title || item.name,
@@ -404,7 +453,7 @@
             const dialsOnly = !item.controllers.includes("Keypad");
             const row = itemRow(
               doc,
-              { selected, title: [item.name, item.tooltip].filter(Boolean).join(": "), onpick: () => pick({ kind: "any", plugin: item.plugin, action: item.action }, item.name) },
+              { selected, key: JSON.stringify([item.plugin, item.action]), title: [item.name, item.tooltip].filter(Boolean).join(": "), onpick: () => pick({ kind: "any", plugin: item.plugin, action: item.action }, item.name) },
               thumb(doc, picture(item.image), false),
               null,
               item.name,
@@ -423,7 +472,9 @@
       }
       if (!state.place) note.textContent = `Deck Link puts nothing on its deck by itself here, so nothing can be picked in this list. Use "Deck Link's deck in ${name}" below.`;
       if (!shown) empty(page.query ? "Nothing matches." : page.tab === "set" ? (page.app === "streamcontroller" ? "No keys or dials are set on StreamController's pages." : "No keys or dials are set in OpenDeck's profiles.") : `${name}'s plugins list no actions.`);
-      if (selectedRow) {
+      const focused = drawnList("list", doc, selectedRow);
+      if (focused) setTimeout(() => showRow(doc, focused), 60);
+      else if (selectedRow) {
         // after the styles have been applied: only the list scrolls, the page stays where it is
         setTimeout(() => {
           const top = selectedRow.offsetTop;
@@ -451,6 +502,7 @@
     page.drawn.deck = key;
     doc.body.replaceChildren();
     doc.body.classList.toggle("waits", Boolean(page.busy));
+    let selectedRow = null;
     if (!state || !state.linked) doc.body.append(make(doc, "div", { class: "empty", text: `Not known while ${name} is not linked.` }));
     else if (!state.slots.length) doc.body.append(make(doc, "div", { class: "empty", text: "Nothing is on it yet." }));
     else {
@@ -463,17 +515,18 @@
         const picture = thumb(doc, pictures()[`${s.control}:${s.index}`], s.control === "dial");
         picture.setAttribute("data-slot", `${s.control}:${s.index}`);
         const from = s.from ? (page.app === "streamcontroller" ? `copy of ${s.from.where}, page ${s.from.profile}` : `copy of ${s.from.where}, ${s.from.deviceName}`) : s.made ? "" : `put there in ${name}`;
-        doc.body.append(
-          itemRow(
-            doc,
-            { selected, title: [placeOf(s.control, s.index), s.title, s.name, s.plugin, origin(s, page.app)].filter(Boolean).join(" · "), onpick: () => pick({ kind: "deck", control: s.control, index: s.index }, s.title || s.name) },
-            picture,
-            placeOf(s.control, s.index),
-            s.title || s.name,
-            joined(s.title ? s.name : null, s.plugin, from),
-          ),
+        const row = itemRow(
+          doc,
+          { selected, key: `${s.control}:${s.index}`, title: [placeOf(s.control, s.index), s.title, s.name, s.plugin, origin(s, page.app)].filter(Boolean).join(" · "), onpick: () => pick({ kind: "deck", control: s.control, index: s.index }, s.title || s.name) },
+          picture,
+          placeOf(s.control, s.index),
+          s.title || s.name,
+          joined(s.title ? s.name : null, s.plugin, from),
         );
+        doc.body.append(row);
+        if (selected) selectedRow = row;
       }
+      drawnList("deck-list", doc, selectedRow);
     }
     sizeList("deck-list", 200);
     setTimeout(() => sizeList("deck-list", 200), 80);
