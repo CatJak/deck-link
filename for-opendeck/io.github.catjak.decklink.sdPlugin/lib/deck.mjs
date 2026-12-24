@@ -162,6 +162,8 @@ export class LinkedDeck {
   #images = new Map();
   /** what is on the deck, as last told to HubDeck */
   #slots = [];
+  /** the places of the deck ("key:5") with an action on the profile OpenDeck shows */
+  #here = new Set();
   /** keys and dials pressed from HubDeck and not let go yet: released if the link ends */
   #down = new Set();
   /** OpenDeck set the deck's brightness to 0: it sleeps, and takes the next press only to wake */
@@ -428,8 +430,7 @@ export class LinkedDeck {
     if (!Number.isInteger(index) || index < 0 || index >= (controller === "Encoder" ? this.#device.encoders : this.#device.rows * this.#device.columns)) return;
     this.#picture(slotKey(controller, index), image);
     // a key that got its first picture, or lost it: something was put on the deck in OpenDeck's window, or taken off
-    const known = this.#slots.some((s) => !s.elsewhere && `${s.control}:${s.index}` === slotKey(controller, index));
-    if (Boolean(image) !== known) this.#describeSoon();
+    if (Boolean(image) !== this.#here.has(slotKey(controller, index))) this.#describeSoon();
   }
 
   #picture(name, image) {
@@ -475,7 +476,8 @@ export class LinkedDeck {
   /**
    * What is on the deck now, read from its profile file, and told to HubDeck: what the profile
    * OpenDeck shows has. While that is not the one picks are put on, the keys made here are told of
-   * too (`elsewhere`), with what to do for them to run, where the shown profile has nothing.
+   * instead at their places (`elsewhere`), with what to do for them to run: a HubDeck control names
+   * a place, and what the shown profile has there is not what was picked for it.
    */
   async #describe() {
     if (this.#changing) return;
@@ -484,7 +486,8 @@ export class LinkedDeck {
     const home = await this.#home(id);
     const names = await this.#pluginNames();
     const slots = [];
-    for (const profileId of new Set([shown, home])) {
+    const here = new Set();
+    for (const profileId of new Set([home, shown])) {
       const profile = await this.#files.profile(id, profileId);
       for (const [list, controller] of [
         [profile?.keys ?? [], "Keypad"],
@@ -495,12 +498,15 @@ export class LinkedDeck {
           const made = profileId === home ? this.#made[slotKey(controller, position)] : null;
           const mine = made && made.action === instance.action.uuid ? made : null;
           const slot = this.#slot(instance, controller, position, names, mine);
-          if (profileId === shown) slots.push(slot);
-          else if (mine && !slots.some((s) => s.control === slot.control && s.index === slot.index)) slots.push({ ...slot, summary: `Runs once the profile "${home}" is chosen in OpenDeck, which shows "${shown}"`, elsewhere: notShown(home, shown) });
+          if (profileId === shown) {
+            here.add(slotKey(controller, position));
+            if (!slots.some((s) => s.control === slot.control && s.index === slot.index)) slots.push(slot);
+          } else if (mine) slots.push({ ...slot, summary: `Runs once the profile "${home}" is chosen in OpenDeck, which shows "${shown}"`, elsewhere: notShown(home, shown) });
         }
       }
     }
     this.#slots = slots;
+    this.#here = here;
     this.#link?.send({ type: "slots", slots, profile: shown });
     this.#debug(`the deck has ${slots.length} actions (profile ${shown})`);
   }
@@ -535,6 +541,13 @@ export class LinkedDeck {
   #fromHubDeck(m) {
     const index = Number(m.index);
     const id = this.#device.id;
+    // What was picked is on another profile than the one OpenDeck shows: OpenDeck would run whatever
+    // that one has at the place. Only the release of a push from before still goes to OpenDeck.
+    const elsewhere = ["key", "dial"].includes(m.type) ? this.#slotAt(m.type, index)?.elsewhere : null;
+    if (elsewhere && !this.#down.has(`${m.type}:${index}`)) {
+      if (m.type === "key" ? m.down : m.event === "down") this.#pressed(m.type, index);
+      return this.#debug(`from HubDeck: ${m.type} ${index + 1} does not run: ${elsewhere}`);
+    }
     if (m.type === "key") {
       if (!Number.isInteger(index) || index < 0 || index >= this.#device.rows * this.#device.columns) return this.#debug(`from HubDeck: no key ${m.index}`);
       this.#debug(`from HubDeck: key ${index + 1} ${m.down ? "down" : "up"}`);
@@ -579,11 +592,14 @@ export class LinkedDeck {
     }
   }
 
+  #slotAt(control, index) {
+    return this.#slots.find((s) => s.control === control && s.index === index);
+  }
+
   /** Tell HubDeck's side what became of a press: OpenDeck itself says nothing about a press of a key with no action. */
   #pressed(control, index) {
-    const slot = this.#slots.find((s) => s.control === control && s.index === index);
+    const slot = this.#slotAt(control, index);
     this.#link?.send({ type: "pressed", control, index, ok: Boolean(slot) && !slot.elsewhere, name: slot?.name, ...(slot?.elsewhere ? { why: `"${slot.name}" does not run now: ${slot.elsewhere}` } : {}) });
-    if (slot?.elsewhere) this.#debug(`from HubDeck: ${control} ${index + 1} does not run: ${slot.elsewhere}`);
     if (!slot) this.#debug(`from HubDeck: ${control} ${index + 1} has no action in OpenDeck; the press does nothing`);
   }
 
@@ -1009,7 +1025,7 @@ export class LinkedDeck {
     const controller = m.control === "dial" ? "Encoder" : "Keypad";
     const index = Number(m.index);
     const profileId = await this.#files.selected(this.#device.id);
-    const elsewhere = this.#slots.find((s) => s.control === (m.control === "dial" ? "dial" : "key") && s.index === index)?.elsewhere;
+    const elsewhere = this.#slotAt(m.control === "dial" ? "dial" : "key", index)?.elsewhere;
     // OpenDeck would take its settings but save them with the profile it shows (store/profiles.rs `mark_profile_stale`)
     if (elsewhere) throw new DeckError("elsewhere", elsewhere);
     const profile = await this.#files.profile(this.#device.id, profileId);

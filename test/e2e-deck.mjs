@@ -235,13 +235,35 @@ async function openDeckHalfAlone() {
     assert.deepEqual([again.reused, again.index, again.slot.name, /does not run yet/.test(again.note)], [true, 0, "Lamp", true]);
     const updated = await a.pick(0, LAMP, { again: { control: "key", index: 0 } });
     assert.deepEqual([updated.ok, updated.index, a.file("Default").keys[0].settings, a.od.shown(a.dev())], [true, 0, { room: "desk" }, "Fun/Games"]);
-    // the owner chooses Default: everything picked runs, and a pick has nothing to add
+    // the owner puts an action on the second profile where the first has a copy, of the same kind: a
+    // control set to the copy does not run that one instead, and says why
+    a.od.place({ device: a.dev(), position: 0, name: "Lamp", settings: { room: "another" } });
+    a.od.place({ device: a.dev(), position: 2, name: "Scene" });
+    await sleep(700);
+    assert.deepEqual(a.last("slots").slots.filter((s) => s.elsewhere).map((s) => [s.index, s.name, s.made]), [[0, "Lamp", true], [2, "Volume", true], [3, "Lamp", true]]);
+    for (const index of [0, 2, 3]) {
+      const [events, answers] = [a.od.otherEvents.length, a.got.length];
+      for (const down of [true, false]) a.link.send({ type: "key", index, down });
+      await a.od.until(() => a.got.slice(answers).some((m) => m.type === "pressed"), "what became of the press");
+      assert.deepEqual([a.last("pressed").index, a.last("pressed").ok, / does not run now: it is on the profile "Default" /.test(a.last("pressed").why)], [index, false, true]);
+      await sleep(100);
+      assert.deepEqual(a.od.otherEvents.slice(events), [], "nothing ran");
+    }
+    a.link.send({ type: "key", index: 1, down: true });
+    a.link.send({ type: "key", index: 1, down: false });
+    await a.od.until(() => a.last("pressed").index === 1, "a press of the owner's own action there");
+    assert.equal(a.last("pressed").ok, true);
+    // the owner chooses Default: everything picked runs, each control its own copy, and a pick has nothing to add
     a.od.selectProfile(a.dev(), "Default");
     await a.od.until(() => a.last("slots").profile === "Default" && a.last("slots").slots.every((s) => !/^Runs once/.test(s.summary)), "the deck's list");
     const seen = a.od.otherEvents.length;
     for (const index of [0, 2, 3]) for (const down of [true, false]) a.link.send({ type: "key", index, down });
     await a.od.until(() => a.od.otherEvents.slice(seen).filter((e) => e.event === "keyUp").length === 3, "three presses");
-    assert.deepEqual(a.od.otherEvents.slice(seen).filter((e) => e.event === "keyDown").map((e) => e.name), ["Lamp", "Volume", "Lamp"]);
+    assert.deepEqual(a.od.otherEvents.slice(seen).filter((e) => e.event === "keyDown").map((e) => [e.where, e.name, e.settings]), [
+      [`${a.dev()}.Keypad.0`, "Lamp", { room: "desk" }],
+      [`${a.dev()}.Keypad.2`, "Volume", a.file("Default").keys[2].settings],
+      [`${a.dev()}.Keypad.3`, "Lamp", {}],
+    ]);
     assert.equal((await a.pick(0, LAMP)).note, undefined);
     assert.deepEqual(a.od.dropped, []);
     await a.end();

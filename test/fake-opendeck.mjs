@@ -745,7 +745,7 @@ export class FakeOpenDeck {
         this.instances.set(context, { device, profile, controller, position, index, settings: spec.settings ?? {}, state: 0 });
         return { kind: "own", context, where };
       }
-      return { kind: "other", name: spec.name ?? "Other action", states: spec.states ?? 1, state: 0, where, controller, position, device, index };
+      return { kind: "other", name: spec.name ?? "Other action", states: spec.states ?? 1, state: 0, where, controller, position, device, index, settings: spec.settings ?? {} };
     };
     const slot = kind === "multi" ? { kind: "multi", where, children: children.map((c, i) => make(c, i + 1)) } : make({ kind, name, states, settings }, 0);
     this.slots.set(where, slot);
@@ -800,7 +800,7 @@ export class FakeOpenDeck {
         const payload = { controller: "Encoder", settings: i.settings, coordinates: { row: 0, column: i.position }, ...extra };
         this.send({ event, action: this.action, context: slot.context, device: i.device, payload });
       } else this.#event(event, slot.context);
-    } else this.otherEvents.push({ event, name: slot.name, where: slot.where, state: slot.state, ...extra });
+    } else this.otherEvents.push({ event, name: slot.name, where: slot.where, state: slot.state, settings: (slot.json ?? slot).settings, ...extra });
   }
 
   async #keyDown(device, position) {
