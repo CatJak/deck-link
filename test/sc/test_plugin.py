@@ -35,7 +35,7 @@ from decklink.hubdeck import RUN_SWITCH, UNREACHABLE, HubDeck, HubDeckError, def
 from decklink.hubdeck_fields import field_of, fields_of, nested_actions, params_for_log, pick_lists, shown_now, used_names  # noqa: E402
 from decklink.hubdeck_keys import HubDeckService, KeyRuns  # noqa: E402
 from decklink.hubdeck_lists import action_groups, binding_groups, choices, control_name, look_of, parse_control, pick_of, run_body, short_title  # noqa: E402
-from decklink import hubdeck_keys, key_picture  # noqa: E402
+from decklink import hubdeck, hubdeck_keys, key_picture  # noqa: E402
 from decklink.key_picture import KeyPictures  # noqa: E402
 from decklink.link import LinkClient, link_file, proof  # noqa: E402
 from decklink import threads  # noqa: E402
@@ -331,6 +331,51 @@ class HubDeckClientTest(unittest.TestCase):
         self.hd.state()
         self.assertEqual(self.log.count("HubDeck answers again"), 1)
         self.assertEqual(back, [True])
+
+    def sockets(self, tcp=(), tcp6=()):
+        """Linux's lists of sockets (/proc/net/tcp, tcp6): `(address, state, uid)` on the port of the stand-in for HubDeck."""
+        folder = os.path.join(self.scratch, "net")
+        os.makedirs(folder, exist_ok=True)
+        head = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode"
+        for name, rows in (("tcp", tcp), ("tcp6", tcp6)):
+            lines = [head, "   0: 0100007F:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 355764 1 0000000063545096 100 0 0 10 0"]
+            for address, state, uid in rows:
+                lines.append(f"   1: {address}:{self.api.port:04X} {'0' * len(address)}:0000 {state} 00000000:00000000 00:00000000 00000000 {uid:5}        0 357645 1 0000000062011c3c 100 0 0 10 0")
+            with open(os.path.join(folder, name), "w", encoding="ascii") as f:
+                f.write("\n".join(lines) + "\n")
+        return folder
+
+    @unittest.skipUnless(sys.platform == "linux" and sys.byteorder == "little", "the addresses below are as a little-endian Linux lists them")
+    def test_nothing_is_sent_to_another_user_on_hubdeck_s_port(self):
+        me, other, sandbox = os.getuid(), os.getuid() + 1, 65534
+        local, every, local6, every6, elsewhere = "0100007F", "00000000", "0000000000000000FFFF00000100007F", "0" * 32, "0200007F"
+        sent_to = lambda **rows: not hubdeck.another_user_listens(self.api.port, self.sockets(**rows))  # noqa: E731
+        for address in (local, every):
+            self.assertTrue(sent_to(tcp=[(address, "0A", me)]))
+            self.assertFalse(sent_to(tcp=[(address, "0A", other)]))
+            self.assertFalse(sent_to(tcp=[(address, "0A", sandbox)]))
+        for address in (local6, every6):
+            self.assertTrue(sent_to(tcp6=[(address, "0A", me)]))
+            self.assertFalse(sent_to(tcp6=[(address, "0A", other)]))
+        # nothing listens; a connection, not a listener; a listener that hears nothing from 127.0.0.1
+        self.assertTrue(sent_to())
+        self.assertTrue(sent_to(tcp=[(local, "01", other), (elsewhere, "0A", other)]))
+        self.assertFalse(hubdeck.another_user_listens(self.api.port, os.path.join(self.scratch, "no such folder")))
+
+        hd = HubDeck(env={"DECKLINK_HUBDECK_FOLDER": self.data}, log=self.log, sockets=self.sockets(tcp=[(local, "0A", me)]))
+        hd.state()
+        asked = len(self.api.requests)
+        self.sockets(tcp=[(local, "0A", other)])
+        for _ in range(3):
+            with self.assertRaises(HubDeckError) as e:
+                hd.run({"action": "core.media", "params": {}, "kind": "down"})
+            self.assertEqual(e.exception.kind, "not-running")
+        self.assertEqual(len(self.api.requests), asked, "nothing reached the other user's program")
+        self.assertTrue(hd.away())
+        self.assertEqual(self.log.count(f"Port {self.api.port}, where it was, belongs to another user of this computer: nothing is sent to it."), 1, self.log.lines)
+        self.sockets(tcp=[(local, "0A", me)])
+        hd.state()
+        self.assertEqual(self.log.count("HubDeck answers again"), 1)
 
     def test_a_wrong_token_and_a_hubdeck_without_run(self):
         self.api.token = "another-token-of-another-hubdeck"

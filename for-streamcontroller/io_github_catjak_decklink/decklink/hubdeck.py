@@ -12,6 +12,7 @@
 import http.client
 import json
 import os
+import socket
 import sys
 import threading
 
@@ -46,18 +47,59 @@ def default_folders(env=None, platform=None, home=None):
     return seen
 
 
+def _as_listed(address, family):
+    """An address as /proc/net/tcp and tcp6 write it: each four bytes as one number of this computer, in hex."""
+    raw = socket.inet_pton(family, address)
+    return "".join(f"{int.from_bytes(raw[i:i + 4], sys.byteorder):08X}" for i in range(0, len(raw), 4))
+
+
+# Who hears a connection to 127.0.0.1: a program that listens there, or on every address.
+_HEARS = {
+    "tcp": {_as_listed("127.0.0.1", socket.AF_INET), _as_listed("0.0.0.0", socket.AF_INET)},
+    "tcp6": {_as_listed("::ffff:127.0.0.1", socket.AF_INET6), _as_listed("::", socket.AF_INET6)},
+}
+
+
+def another_user_listens(port, folder="/proc/net", uid=None):
+    """
+    Whether what listens on this port of 127.0.0.1 belongs to another user of this computer, from
+    Linux's lists of sockets (Documentation/networking/proc_net_tcp.rst: the local address, the
+    state, 0A for listening, and the socket's user). False when they do not say: another system, no
+    such list, nothing that listens there. In a Flatpak this user has the same number as outside,
+    and all others are shown as 65534 (user_namespaces(7), "overflow").
+    """
+    end = f":{port:04X}"
+    others = False
+    for name, hears in _HEARS.items():
+        try:
+            with open(os.path.join(folder, name), encoding="ascii", errors="replace") as f:
+                for line in f:
+                    if end not in line:
+                        continue
+                    fields = line.split()
+                    if len(fields) > 7 and fields[3] == "0A" and fields[1].endswith(end) and fields[1][:-len(end)] in hears:
+                        if int(fields[7]) == (os.getuid() if uid is None else uid):
+                            return False
+                        others = True
+        except (OSError, ValueError):
+            continue
+    return others
+
+
 class HubDeckError(Exception):
     """
     Something that went wrong talking to HubDeck. `kind` says what: `no-folder` (no data folder with
     a token), `not-running` (nothing answers on the port), `timeout`, `token` (HubDeck refused the
     token), `no-run` (a HubDeck without `run`), `run-off` (`run` is switched off in HubDeck's
     settings), `refused` (HubDeck answered 400 or 404: it cannot run that), `http` (another answer),
-    `bad-answer` (not HubDeck's JSON). The message is for people and never holds the token.
+    `bad-answer` (not HubDeck's JSON). The message is for people and never holds the token. `about`:
+    what the log says once and not again until something else is wrong (the kind, if not given).
     """
 
-    def __init__(self, kind, message, status=None, answer=None):
+    def __init__(self, kind, message, status=None, answer=None, about=None):
         super().__init__(message)
         self.kind = kind
+        self.about = about or kind
         self.status = status
         self.answer = answer
 
@@ -89,14 +131,16 @@ class HubDeck:
       `default_folders`).
     - `log(line)`: told when HubDeck stops or starts answering, once per change, never per request.
     - `on_back`: called when HubDeck answers again after it could not be reached.
+    - `sockets`: where Linux lists the TCP sockets.
     """
 
-    def __init__(self, folder="", env=None, log=None, platform=None, home=None):
+    def __init__(self, folder="", env=None, log=None, platform=None, home=None, sockets="/proc/net"):
         self._folder = folder or ""
         self._env = os.environ if env is None else env
         self._log = log or (lambda line: None)
         self._platform = platform
         self._home = home
+        self._sockets = sockets
         self._conn = None
         self._health = None
         self._lock = threading.Lock()
@@ -166,12 +210,16 @@ class HubDeck:
 
     def _unhealthy(self, error):
         with self._lock:
-            if self._health != error.kind:
+            if self._health != error.about:
                 self._log(str(error))
-            self._health = error.kind
+            self._health = error.about
 
-    @staticmethod
-    def _send(conn, method, path, body, timeout):
+    def _send(self, conn, method, path, body, timeout):
+        # The port is HubDeck's only while it runs. When it has quit, any program of any user may
+        # listen there, and the token would go to it with the request. This user's own programs can
+        # read the token's file anyway.
+        if another_user_listens(conn["port"], self._sockets):
+            raise HubDeckError("not-running", f"HubDeck is not running. Port {conn['port']}, where it was, belongs to another user of this computer: nothing is sent to it.", about="another-user")
         headers = {"Authorization": f"Bearer {conn['token']}"}
         data = None
         if body is not None:
