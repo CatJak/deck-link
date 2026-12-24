@@ -23,6 +23,10 @@
 
   /** After this long the plugin has not answered: its own questions to an app end sooner (lib/controls.mjs `ANSWER_MS`). */
   const GIVE_UP_MS = 20000;
+  /** How long after the last answer the page keeps its height: what came is laid out by then, and a double click is over. */
+  const SETTLED_MS = 1000;
+  /** What stands above Refresh and changes with what the plugin says. */
+  const ABOVE = ["status", "picked"];
 
   const page = {
     socket: null,
@@ -58,6 +62,9 @@
     formAsked: 0,
     /** when they were asked for, while no answer has come (0: nothing is waited for) */
     formSince: 0,
+    /** after Refresh: the height the page keeps for a moment (`hold`; 0: none), and the timer that ends it */
+    held: 0,
+    letGo: 0,
     reported: false,
     answered: false,
   };
@@ -557,10 +564,46 @@
     list.append(el("li", { text: `Deck Link ${state.version}; this page is ${window.innerWidth} px wide.` }));
   }
 
+  // ---------- Refresh ----------
+
+  /**
+   * Refresh empties the lists and the picked action's settings until they come again. HubDeck makes
+   * its frame of the page as high as the page (HubDeck: app/src-tauri/src/engine/sdplugins.rs
+   * `drawnEdges`), so a shorter page slid down under the pointer, and the second click of a double
+   * click pressed another button, "Update from the original" among them. The page keeps its height,
+   * and what stands above the button keeps its own, until the answers are there.
+   */
+  function hold() {
+    const last = $("checks");
+    page.held = Math.max(page.held, last.offsetTop + last.offsetHeight);
+    $("hold").style.height = document.body.style.minHeight = `${page.held}px`;
+    for (const id of ABOVE) $(id).style.minHeight = `${$(id).offsetHeight}px`;
+    endHold(GIVE_UP_MS);
+  }
+
+  function endHold(ms) {
+    clearTimeout(page.letGo);
+    page.letGo = setTimeout(letGo, ms);
+  }
+
+  function letGo() {
+    if (!page.held) return;
+    clearTimeout(page.letGo);
+    page.held = 0;
+    $("hold").style.height = document.body.style.minHeight = "";
+    for (const id of ABOVE) $(id).style.minHeight = "";
+  }
+
+  /** Something was answered: when nothing is waited for any more, the page may soon have its own height again. */
+  function answered() {
+    if (page.held && !page.formSince && (page.lists || !(current() && current().linked))) endHold(SETTLED_MS);
+  }
+
   // ---------- picking ----------
 
   /** A pick is under way: the page takes no other until it is answered, or has waited long enough. */
   function working(text) {
+    letGo();
     page.busy = text;
     page.problem = "";
     page.note = "";
@@ -839,6 +882,7 @@
     if (chosen) page.appChosen = true;
     if (app === page.app) return;
     page.app = app;
+    letGo();
     page.lists = null;
     page.drawn = {};
     page.problem = "";
@@ -920,6 +964,7 @@
     } else if (p.type === "inspector") {
       showInspector(p);
     }
+    answered();
   }
 
   /** The plugin did not answer: say why, from what it wrote down when it started. */
@@ -959,6 +1004,7 @@
       showDeck();
     });
     $("refresh").addEventListener("click", () => {
+      hold();
       page.lists = null;
       page.busy = "";
       page.problem = "";
