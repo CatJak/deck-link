@@ -43,6 +43,8 @@
     problem: "",
     drawn: {},
     formKey: "",
+    /** counts the times the picked action's settings were asked for: an answer to an earlier time, or a page still loading for it, is not shown */
+    formAsked: 0,
     reported: false,
     answered: false,
   };
@@ -491,9 +493,11 @@
    * origin, with its address as the base of what it loads, so this page can make the same call.
    */
   async function embed(box, a) {
+    const asked = page.formAsked;
     const response = await fetch(a.url);
     if (!response.ok) throw new Error(`OpenDeck's web server answered ${response.status} for the settings page`);
     const html = await response.text();
+    if (asked !== page.formAsked) return;
     // its address as the base of what it loads, and fields no wider than the panel, as HubDeck
     // does for the settings pages it shows itself (`narrow` in its CONNECT_SCRIPT)
     const base =
@@ -542,12 +546,14 @@
         form.hidden = true;
         form.replaceChildren();
         page.formKey = "";
+        page.formAsked++;
       }
       return;
     }
     const key = `${app}:${state.deck.id || ""}:${slot.control}:${slot.index}:${slot.action}`;
     if (page.formKey === key) return;
     page.formKey = key;
+    page.formAsked++;
     form.replaceChildren(el("h2", { text: `${slot.name}: its settings` }));
     form.hidden = false;
     if (!slot.settings) {
@@ -555,7 +561,7 @@
       return;
     }
     form.append(el("div", { id: "form-note", class: "note", text: `Asking ${appName(app)}…` }));
-    toPlugin({ type: "inspect" }, app);
+    toPlugin({ type: "inspect", n: page.formAsked }, app);
   }
 
   /** A StreamController action's setting as a field: what the action says of it (`actions.json`, or its ActionHolder). */
@@ -648,6 +654,8 @@
     const form = $("form");
     const slot = slotNow();
     const note = $("form-note");
+    // `n` as asked; the answer to a save ("configure") has none
+    if (a.n != null && a.n !== page.formAsked) return;
     if (!slot || !note || a.app !== settingsApp() || a.control !== slot.control || a.index !== slot.index) return;
     if (a.app === "streamcontroller") {
       if (!a.ok) {

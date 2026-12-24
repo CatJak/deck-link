@@ -573,9 +573,10 @@ export class Controls {
         break;
       }
       case "inspect": {
+        // `n`: which of the page's questions this answers, for one that asked again meanwhile
         const c = this.#controls.get(context);
-        if (!c?.target) return answer({ type: "inspector", ok: false, problem: "nothing", message: "Nothing picked yet." });
-        this.#ask({ type: "inspect", control: c.target.control, index: c.target.index }).then((a) => answer({ ...a, type: "inspector", id: undefined, control: c.target.control, index: c.target.index }));
+        if (!c?.target) return answer({ type: "inspector", ok: false, problem: "nothing", message: "Nothing picked yet.", n: p.n });
+        this.#ask({ type: "inspect", control: c.target.control, index: c.target.index }).then((a) => answer({ ...a, type: "inspector", id: undefined, n: p.n, control: c.target.control, index: c.target.index }));
         break;
       }
       case "configure": {

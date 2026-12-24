@@ -464,7 +464,8 @@ try {
     assert.equal(made.states[0].image, `plugins/${STANDIN_PLUGIN}/icons/lamp.svg`, "the icon's file found as OpenDeck finds it");
     assert.equal(host.saved.get("keys.1").from, null);
     const p = await openPage("keys.1");
-    const inspector = await p.ask({ type: "inspect" }, "inspector");
+    const inspector = await p.ask({ type: "inspect", n: 7 }, "inspector");
+    assert.equal(inspector.n, 7, "the page's own number comes back with the answer");
     lampContext = `${dev()}.Default.Keypad.1.0`;
     assert.deepEqual([inspector.ok, inspector.none, inspector.copy, inspector.name, inspector.context, inspector.port, inspector.registerEvent], [true, false, false, "Lamp", lampContext, od.port, "registerPropertyInspector"]);
     assert.equal(inspector.url, `http://127.0.0.1:${od.port + 2}/${join(config, "plugins", STANDIN_PLUGIN, "pi", "lamp.html")}`, "on OpenDeck's own web server");

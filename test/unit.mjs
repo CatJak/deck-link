@@ -27,6 +27,7 @@ import { APPS, TITLES, chainOf, pluginLog, pressLine, standingOf, statusOf } fro
 import { RUN_SWITCH, RUN_SWITCH_PLACE, RunSwitch, readRunSwitch, runSwitchLine } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/run-switch.mjs";
 import { RUN_SWITCH as OD_RUN_SWITCH, RUN_SWITCH_PLACE as OD_RUN_SWITCH_PLACE } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
 import { FakeHubDeck, fixture, placeOf, safeDataUri } from "./fake-hubdeck.mjs";
+import { SettingsPage, stateOf } from "./hubdeck-page.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sd = join(root, "for-opendeck", "io.github.catjak.decklink.sdPlugin");
@@ -710,6 +711,40 @@ await test("HubDeck's plugin: OpenDeck seen starting is no problem for a moment;
   host.emit("propertyInspectorDidDisappear", { context: "keys.1" });
   link.connected = true;
   link.emit("up");
+});
+
+await test("HubDeck's settings page: Refresh pressed twice shows the picked action's own settings page once", async () => {
+  const slot = { control: "key", index: 4, action: "a.lamp", name: "Lamp", settings: true };
+  const url = "http://127.0.0.1:57118/plugins/lamp/pi/lamp.html";
+  const answer = (n) => ({ type: "inspector", app: "opendeck", ok: true, none: false, name: "Lamp", control: "key", index: 4, url, port: 57116, context: "vd-hubdeck.Default.Keypad.4.0", registerEvent: "registerPropertyInspector", info: {}, actionInfo: {}, ...(n === undefined ? {} : { n }) });
+  const page = new SettingsPage({ settings: { control: "key", index: 4, action: "a.lamp", name: "Lamp" } });
+  page.files.set(url, "<html><head></head><body>the lamp</body></html>");
+  page.give(stateOf({ slot }));
+  page.give(answer(page.asked("inspect").at(-1).n));
+  await page.pass(50);
+  assert.equal(page.connected.length, 1);
+  const before = page.asked("inspect").length;
+  page.$("refresh").click();
+  page.$("refresh").click();
+  const asked = page.asked("inspect").slice(before);
+  assert.equal(asked.length, 2);
+  // both are answered, the first while its page still loads
+  page.give(answer(asked[0].n));
+  page.give(answer(asked[1].n));
+  await page.pass(50);
+  const frames = () => page.$("form").querySelectorAll("iframe");
+  assert.equal(frames().length, 1, "one frame, not one per press");
+  assert.equal(page.connected.length, 2, "and OpenDeck hears of one page");
+  assert.equal(page.connected.at(-1).frame, frames()[0]);
+  // the page of the answer still loads when Refresh is pressed again
+  page.$("refresh").click();
+  page.give(answer(page.asked("inspect").at(-1).n));
+  page.$("refresh").click();
+  await page.pass(50);
+  assert.equal(frames().length, 0, "not the earlier one");
+  page.give(answer(page.asked("inspect").at(-1).n));
+  await page.pass(50);
+  assert.equal(frames().length, 1);
 });
 
 await test("OpenDeck's files: which versions Deck Link writes for, and what a profile file must look like", () => {
