@@ -86,12 +86,13 @@ export class HubDeck {
     this.#home = home;
   }
 
-  /** Use another data folder from now on (empty: look for it). */
+  /** Use another data folder from now on (empty: look for it); whether it is another one. */
   setFolder(folder) {
-    if ((folder || "") === (this.#folder || "")) return;
+    if ((folder || "") === (this.#folder || "")) return false;
     this.#folder = folder || "";
     this.#conn = null;
     this.#health = null;
+    return true;
   }
 
   /** The folders looked at, in order. */

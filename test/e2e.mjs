@@ -42,6 +42,12 @@ const answerFor = async (context, payload, type = payload.type) => {
   await od.until(answer, `${type} for ${context}`);
   return answer();
 };
+/** Another folder of HubDeck in the plugin's global settings, until every key is drawn again for it. */
+const folderFromPage = async (settings) => {
+  const sent = od.received.length;
+  od.globalFromPage(settings);
+  await od.until(() => od.received.slice(sent).filter((m) => m.event === "setImage").length >= od.instances.size, "every key drawn again");
+};
 const listsFor = (context, payload = { type: "lists" }) => answerFor(context, payload, "lists");
 
 try {
@@ -63,6 +69,16 @@ try {
     const media = fixture.catalog.actions.find((a) => a.id === "core.media");
     assert.ok(hub.previews.some((p) => p.profile === hub.desk && p.control === "keys.13"), "a binding's own picture");
     assert.ok(hub.previews.some((p) => p.look?.icon === media.icon && p.look?.label === media.name), "an action: its catalog icon and name");
+  });
+
+  await check("OpenDeck's answer to the question for the global settings: no key is drawn a second time", async () => {
+    await od.until(() => od.images[knob], "the last picture");
+    await sleep(200);
+    const drawn = hub.previews.length;
+    od.globalFromPage({});
+    await sleep(300);
+    assert.equal(hub.previews.length, drawn);
+    assert.equal(hub.previews.filter((p) => p.control === "keys.13").length, 1, "once since the start");
   });
 
   await check("a knob has no screen: its binding's look is drawn as a key", async () => {
@@ -442,14 +458,14 @@ try {
 
   await check("HubDeck's folder set in the plugin's global settings", async () => {
     const other = await new FakeHubDeck({ folder: join(scratch, "other"), token: "other-hubdeck-token-0123456" }).start();
-    od.globalFromPage({ hubdeckFolder: other.folder });
-    await od.until(() => other.previews.length > 0, "pictures from the other HubDeck");
+    await folderFromPage({ hubdeckFolder: other.folder });
+    assert.ok(other.previews.length > 0, "pictures from the other HubDeck");
     const n = other.runs.length;
     await od.press(action);
     await od.until(() => other.runs.length >= n + 2, "runs at the other HubDeck");
     const lists = await listsFor(binding, { type: "lists", fresh: true });
     assert.equal(lists.folder, other.folder);
-    od.globalFromPage({});
+    await folderFromPage({});
     await other.stop();
   });
 
@@ -463,8 +479,8 @@ try {
     od.removeKey(knob);
     await sleep(100);
     const sent = od.received.length;
-    od.globalFromPage({});
-    await sleep(300);
+    await folderFromPage({ hubdeckFolder: hub.folder });
+    await sleep(100);
     assert.ok(!od.received.slice(sent).some((m) => m.context === knob));
   });
 

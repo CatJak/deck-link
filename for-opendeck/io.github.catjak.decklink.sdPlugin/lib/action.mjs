@@ -526,7 +526,8 @@ export class HubDeckKeys {
 
   #globalSettings(m) {
     const folder = m.payload?.settings?.hubdeckFolder;
-    this.#hd.setFolder(typeof folder === "string" ? folder.trim() : "");
+    // they come at each start (plugin.mjs asks for them), when the keys are being drawn already
+    if (!this.#hd.setFolder(typeof folder === "string" ? folder.trim() : "")) return;
     this.#lists = null;
     this.#catalog = null;
     this.#pickLists = null;
