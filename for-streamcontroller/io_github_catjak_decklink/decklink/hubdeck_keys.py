@@ -3,6 +3,7 @@
 # for its settings. The same rules as lib/action.mjs of the OpenDeck plugin; hubdeck_action.py
 # connects it to StreamController's events and drawing.
 
+import json
 import queue
 import threading
 import time
@@ -11,7 +12,7 @@ from .deck_side import is_deck_link_action
 from .hubdeck import UNREACHABLE, HubDeckError
 from .hubdeck_fields import params_for_log, pick_lists
 from .hubdeck_lists import action_groups, binding_groups, choices, look_of, pick_of, run_body
-from .key_picture import KeyPictures
+from .key_picture import Kept, KeyPictures
 
 # How long the lists for the settings are reused (StreamController builds the settings anew each time a key is picked in its window).
 LISTS_FOR_S = 5.0
@@ -24,6 +25,8 @@ PICTURES_FOR_S = 60.0
 PICK_LISTS_FOR_S = 60.0
 # While a push is out, how often it is asked whether the key is still down.
 HELD_CHECK_S = 0.5
+# How long a key's thread waits for more to do before it ends; the next press starts another one.
+IDLE_S = 5.0
 
 
 def describe(pick):
@@ -48,9 +51,16 @@ class HubDeckService:
         self._profiles = {}
         self._pictures = {}
         self._key_pictures = KeyPictures(log, self._debug)
+        # what keys showed last, by their pick; empty when HubDeck had no picture of it
+        self._last_pictures = Kept()
+        # HubDeck's programs and games, as it gave them: `(apps, games)`
         self._pick_lists = None
         self._pick_lists_at = 0.0
         self._pick_lists_loading = threading.Lock()
+        # Spotify's playlists, once settings showed a field for them
+        self._playlists = None
+        self._playlists_at = 0.0
+        self._playlists_loading = threading.Lock()
         # why HubDeck takes no run at all ("run-off", "no-run"), said once until a run goes through again
         self._no_runs = None
 
@@ -88,26 +98,49 @@ class HubDeckService:
 
     def pick_lists(self, fresh=False):
         """
-        HubDeck's programs, games and playlists for the fields that pick from them; each list that
-        cannot be read is left empty (its field is typed then). Asked after the lists, so that a
-        slow one (Spotify) never holds the settings up.
+        HubDeck's programs and games for the fields that pick from them; each list that cannot be
+        read is left empty (its field is typed then). Asked after the lists, so that a slow one
+        never holds the settings up. Returns `more()`.
         """
         with self._pick_lists_loading:
             with self._lock:
-                if not fresh and self._pick_lists is not None and time.time() - self._pick_lists_at < PICK_LISTS_FOR_S:
-                    return self._pick_lists
+                kept = not fresh and self._pick_lists is not None and time.time() - self._pick_lists_at < PICK_LISTS_FOR_S
+            if not kept:
+                lists = (self._read(self.hd.apps), self._read(self.hd.games))
+                with self._lock:
+                    self._pick_lists = lists
+                    self._pick_lists_at = time.time()
+        return self.more()
 
-            def read(call):
-                try:
-                    return call()
-                except Exception:  # noqa: BLE001 - a list that cannot be read is an empty list
-                    return None
-
-            lists = pick_lists(read(self.hd.apps), read(self.hd.games), read(self.hd.playlists))
+    def playlists(self):
+        """
+        Spotify's playlists, for a field that settings show, and only then: HubDeck asks Spotify each
+        time and waits up to 6 s for it (HubDeck: api.rs, `/api/spotify/playlists`), and its local
+        API answers nothing else meanwhile, a press neither (plugins.rs, `serve_http`). One that
+        could not be read is not asked for again at once either. Returns `more()`.
+        """
+        with self._playlists_loading:
             with self._lock:
-                self._pick_lists = lists
-                self._pick_lists_at = time.time()
-            return lists
+                kept = time.time() - self._playlists_at < PICK_LISTS_FOR_S
+            if not kept:
+                playlists = self._read(self.hd.playlists)
+                with self._lock:
+                    self._playlists = playlists
+                    self._playlists_at = time.time()
+        return self.more()
+
+    @staticmethod
+    def _read(call):
+        try:
+            return call()
+        except Exception:  # noqa: BLE001 - a list that cannot be read is an empty list
+            return None
+
+    def more(self):
+        """What fields pick from beside the lists, as far as it was asked for (hubdeck_fields.py `pick_lists`)."""
+        with self._lock:
+            apps, games = self._pick_lists or (None, None)
+            return pick_lists(apps, games, self._playlists)
 
     def catalog(self):
         with self._lock:
@@ -126,6 +159,8 @@ class HubDeckService:
             self._lists = None
             self._pictures = {}
             self._pick_lists = None
+            self._playlists = None
+            self._playlists_at = 0.0
 
     def lists(self, fresh=False):
         """
@@ -183,9 +218,22 @@ class HubDeckService:
             self._profiles[profile_id] = (time.time(), profile)
         return profile
 
+    def try_drawing(self):
+        """Say in the log when keys cannot be drawn sharp here. Returns at once."""
+        self._key_pictures.try_drawing()
+
     def key_png(self, pick):
         """What a key shows for a pick: HubDeck's picture drawn sharp, as a PNG's bytes."""
-        return self._key_pictures.png_of(self.preview(pick))
+        png = b""
+        try:
+            png = self._key_pictures.png_of(self.preview(pick))
+        finally:
+            self._last_pictures.put(json.dumps(pick, sort_keys=True), png)
+        return png
+
+    def last_key_png(self, pick):
+        """What `key_png` gave last for a pick, without asking HubDeck: empty when it had no picture, None when it was not asked yet."""
+        return self._last_pictures.get(json.dumps(pick, sort_keys=True))
 
     def png(self, pick):
         """HubDeck's own small picture of a pick (72 x 72 for a key), as base64 PNG: for the settings."""
@@ -235,7 +283,9 @@ class KeyRuns:
     work at the push and HubDeck ignores the release (HubDeck: run.rs, `check`). Runs of one key go
     out one after the other, on a thread of their own, so the release never overtakes its push and
     StreamController's thread is never kept waiting. A release follows only a push HubDeck took or
-    may have taken, with the push's pick.
+    may have taken, with the push's pick. The thread is there only while there is something to do:
+    StreamController tells no action that its deck was unplugged (DeckManager.remove_controller),
+    and a thread that waits for ever would keep the action, its page and its deck with it.
 
     StreamController does not tell every release: not after it changed pages, locked the deck or
     showed its screensaver while the key was held, and on a key with several actions, whose events
@@ -243,46 +293,52 @@ class KeyRuns:
     after a push and while one is out, and when the key is up, it is let go of here.
 
     `name`: the key in log lines; `settings()`: its settings now; `alert()`: show that a press went
-    nowhere; `own_deck()`: whether the key is on Deck Link's own deck in StreamController; `ran()`:
-    after HubDeck took a push or a turn (its picture may have changed); `held()`: whether the key is
-    down now.
+    nowhere; `own_deck()`: whether the key is on Deck Link's own deck in StreamController;
+    `held()`: whether the key is down now.
     """
 
-    def __init__(self, service, name, settings, alert, own_deck=lambda: False, log=None, debug=None, ran=None, held=lambda: True):
+    def __init__(self, service, name, settings, alert, own_deck=lambda: False, log=None, debug=None, held=lambda: True):
         self.service = service
         self.name = name
         self._settings = settings
         self._alert = alert
         self._own_deck = own_deck
-        self._ran = ran or (lambda: None)
         self._held = held
         self._log = log or (lambda line: None)
         self._debug = debug or (lambda line: None)
         # the push that is out; whoever takes it sends its release, once
         self._down = None
-        self._down_lock = threading.Lock()
+        # also held while the thread is started and while it ends
+        self._down_lock = threading.RLock()
         self._queue = queue.Queue()
         self._said = set()
-        self._thread = threading.Thread(target=self._work, name="DeckLinkRuns", daemon=True)
-        self._thread.start()
+        self._thread = None
+
+    def _put(self, job):
+        with self._down_lock:
+            self._queue.put(job)
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._work, name="DeckLinkRuns", daemon=True)
+                self._thread.start()
 
     def _work(self):
         while True:
             try:
-                job = self._queue.get(timeout=HELD_CHECK_S if self._down else None)
+                job = self._queue.get(timeout=HELD_CHECK_S if self._down else IDLE_S)
             except queue.Empty:
+                with self._down_lock:
+                    if not self._down and self._queue.empty():
+                        self._thread = None
+                        return
                 job = self._up_if_let_go
-            if job is None:
-                return
             try:
                 job()
             except Exception as e:  # noqa: BLE001
                 self._log(f"{self.name}: {e!r}")
 
     def stop(self):
-        """The key is gone: what it holds is let go of first."""
+        """The key is gone: what it holds is let go of."""
         self.up()
-        self._queue.put(None)
 
     def _up_if_let_go(self):
         if self._down and not self._held():
@@ -292,7 +348,7 @@ class KeyRuns:
     def wait(self, timeout=5.0):
         """For tests: until what was queued so far is done."""
         done = threading.Event()
-        self._queue.put(done.set)
+        self._put(done.set)
         return done.wait(timeout)
 
     def _once(self, key, line):
@@ -317,7 +373,7 @@ class KeyRuns:
 
         with self._down_lock:
             self._down = state
-            self._queue.put(job)
+            self._put(job)
         self._up_if_let_go()
 
     def up(self):
@@ -330,7 +386,7 @@ class KeyRuns:
             if state["taken"]:
                 self._run(state["pick"], "up")
 
-        self._queue.put(job)
+        self._put(job)
 
     def turn(self, ticks):
         settings = self._settings()
@@ -347,7 +403,7 @@ class KeyRuns:
             if not self._echoes(pick):
                 self._run(pick, "turn", ticks)
 
-        self._queue.put(job)
+        self._put(job)
 
     def _echoes(self, pick):
         """
@@ -383,8 +439,6 @@ class KeyRuns:
             self.service.hd.run(body)
             self.service.runs_stand(None)
             self._said = {s for s in self._said if not s.startswith("failed ")}
-            if kind != "up":
-                self._ran()
             return True
         except HubDeckError as e:
             self._alert()

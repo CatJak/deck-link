@@ -87,15 +87,6 @@ def inputs_of(definition, params):
     return inputs
 
 
-def defaults_of(definition):
-    """Each param's default, as the action's settings when it is picked."""
-    params = {}
-    for p in (definition or {}).get("params") or []:
-        if isinstance(p, dict) and isinstance(p.get("key"), str):
-            params[p["key"]] = p.get("default", "")
-    return params
-
-
 def _sort_key(c):
     kind = KIND_ORDER.index(c["kind"]) if c["kind"] in KIND_ORDER else 99
     gesture = 0 if c["gesture"] is None else 1 if c["gesture"] == "hold" else 2
@@ -273,22 +264,28 @@ def look_of(definition, binding):
     return look
 
 
+# One letter as people count them. An emoji can be several code points: a flag, a skin tone, several
+# joined by U+200D (Unicode's UAX #29 has the full rules; the emoji and the accents are enough here).
+_JOINS = "[\u0300-\u036f\u20e3\ufe0e\ufe0f\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f]*"
+_LETTER = re.compile(f"[\U0001f1e6-\U0001f1ff]{{2}}|.{_JOINS}(?:\u200d.{_JOINS})*", re.DOTALL)
+
+
 def short_title(text, width=8, lines=3):
-    """A short title for a key, at most three lines of eight characters."""
-    words = [w for w in one_line(text).split(" ") if w]
+    """A short title for a key, at most three lines of eight letters; no emoji is cut in pieces."""
+    words = [_LETTER.findall(w) for w in one_line(text).split(" ") if w]
     out = []
-    line = ""
+    line = []
     for word in words:
         while len(word) > width:
             if line:
                 out.append(line)
-                line = ""
+                line = []
             out.append(word[:width])
             word = word[width:]
         if not line:
             line = word
         elif len(line) + 1 + len(word) <= width:
-            line += " " + word
+            line = [*line, " ", *word]
         else:
             out.append(line)
             line = word
@@ -296,5 +293,5 @@ def short_title(text, width=8, lines=3):
         out.append(line)
     if len(out) > lines:
         out = out[:lines]
-        out[-1] = out[-1][: width - 1] + "…"
-    return "\n".join(out)
+        out[-1] = [*out[-1][: width - 1], "…"]
+    return "\n".join("".join(line) for line in out)

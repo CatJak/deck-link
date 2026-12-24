@@ -7,6 +7,7 @@
 # Python has librsvg (python3-gi, python3-cairo and Rsvg's typelib), as StreamController does.
 
 import base64
+import gc
 import json
 import os
 import re
@@ -19,20 +20,22 @@ import threading
 import time
 import types
 import unittest
+import weakref
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import standin_app  # noqa: E402
 from standin import CHANGE_PAGE, DESK, OWN_ACTION, ROOT, RUN_COMMAND, TINY_PNG, VOLUME, FakeHubDeck, StandInDeck, fixture  # noqa: E402
 
 from decklink import flatpak  # noqa: E402
 from decklink.form_values import decimals_of, defaults_of, host_path, hotkey_name, hotkey_of, number_of  # noqa: E402
-from decklink.deck_side import HUBDECK_ACTION, NEEDS_HUBDECK_HALF, DeckSide, app_at_least, disabled_status, find_hubdeck_plugin, is_deck_link_action, version_tuple, write_json  # noqa: E402
+from decklink.deck_side import HUBDECK_ACTION, NEEDS_HUBDECK_HALF, DeckSide, app_at_least, disabled_status, is_deck_link_action, version_tuple, write_json  # noqa: E402
 from decklink.hubdeck import RUN_SWITCH, UNREACHABLE, HubDeck, HubDeckError, default_folders  # noqa: E402
 from decklink.hubdeck_fields import field_of, fields_of, nested_actions, params_for_log, pick_lists, shown_now, used_names  # noqa: E402
 from decklink.hubdeck_keys import HubDeckService, KeyRuns  # noqa: E402
 from decklink.hubdeck_lists import action_groups, binding_groups, choices, control_name, look_of, parse_control, pick_of, run_body, short_title  # noqa: E402
-from decklink import hubdeck_keys, key_picture  # noqa: E402
+from decklink import hubdeck, hubdeck_keys, key_picture  # noqa: E402
 from decklink.key_picture import KeyPictures  # noqa: E402
 from decklink.link import LinkClient, link_file, proof  # noqa: E402
 from decklink import threads  # noqa: E402
@@ -140,6 +143,16 @@ class ListsTest(unittest.TestCase):
         self.assertEqual([control_name(c) for c in ["keys.0", "tools/keys.2:hold", "h2/dial.1", "knobs.2", "rollers.0"]], theirs["names"])
         self.assertEqual([short_title(t) for t in ["Open the web browser", "Supercalifragilistic word", ""]], theirs["titles"])
 
+    def test_a_short_title_cuts_no_emoji(self):
+        flag, thumb, family, heart, key = "\U0001f1f5\U0001f1f1", "\U0001f44d\U0001f3fd", "\U0001f468\u200d\U0001f469\u200d\U0001f467", "\u2764\ufe0f", "1\ufe0f\u20e3"
+        for emoji in (flag, thumb, family, heart, key, "e\u0301", "\U0001f600"):
+            # the eighth letter of a line, whole; then the ninth
+            self.assertEqual(short_title("Morning" + emoji), "Morning" + emoji)
+            self.assertEqual(short_title("Mornings" + emoji), "Mornings\n" + emoji)
+            self.assertEqual(short_title(emoji * 9), emoji * 8 + "\n" + emoji)
+            self.assertEqual(short_title("One two three four " + emoji * 7 + "ab c"), "One two\nthree\nfour…", emoji)
+            self.assertEqual(short_title("aaaaaaaa bbbbbbbb " + emoji * 8 + " c"), "aaaaaaaa\nbbbbbbbb\n" + emoji * 7 + "…", emoji)
+
     def test_the_same_fields_as_the_opendeck_plugin(self):
         # every kind of setting HubDeck has, the ones of the catalog and some no catalog should hold
         odd = [
@@ -228,7 +241,6 @@ class ListsTest(unittest.TestCase):
 
     def test_deck_link_actions_are_known_by_their_id(self):
         self.assertTrue(is_deck_link_action(HUBDECK_ACTION))
-        self.assertTrue(is_deck_link_action("io.github.catjak.decklink/key"))
         self.assertFalse(is_deck_link_action("core.media"))
         self.assertFalse(is_deck_link_action(None))
         self.assertLess(version_tuple("0.3.0"), version_tuple(NEEDS_HUBDECK_HALF))
@@ -304,7 +316,7 @@ class HubDeckClientTest(unittest.TestCase):
 
     def test_catalog_lists_and_runs(self):
         self.assertEqual(len(self.hd.catalog()["actions"]), len(fixture("catalog.json")["actions"]))
-        self.assertTrue(self.hd.has_run())
+        self.assertEqual(self.hd.run_state(), "on")
         self.hd.run({"profile": DESK["id"], "control": "keys.1", "kind": "down"})
         with self.assertRaises(HubDeckError) as e:
             self.hd.run({"profile": DESK["id"], "control": "keys.99", "kind": "down"})
@@ -329,6 +341,51 @@ class HubDeckClientTest(unittest.TestCase):
         self.assertEqual(self.log.count("HubDeck answers again"), 1)
         self.assertEqual(back, [True])
 
+    def sockets(self, tcp=(), tcp6=()):
+        """Linux's lists of sockets (/proc/net/tcp, tcp6): `(address, state, uid)` on the port of the stand-in for HubDeck."""
+        folder = os.path.join(self.scratch, "net")
+        os.makedirs(folder, exist_ok=True)
+        head = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode"
+        for name, rows in (("tcp", tcp), ("tcp6", tcp6)):
+            lines = [head, "   0: 0100007F:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 355764 1 0000000063545096 100 0 0 10 0"]
+            for address, state, uid in rows:
+                lines.append(f"   1: {address}:{self.api.port:04X} {'0' * len(address)}:0000 {state} 00000000:00000000 00:00000000 00000000 {uid:5}        0 357645 1 0000000062011c3c 100 0 0 10 0")
+            with open(os.path.join(folder, name), "w", encoding="ascii") as f:
+                f.write("\n".join(lines) + "\n")
+        return folder
+
+    @unittest.skipUnless(sys.platform == "linux" and sys.byteorder == "little", "the addresses below are as a little-endian Linux lists them")
+    def test_nothing_is_sent_to_another_user_on_hubdeck_s_port(self):
+        me, other, sandbox = os.getuid(), os.getuid() + 1, 65534
+        local, every, local6, every6, elsewhere = "0100007F", "00000000", "0000000000000000FFFF00000100007F", "0" * 32, "0200007F"
+        sent_to = lambda **rows: not hubdeck.another_user_listens(self.api.port, self.sockets(**rows))  # noqa: E731
+        for address in (local, every):
+            self.assertTrue(sent_to(tcp=[(address, "0A", me)]))
+            self.assertFalse(sent_to(tcp=[(address, "0A", other)]))
+            self.assertFalse(sent_to(tcp=[(address, "0A", sandbox)]))
+        for address in (local6, every6):
+            self.assertTrue(sent_to(tcp6=[(address, "0A", me)]))
+            self.assertFalse(sent_to(tcp6=[(address, "0A", other)]))
+        # nothing listens; a connection, not a listener; a listener that hears nothing from 127.0.0.1
+        self.assertTrue(sent_to())
+        self.assertTrue(sent_to(tcp=[(local, "01", other), (elsewhere, "0A", other)]))
+        self.assertFalse(hubdeck.another_user_listens(self.api.port, os.path.join(self.scratch, "no such folder")))
+
+        hd = HubDeck(env={"DECKLINK_HUBDECK_FOLDER": self.data}, log=self.log, sockets=self.sockets(tcp=[(local, "0A", me)]))
+        hd.state()
+        asked = len(self.api.requests)
+        self.sockets(tcp=[(local, "0A", other)])
+        for _ in range(3):
+            with self.assertRaises(HubDeckError) as e:
+                hd.run({"action": "core.media", "params": {}, "kind": "down"})
+            self.assertEqual(e.exception.kind, "not-running")
+        self.assertEqual(len(self.api.requests), asked, "nothing reached the other user's program")
+        self.assertTrue(hd.away())
+        self.assertEqual(self.log.count(f"Port {self.api.port}, where it was, belongs to another user of this computer: nothing is sent to it."), 1, self.log.lines)
+        self.sockets(tcp=[(local, "0A", me)])
+        hd.state()
+        self.assertEqual(self.log.count("HubDeck answers again"), 1)
+
     def test_a_wrong_token_and_a_hubdeck_without_run(self):
         self.api.token = "another-token-of-another-hubdeck"
         with self.assertRaises(HubDeckError) as e:
@@ -337,7 +394,7 @@ class HubDeckClientTest(unittest.TestCase):
         self.api.write_files()
         self.hd.state()
         self.api.mode = "no-run"
-        self.assertFalse(self.hd.has_run())
+        self.assertEqual(self.hd.run_state(), "none")
         with self.assertRaises(HubDeckError) as e:
             self.hd.run({"action": "core.media", "params": {}, "kind": "down"})
         self.assertEqual(e.exception.kind, "no-run")
@@ -349,7 +406,6 @@ class HubDeckClientTest(unittest.TestCase):
         self.assertEqual(self.hd.run_state(), "on")
         self.api.mode = "off"
         self.assertEqual(self.hd.run_state(), "off")
-        self.assertTrue(self.hd.has_run())
         with self.assertRaises(HubDeckError) as e:
             self.hd.run({"profile": DESK["id"], "control": "keys.1", "kind": "down"})
         self.assertEqual(e.exception.kind, "run-off")
@@ -415,9 +471,8 @@ class KeyRunsTest(unittest.TestCase):
         self.service = HubDeckService(self.hd, self.log)
         self.settings = {}
         self.alerts = []
-        self.ran = []
         self.own = False
-        self.runs = KeyRuns(self.service, "Key 3", lambda: self.settings, lambda: self.alerts.append(True), own_deck=lambda: self.own, log=self.log, ran=lambda: self.ran.append(True))
+        self.runs = KeyRuns(self.service, "Key 3", lambda: self.settings, lambda: self.alerts.append(True), own_deck=lambda: self.own, log=self.log)
 
     def tearDown(self):
         self.runs.stop()
@@ -431,7 +486,6 @@ class KeyRunsTest(unittest.TestCase):
         self.runs.wait()
         self.assertEqual([r["kind"] for r in self.api.runs], ["down", "up"])
         self.assertEqual(self.api.runs[0], {"profile": DESK["id"], "control": "keys.1", "kind": "down"})
-        self.assertEqual(self.ran, [True])
 
     def test_a_release_follows_only_a_push_hubdeck_took(self):
         self.settings = {"profile": DESK["id"], "control": "keys.99"}
@@ -477,6 +531,32 @@ class KeyRunsTest(unittest.TestCase):
         self.runs.stop()
         until(lambda: len(self.api.runs) == 2, "the release")
         self.assertEqual([r["kind"] for r in self.api.runs], ["down", "up"])
+
+    def test_a_key_has_a_thread_only_while_there_is_something_to_do(self):
+        # StreamController never tells an action that its deck was unplugged: a thread that waited for
+        # ever kept every action of every time the deck was plugged in
+        self.settings = {"profile": DESK["id"], "control": "keys.1"}
+        working = lambda: [t for t in threading.enumerate() if t.name == "DeckLinkRuns"]  # noqa: E731
+        with mock.patch.object(hubdeck_keys, "IDLE_S", 0.05), mock.patch.object(hubdeck_keys, "HELD_CHECK_S", 0.05):
+            until(lambda: not working(), "threads of earlier tests", timeout=10)
+            held = [True]
+            runs = KeyRuns(self.service, "Key 6", lambda: self.settings, lambda: None, log=self.log, held=lambda: held[0])
+            self.assertEqual(working(), [])
+            runs.down()
+            time.sleep(0.3)
+            self.assertEqual(len(working()), 1, "it is there as long as the key is held")
+            runs.up()
+            until(lambda: not working(), "the end of the thread")
+            # and the next press goes out as the first did
+            runs.down()
+            held[0] = False
+            until(lambda: len(self.api.runs) == 4, "the second press and its release")
+            self.assertEqual([r["kind"] for r in self.api.runs], ["down", "up", "down", "up"])
+            until(lambda: not working(), "the end of the second thread")
+            gone = weakref.ref(runs)
+            del runs
+            gc.collect()
+            self.assertIsNone(gone())
 
     def test_a_push_hubdeck_answers_too_late_is_released(self):
         # HubDeck runs it all the same, once its turn comes
@@ -603,12 +683,31 @@ class KeyRunsTest(unittest.TestCase):
         self.assertEqual(picks["playlists"], [])
         self.assertFalse(picks["playlistsConnected"])
         asked = len(self.api.requests)
-        self.assertIs(self.service.pick_lists(), picks)
+        self.assertEqual(self.service.pick_lists(), picks)
         self.assertEqual(len(self.api.requests), asked)
         # HubDeck away: empty lists, the fields are typed then
         self.api.stop()
         away = self.service.pick_lists(fresh=True)
         self.assertEqual([away[k] for k in ("programs", "apps", "games", "playlists")], [[], [], [], []])
+
+    def test_spotify_s_playlists_are_asked_for_only_when_wanted(self):
+        # HubDeck answers nothing else, a press neither, while it asks Spotify for them (up to 6 s)
+        self.api.playlists = {"connected": True, "playlists": [{"name": "Morning", "playlist": "spotify:playlist:1"}]}
+        asked = lambda: [r["path"] for r in self.api.requests].count("/api/spotify/playlists")  # noqa: E731
+        self.service.lists()
+        self.service.pick_lists()
+        self.service.pick_lists(fresh=True)
+        self.assertEqual(asked(), 0)
+        morning = [{"value": "spotify:playlist:1", "label": "Morning"}]
+        self.assertEqual(self.service.playlists()["playlists"], morning)
+        self.assertEqual(self.service.playlists()["games"][0]["label"], "Counter-Strike 2")
+        self.assertEqual(self.service.pick_lists()["playlists"], morning, "kept beside the other lists")
+        self.assertEqual(asked(), 1)
+        # Refresh in the settings
+        self.service.forget()
+        self.assertEqual(self.service.more()["playlists"], [])
+        self.service.playlists()
+        self.assertEqual(asked(), 2)
 
     def test_the_lists_for_the_settings(self):
         lists = self.service.lists()
@@ -655,12 +754,39 @@ class KeyPicturesTest(unittest.TestCase):
         self.assertEqual(drawer.call_count, 1)
         self.assertEqual(len(log.lines), 1, log.lines)
         self.assertIn("Namespace Rsvg not available", log.lines[0])
+        self.assertIn("librsvg is missing", log.lines[0])
+
+    def test_what_is_missing_is_said_at_the_start_and_once(self):
+        # without python3-gi-cairo everything loads, and only drawing fails
+        for error, missing in (
+            (KeyError("could not find foreign type Context"), "python3-gi-cairo"),
+            (TypeError("Couldn't find foreign struct converter for 'cairo.Context'"), "python3-gi-cairo"),
+            (ModuleNotFoundError("No module named 'cairo'"), "(the package python3-cairo)"),
+            (OSError("libfontconfig.so.1: cannot open shared object file"), "libfontconfig.so.1"),
+        ):
+            log = Lines()
+            pictures = KeyPictures(log)
+            with mock.patch.object(key_picture, "_Drawer") as drawer:
+                drawer.return_value.draw.side_effect = error
+                pictures.try_drawing()
+                until(lambda: log.lines, "a line in the log before any key is drawn")
+                # the keys of a page all at once
+                keys = [threading.Thread(target=pictures.png_of, args=(self.KEY,)) for _ in range(8)]
+                for key in keys:
+                    key.start()
+                for key in keys:
+                    key.join()
+                self.assertEqual(pictures.png_of(self.KEY), self.PNG)
+            self.assertEqual(len(log.lines), 1, log.lines)
+            self.assertIn("Keys show HubDeck's own pictures, 72 x 72", log.lines[0])
+            self.assertIn(missing, log.lines[0])
 
     def test_what_is_drawn_and_what_is_not(self):
         drawn = []
 
         class Drawer:
             off = 0.0
+            label_off = 0.1
 
             def draw(self, svg, size):
                 drawn.append((svg, size))
@@ -672,26 +798,83 @@ class KeyPicturesTest(unittest.TestCase):
                 assert (surface, png) == ("drawn at 72", KeyPicturesTest.PNG), surface
                 return self.off
 
+            def label_difference(self, surface, svg, png):
+                assert (surface, png) == ("drawn at 72", KeyPicturesTest.PNG), surface
+                return self.label_off
+
         said, debug = Lines(), Lines()
         pictures = KeyPictures(said, debug)
         sharp = f"drawn at {key_picture.SIZE}"
         with mock.patch.object(key_picture, "_Drawer", Drawer), mock.patch.object(key_picture, "png_bytes", lambda surface: surface):
             self.assertEqual(pictures.png_of(self.KEY), sharp)
-            self.assertEqual(drawn, [(self.KEY["svg"], key_picture.KEY), (self.KEY["svg"], key_picture.SIZE)])
+            self.assertEqual(drawn, [(key_picture.TRIAL, key_picture.KEY), (self.KEY["svg"], key_picture.KEY), (self.KEY["svg"], key_picture.SIZE)])
             # a drawing librsvg cannot read; the next key is drawn all the same
             self.assertEqual(pictures.png_of({**self.KEY, "svg": "<svg broken"}), self.PNG)
             self.assertIn("XML parse error", debug.lines[-1])
-            self.assertEqual(pictures.png_of(self.KEY), sharp)
+            self.assertEqual(pictures.png_of({**self.KEY, "svg": "<svg another"}), sharp)
             # one it draws without a part of it: not the picture HubDeck shows
             with mock.patch.object(Drawer, "off", 60.0):
-                self.assertEqual(pictures.png_of(self.KEY), self.PNG)
+                self.assertEqual(pictures.png_of({**self.KEY, "svg": "<svg without a part"}), self.PNG)
             self.assertIn("differently", debug.lines[-1])
+            # one with other words, or the same in another font
+            with mock.patch.object(Drawer, "label_off", 0.9):
+                self.assertEqual(pictures.png_of({**self.KEY, "svg": "<svg other words"}), self.PNG)
+            self.assertIn("its label comes out differently", debug.lines[-1])
+            # what was drawn once is kept, and that a drawing cannot be used here
+            drawn.clear()
+            self.assertEqual([pictures.png_of({**self.KEY, "svg": svg}) for svg in (self.KEY["svg"], "<svg other words", "<svg broken")], [sharp, self.PNG, self.PNG])
             # the dial's picture is large already; a HubDeck that sends no drawing
             drawn.clear()
             self.assertEqual(pictures.png_of({**self.KEY, "screen": "dial"}), self.PNG)
             self.assertEqual(pictures.png_of({"screen": "key", "png": self.KEY["png"]}), self.PNG)
             self.assertEqual(drawn, [])
         self.assertEqual(said.lines, [])
+
+    def test_kept_pictures_have_a_limit(self):
+        kept = key_picture.Kept(size=10)
+        for name in "abc":
+            kept.put(name, name.encode() * 4)
+        self.assertEqual([kept.get(name) for name in "abc"], [None, b"bbbb", b"cccc"])
+        # the one used last stays; one put again counts once
+        kept.get("b")
+        kept.put("b", b"BBBB")
+        kept.put("d", b"dddd")
+        self.assertEqual([kept.get(name) for name in "bcd"], [b"BBBB", None, b"dddd"])
+        kept.put("large", b"x" * 11)
+        self.assertEqual([kept.get(name) for name in ("b", "d", "large")], [None, None, None])
+
+    def test_an_emoji_in_a_label_keeps_its_colours(self):
+        # librsvg fills letters with one colour: such a key gets HubDeck's PNG. An emoji that stands
+        # as the icon is drawn as a picture of its own.
+        icon = '<text x="36" y="33.8" font-size="27.6" text-anchor="middle" font-family="Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji">🔥</text>'
+        labelled = lambda text: self.KEY["svg"].replace(">Page<", f">{text}<")  # noqa: E731
+        for text in ("Page 🎵", "🎤", "Like ❤️", "Like ❤", "Done ✔", "⏸ Pause", "🇵🇱", "&lt;🔥&gt;"):
+            self.assertTrue(key_picture.emoji_in_words(labelled(text)), text)
+        for text in ("Page", "Żółć", "日本語", "Up ↑ →", "50 €", "© 2026", "&lt;a&gt; #1"):
+            self.assertFalse(key_picture.emoji_in_words(labelled(text)), text)
+        self.assertFalse(key_picture.emoji_in_words(self.KEY["svg"].replace("<text", icon + "<text")))
+        debug = Lines()
+        pictures = KeyPictures(Lines(), debug)
+        with mock.patch.object(key_picture, "_Drawer") as drawer:
+            self.assertEqual(pictures.png_of({**self.KEY, "svg": labelled("Page 🎵")}), self.PNG)
+        drawer.assert_not_called()
+        self.assertIn("an emoji in its label", debug.lines[0])
+
+    @unittest.skipIf(CANNOT_DRAW, CANNOT_DRAW)
+    def test_a_label_that_comes_out_wrong_is_noticed(self):
+        # letters are a small part of a picture: over all of it, other words were near enough
+        debug = Lines()
+        for name, was in (("previewLook", "Page"), ("previewBinding", "Tools page")):
+            pictures = KeyPictures(Lines(), debug)
+            answer = fixture("answers.json")[name]["answer"]
+            png = base64.b64decode(answer["png"])
+            for wrong in (">Stage<", ">Volume<", f' visibility="hidden">{was}<'):
+                debug.lines.clear()
+                self.assertEqual(pictures.png_of({**answer, "svg": answer["svg"].replace(f">{was}<", wrong)}), png, (was, wrong))
+                self.assertIn("its label comes out differently", debug.lines[0])
+            debug.lines.clear()
+            self.assertNotEqual(pictures.png_of(answer), png)
+            self.assertEqual(debug.lines, [])
 
     @unittest.skipIf(CANNOT_DRAW, CANNOT_DRAW)
     def test_librsvg_draws_hubdeck_s_keys(self):
@@ -706,6 +889,173 @@ class KeyPicturesTest(unittest.TestCase):
         self.assertNotEqual(without, self.KEY["svg"])
         self.assertEqual(pictures.png_of({**self.KEY, "svg": without}), self.PNG)
         self.assertIn("differently", debug.lines[0])
+
+
+class InStreamControllerTest(unittest.TestCase):
+    """The plugin's files that need StreamController, with stand-ins for it (standin_app.py)."""
+
+    def setUp(self):
+        self.app = standin_app.plugin_modules()
+        self.gl = standin_app.fresh_globals()
+        self.log = Lines()
+
+    def deck(self):
+        controller = standin_app.DeckController(self.gl.deck_manager, types.SimpleNamespace(serial_number="xl", key_layout=lambda: (4, 8)))
+        self.gl.deck_manager.deck_controller.append(controller)
+        return controller
+
+    def plugin(self):
+        """The plugin's own object, without what it starts when StreamController makes it."""
+        plugin = self.app.main.DeckLink.__new__(self.app.main.DeckLink)
+        plugin.actions = weakref.WeakSet()
+        plugin.log = self.log
+        plugin.debug = lambda line: None
+        plugin.service = mock.Mock()
+        return plugin
+
+    def action(self, plugin, controller, key="0x0", settings=None):
+        """A HubDeck action on a key of a deck, ready as StreamController makes it (Page.py `initialize_actions`)."""
+        page = types.SimpleNamespace(settings=settings or {}, get_name=lambda: "Main")
+        action = self.app.hubdeck_action.HubDeckAction(deck_controller=controller, page=page, plugin_base=plugin, input_ident=standin_app.Input.Key(key))
+        action.on_ready_called = True
+        return action
+
+    def service(self, preview):
+        """The real service of the plugin's keys, with `preview` as HubDeck's answer to a pick."""
+        service = self.app.hubdeck_keys.HubDeckService(types.SimpleNamespace(preview=preview), self.log)
+        service._key_pictures = types.SimpleNamespace(png_of=lambda answer: answer)
+        return service
+
+    def test_a_page_shown_again_shows_the_last_pictures_at_once(self):
+        # StreamController takes the picture off a key each time its page is shown, and asks for it
+        plugin, deck = self.plugin(), self.deck()
+        answers, asked, may_answer = [b"first"], [], threading.Event()
+
+        def preview(body):
+            asked.append(body)
+            may_answer.wait(5)
+            if isinstance(answers[0], Exception):
+                raise answers[0]
+            return answers[0]
+
+        plugin.service = self.service(preview)
+        plugin.get_asset_path = lambda name: name
+        plugin.watch_for_hubdeck = lambda: None
+        settings = {"profile": DESK["id"], "control": "keys.1", "label": "Mic"}
+        Image = types.SimpleNamespace(open=lambda data: types.SimpleNamespace(load=lambda: None, of=data.getvalue()))
+        with mock.patch.object(self.app.hubdeck_action, "Image", Image):
+            action = self.action(plugin, deck, settings=settings)
+            shown = lambda: [getattr(s, "of", s) for s in action.shown]  # noqa: E731
+            idle = lambda: until(lambda: not any(t.name == "DeckLinkPicture" for t in threading.enumerate()), "the last drawing")  # noqa: E731
+            action.on_ready()
+            self.assertEqual(shown(), [], "nothing is known of it yet")
+            may_answer.set()
+            until(lambda: shown() == [b"first"], "the picture")
+            idle()
+            # the page comes back, and HubDeck takes its time: the last picture stands meanwhile
+            action.shown.clear()
+            asked.clear()
+            may_answer.clear()
+            answers[0] = b"second"
+            for _ in range(5):
+                action.on_update()
+            self.assertEqual(shown(), [b"first"] * 5)
+            may_answer.set()
+            until(lambda: shown()[-1] == b"second", "the new picture")
+            idle()
+            # wanted five times while HubDeck was asked: asked once more, for all of them
+            self.assertEqual(len(asked), 2)
+            # another action of the same pick, as after a replug
+            again = self.action(plugin, self.deck(), settings=settings)
+            may_answer.clear()
+            again.on_ready()
+            self.assertEqual([s.of for s in again.shown], [b"second"])
+            # HubDeck is away: a page shown again has its words at once, not the picture of before
+            answers[0] = self.app.hubdeck.HubDeckError("not-running", "HubDeck is not running.")
+            may_answer.set()
+            until(lambda: again.shown[-1] == "key.png", "the words")
+            idle()
+            action.shown.clear()
+            may_answer.clear()
+            action.on_update()
+            self.assertEqual(shown(), ["key.png"])
+            may_answer.set()
+            idle()
+
+    def own_deck(self):
+        """Deck Link's own deck in StreamController (sc_deck.py)."""
+        scratch = tempfile.mkdtemp(prefix="decklink-own-")
+        self.addCleanup(shutil.rmtree, scratch, True)
+        plugin = types.SimpleNamespace(settings_path=os.path.join(scratch, "settings.json"))
+        with mock.patch.object(self.app.sc_deck.ScDeck, "_send_pictures", lambda deck: None):
+            deck = self.app.sc_deck.ScDeck(plugin, self.log, lambda line: None)
+        deck.add()
+        return deck
+
+    def test_streamcontroller_s_rotation_does_not_turn_deck_link_s_deck(self):
+        # in its settings from an earlier start, and changed in StreamController's window
+        self.gl.settings_manager.decks["decklink-hubdeck"] = {"rotation": 90, "brightness": {"value": 40}}
+        deck = self.own_deck()
+        for rotation in (0, 90, 180, 270):
+            deck.controller.set_rotation(rotation)
+            self.assertEqual(deck.controller.deck.key_layout(), (4, 8))
+        self.assertEqual(deck.controller.get_deck_settings()["brightness"], {"value": 40})
+        self.assertEqual(self.log.count("rotation setting does nothing"), 1, self.log.lines)
+        # every key and dial is where HubDeck's controls have it
+        side = self.app.deck_side.DeckSide(deck, None, "0.4.0", self.log)
+        side._link = link = FakeLink()
+        side._slots = [{"control": "key", "index": index, "name": f"Action {index}"} for index in range(32)]
+        for index in range(32):
+            side._input({"type": "key", "index": index, "down": True})
+            self.assertTrue(link.last("pressed")["ok"], index)
+        pressed = [(i.identifier.json_identifier, i.events) for i in deck.controller.inputs if i.events]
+        self.assertEqual(pressed, [(f"{index % 8}x{index // 8}", [(True,)]) for index in range(32)])
+
+    def test_a_press_that_finds_no_key_is_told_to_hubdeck(self):
+        deck = self.own_deck()
+        side = self.app.deck_side.DeckSide(deck, None, "0.4.0", self.log)
+        side._link = link = FakeLink()
+        side._slots = [{"control": "key", "index": 7, "name": "Run Command"}, {"control": "dial", "index": 1, "name": "Volume"}]
+        press = lambda: (side._input({"type": "key", "index": 7, "down": True}), side._input({"type": "dial", "index": 1, "event": "down"}), [m["ok"] for m in link.sent[-2:]])[-1]  # noqa: E731
+        self.assertEqual(press(), [True, True])
+        # StreamController has other keys on the deck than Deck Link gave it
+        deck.controller.inputs = [i for i in deck.controller.inputs if i.identifier.json_identifier not in ("7x0", "1")]
+        self.assertEqual(press(), [False, False])
+        self.assertFalse(deck.press_key(7, True))
+        self.assertFalse(deck.dial(1, "turn", 1))
+        self.assertEqual(self.log.count("a press of key 8 did nothing"), 1, self.log.lines)
+
+    def test_playlists_are_wanted_when_a_field_for_them_shows(self):
+        form = self.app.hubdeck_form
+        asked = []
+        drawn = form.Form(lambda: None, lambda: None, lambda action: None, None, ask_playlists=lambda: asked.append(True))
+        entry = form.Gtk.Entry.return_value
+        for param, wanted in (({"key": "playlist", "type": "named", "what": "spotify.playlist"}, [True]), ({"key": "scene", "type": "named", "what": "obs.scene"}, [])):
+            entry.reset_mock()
+            asked.clear()
+            drawn.text_field(self.app.hubdeck_fields.field_of(param), "", lambda *_: None)
+            self.assertEqual(asked, [], "a field that is only made may be hidden")
+            for connected in entry.connect.call_args_list:
+                if connected.args[0] == "map":
+                    connected.args[1](entry)
+            self.assertEqual(asked, wanted)
+
+    def test_a_drawing_is_tried_when_streamcontroller_starts(self):
+        plugin = self.plugin()
+        plugin.side = mock.Mock()
+        plugin._start_when_ready()
+        plugin.service.try_drawing.assert_called_once_with()
+        plugin.side.start.assert_called_once_with()
+
+    def test_only_keys_of_a_connected_deck_are_drawn_again(self):
+        plugin = self.plugin()
+        unplugged, there = self.deck(), self.deck()
+        actions = [self.action(plugin, unplugged), self.action(plugin, there)]
+        self.gl.deck_manager.deck_controller.remove(unplugged)
+        drawn = []
+        with mock.patch.object(self.app.hubdeck_action.HubDeckAction, "draw", lambda action: drawn.append(action)):
+            plugin.redraw_all()
+        self.assertEqual(drawn, [actions[1]])
 
 
 class LinkTest(unittest.TestCase):
@@ -838,16 +1188,6 @@ class DeckSideTest(unittest.TestCase):
         self.assertEqual((status["version"], status["app"], status["deck"], status["daemonOnly"]), ("0.4.0", "1.5.0-beta.16", True, False))
         self.assertTrue(abs(status["at"] - time.time() * 1000) < 5000)
         self.assertEqual(status["hubdeck"]["version"], "0.4.0")
-
-    def test_0_2_s_plugin_is_named(self):
-        old = os.path.join(self.data, "plugins", "deck-link")
-        os.makedirs(old)
-        with open(os.path.join(old, "manifest.json"), "w", encoding="utf-8") as f:
-            json.dump({"id": "io.github.catjak.decklink", "version": "0.2.0"}, f)
-        self.assertEqual(find_hubdeck_plugin([self.data])["old"], old)
-        self.side._link_path()
-        self.side._link_path()
-        self.assertEqual(self.log.count("Deck Link 0.2's plugin"), 1)
 
     def test_presses_turns_and_letting_go(self):
         self.deck.is_ready = True

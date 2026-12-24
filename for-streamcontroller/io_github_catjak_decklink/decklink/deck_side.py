@@ -31,24 +31,20 @@ HUBDECK_PLUGIN_UUID = "io.github.catjak.decklink.for-hubdeck"
 HUBDECK_PLUGIN_FOLDER = f"{HUBDECK_PLUGIN_UUID}.sdPlugin"
 # Deck Link's action in HubDeck, as HubDeck names it in a profile (one action for both apps)
 HUBDECK_ACTION = f"{HUBDECK_PLUGIN_UUID}/{HUBDECK_PLUGIN_UUID}.opendeck"
-# Deck Link 0.2's HubDeck plugin (HubDeck's own format), which has no link for StreamController
-OLD_HUBDECK_PLUGIN_ID = "io.github.catjak.decklink"
 # The first version of HubDeck's Deck Link plugin that links to StreamController
 NEEDS_HUBDECK_HALF = "0.4.0"
 APP = "streamcontroller"
 
 # A key put on the deck for HubDeck is not taken away again within this time (its HubDeck control may not be saved yet).
 YOUNG_S = 60.0
-# The pictures of one answer with the lists together stay under this (a line of the link holds 8,000,000 characters).
-MAX_PICTURES = 5_000_000
 # How often the status file says this plugin is still running (HubDeck's plugin cannot see a
 # process inside StreamController's Flatpak by its pid, only that the file is fresh).
 STATUS_EVERY_S = 5.0
 
 
 def is_deck_link_action(action):
-    """Whether a HubDeck action id is Deck Link's own ("OpenDeck or StreamController action"; 0.2's "OpenDeck key" and "OpenDeck dial")."""
-    return isinstance(action, str) and (action.startswith(f"{HUBDECK_PLUGIN_UUID}/") or action.startswith(f"{OLD_HUBDECK_PLUGIN_ID}/"))
+    """Whether a HubDeck action id is Deck Link's own ("OpenDeck or StreamController action")."""
+    return isinstance(action, str) and action.startswith(f"{HUBDECK_PLUGIN_UUID}/")
 
 
 def version_tuple(text):
@@ -110,11 +106,7 @@ def disabled_status(version, app, reason, needs, flatpak=None):
 
 
 def find_hubdeck_plugin(data_folders):
-    """
-    Deck Link's HubDeck plugin in HubDeck's plugins folders: `{folder, data, version}` of this
-    version's, `old` the folder of 0.2's if that is there.
-    """
-    found = {"folder": None, "data": None, "version": None, "old": None}
+    """Deck Link's HubDeck plugin in HubDeck's plugins folders: `{folder, data, version}`, each None when it is not there."""
     for data in data_folders:
         plugins = os.path.join(data, "plugins")
         try:
@@ -133,11 +125,8 @@ def find_hubdeck_plugin(data_folders):
                 continue
             uuid = manifest.get("UUID") or (entry[:-9] if entry.endswith(".sdPlugin") else None)
             if uuid == HUBDECK_PLUGIN_UUID and isinstance(manifest.get("Actions"), list):
-                if not found["folder"]:
-                    found.update(folder=os.path.join(plugins, entry), data=data, version=str(manifest.get("Version") or ""))
-            elif manifest.get("id") == OLD_HUBDECK_PLUGIN_ID and not found["old"]:
-                found["old"] = os.path.join(plugins, entry)
-    return found
+                return {"folder": os.path.join(plugins, entry), "data": data, "version": str(manifest.get("Version") or "")}
+    return {"folder": None, "data": None, "version": None}
 
 
 class DeckError(Exception):
@@ -184,7 +173,6 @@ class DeckSide:
         self._down = set()
         self._found = None
         self._said_missing = False
-        self._said_old = False
         self._said_too_old = False
         self._lock = threading.RLock()
         self._place_lock = threading.Lock()
@@ -233,7 +221,7 @@ class DeckSide:
             "linked": self.linked,
             "app": self.deck.app_version(),
             "deck": self.deck.ready(),
-            "hubdeck": {"looked": [os.path.join(f, "plugins") for f in self.hd.candidates()], "plugin": found.get("folder"), "version": found.get("version"), "old": found.get("old")},
+            "hubdeck": {"looked": [os.path.join(f, "plugins") for f in self.hd.candidates()], "plugin": found.get("folder"), "version": found.get("version")},
             **self._extra_status(),
         }
 
@@ -264,9 +252,6 @@ class DeckSide:
         self._found = find_hubdeck_plugin(looked)
         self.write_status()
         found = self._found
-        if found["old"] and not self._said_old:
-            self._said_old = True
-            self._log(f"HubDeck still has Deck Link 0.2's plugin in {found['old']}: it has no link for StreamController. Delete that folder and install \"{HUBDECK_PLUGIN_FOLDER}\" in HubDeck (see Deck Link's README).")
         if not found["folder"]:
             if not self._said_missing:
                 self._said_missing = True
@@ -382,8 +367,7 @@ class DeckSide:
             self._debug(f"from HubDeck: key {index + 1} {'down' if down else 'up'}")
             if down:
                 self._down.add(f"key:{index}")
-                self.deck.press_key(index, True)
-                self._pressed("key", index)
+                self._pressed("key", index, self.deck.press_key(index, True))
             else:
                 self._down.discard(f"key:{index}")
                 self.deck.press_key(index, False)
@@ -393,8 +377,7 @@ class DeckSide:
             event = m.get("event")
             if event == "down":
                 self._down.add(f"dial:{index}")
-                self.deck.dial(index, "down", 0)
-                self._pressed("dial", index)
+                self._pressed("dial", index, self.deck.dial(index, "down", 0))
             elif event == "up":
                 self._down.discard(f"dial:{index}")
                 self.deck.dial(index, "up", 0)
@@ -406,13 +389,15 @@ class DeckSide:
                 if ticks:
                     self.deck.dial(index, "turn", ticks)
 
-    def _pressed(self, control, index):
-        """Tell HubDeck's side what became of a press: StreamController itself says nothing about a press of a key with nothing on it."""
+    def _pressed(self, control, index, taken):
+        """Tell HubDeck's side what became of a press (`taken`: the deck has that key or dial): StreamController itself says nothing about a press of a key with nothing on it."""
         with self._lock:
             slot = next((s for s in self._slots if s["control"] == control and s["index"] == index), None)
         if self._link:
-            self._link.send({"type": "pressed", "control": control, "index": index, "ok": bool(slot), "name": slot["name"] if slot else None})
-        if not slot:
+            self._link.send({"type": "pressed", "control": control, "index": index, "ok": bool(slot and taken), "name": slot["name"] if slot else None})
+        if not taken:
+            self._log(f"from HubDeck: a press of {control} {index + 1} did nothing: the deck in StreamController has no such {control} now.")
+        elif not slot:
             self._debug(f"from HubDeck: {control} {index + 1} has no action in StreamController; the press does nothing")
 
     def released(self, why="HubDeck went away while they were held"):

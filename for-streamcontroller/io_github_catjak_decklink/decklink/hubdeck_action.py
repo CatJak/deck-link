@@ -82,6 +82,9 @@ class HubDeckAction(ActionCore):
         super().__init__(*args, **kwargs)
         self.has_configuration = True
         self._drawn_seq = 0
+        self._drawing = False
+        self._draw_lock = threading.Lock()
+        self._show_lock = threading.Lock()
         self.runs = KeyRuns(
             self.plugin_base.service,
             self._name(),
@@ -90,10 +93,8 @@ class HubDeckAction(ActionCore):
             own_deck=self._on_own_deck,
             log=self.plugin_base.log,
             debug=self.plugin_base.debug,
-            ran=self._ran,
             held=self._held,
         )
-        self._redraw = None
         self.add_event_assigner(EventAssigner(id="Run Down", ui_label="Push", default_events=[Input.Key.Events.DOWN, Input.Dial.Events.DOWN], callback=lambda data=None: self.runs.down()))
         self.add_event_assigner(EventAssigner(id="Run Up", ui_label="Release", default_events=[Input.Key.Events.UP, Input.Dial.Events.UP], callback=lambda data=None: self.runs.up()))
         self.add_event_assigner(EventAssigner(id="Turn Right", ui_label="Turn right", default_events=[Input.Dial.Events.TURN_CW], callback=lambda data=None: self.runs.turn(1)))
@@ -117,6 +118,17 @@ class HubDeckAction(ActionCore):
         except Exception:  # noqa: BLE001
             return False
 
+    def on_connected_deck(self):
+        """
+        Whether StreamController still has the action's deck. It keeps the pages of an unplugged
+        deck, with their actions, and makes new ones when the deck comes back
+        (PageManagerBackend.pages, by DeckController).
+        """
+        try:
+            return self.deck_controller in gl.deck_manager.deck_controller
+        except Exception:  # noqa: BLE001 - it cannot be told
+            return True
+
     def _held(self):
         """
         Whether the key or dial is down now, as StreamController has it (DeckController.py: a key's
@@ -126,7 +138,7 @@ class HubDeckAction(ActionCore):
         """
         try:
             controller = self.deck_controller
-            if not controller.allow_interaction or controller not in gl.deck_manager.deck_controller:
+            if not controller.allow_interaction or not self.on_connected_deck():
                 return False
             of = controller.get_input(self.input_ident)
             if of is None:
@@ -142,21 +154,22 @@ class HubDeckAction(ActionCore):
         except Exception:  # noqa: BLE001
             pass
 
-    def _ran(self):
-        """HubDeck took a push or a turn: its picture of it may have changed (a toggle, a volume)."""
-        if self._redraw:
-            self._redraw.cancel()
-        self._redraw = threading.Timer(0.4, self.draw)
-        self._redraw.daemon = True
-        self._redraw.start()
-
     def on_ready(self):
+        """
+        StreamController asks for the key's picture, having taken it off the key: at the start and
+        each time the page is shown (Page.py `initialize_actions`; DeckController.py
+        `load_from_input_dict`, by way of `on_update`). HubDeck may have changed it meanwhile, so it
+        is asked for a new one; until that is there, the last one stands instead of an empty key.
+        """
+        settings = dict(self.get_settings() or {})
+        pick = pick_of(settings)
+        last = self.plugin_base.service.last_key_png(pick) if pick else b""
+        if last is not None:
+            self._show(last, settings, pick)
         self.draw()
 
     def _gone(self):
         self.runs.stop()
-        if self._redraw:
-            self._redraw.cancel()
         self.plugin_base.actions.discard(self)
 
     def on_remove(self):
@@ -170,39 +183,63 @@ class HubDeckAction(ActionCore):
 
     def draw(self):
         """Show HubDeck's picture of what the key picked; without one, a few words."""
-        self._drawn_seq += 1
-        seq = self._drawn_seq
+        with self._draw_lock:
+            self._drawn_seq += 1
+            if self._drawing:
+                return  # the thread at work asks once more, however often it was wanted meanwhile
+            self._drawing = True
+        threading.Thread(target=self._draw_all, name="DeckLinkPicture", daemon=True).start()
+
+    def _draw_all(self):
+        while True:
+            seq = self._drawn_seq
+            try:
+                self._draw_now()
+            except Exception as e:  # noqa: BLE001
+                self.plugin_base.debug(f"drawing {self._name()}: {e!r}")
+            with self._draw_lock:
+                if seq == self._drawn_seq:
+                    self._drawing = False
+                    return
+
+    def _draw_now(self):
         settings = dict(self.get_settings() or {})
         pick = pick_of(settings)
-        threading.Thread(target=self._draw_now, args=(seq, settings, pick), name="DeckLinkPicture", daemon=True).start()
-
-    def _draw_now(self, seq, settings, pick):
-        image = None
-        text = ""
-        if not pick:
-            text = NOT_SET
-        else:
+        png = b""
+        if pick:
             try:
-                image = Image.open(io.BytesIO(self.plugin_base.service.key_png(pick)))
-                image.load()
+                png = self.plugin_base.service.key_png(pick)
             except Exception as e:  # noqa: BLE001
-                label_text = settings.get("label") if isinstance(settings.get("label"), str) else ""
-                text = short_title(label_text or (pick["control"] if pick["type"] == "binding" else pick["action"]))
                 self.plugin_base.debug(f"no picture for {self._name()} ({describe(pick)}): {e}")
                 if isinstance(e, HubDeckError) and e.kind in UNREACHABLE:
                     self.plugin_base.watch_for_hubdeck()
-        if seq != self._drawn_seq or not self.on_ready_called:
+        if pick_of(self.get_settings()) == pick:
+            self._show(png, settings, pick)
+
+    def _show(self, png, settings, pick):
+        """Put a picture on the key (a PNG's bytes); without one, Deck Link's sign and what the key runs."""
+        if not self.on_ready_called:
             return
         try:
-            if image is not None:
-                self.set_media(image=image)
-                self.set_bottom_label("")
-            else:
-                # Deck Link's sign in the upper half and the words under it, not over it, so that
-                # both can be read on a key
-                self.set_media(media_path=self.plugin_base.get_asset_path("key.png"), size=0.5, valign=-0.8)
-                self.set_bottom_label(text, font_size=FACE_FONT)
-            self.set_center_label("")
+            image = None
+            if png:
+                image = Image.open(io.BytesIO(png))
+                image.load()
+            # called on StreamController's threads and on this file's
+            with self._show_lock:
+                if image is not None:
+                    self.set_media(image=image)
+                    self.set_bottom_label("")
+                else:
+                    text = NOT_SET
+                    if pick:
+                        label_text = settings.get("label") if isinstance(settings.get("label"), str) else ""
+                        text = short_title(label_text or (pick["control"] if pick["type"] == "binding" else pick["action"]))
+                    # Deck Link's sign in the upper half and the words under it, not over it, so that
+                    # both can be read on a key
+                    self.set_media(media_path=self.plugin_base.get_asset_path("key.png"), size=0.5, valign=-0.8)
+                    self.set_bottom_label(text, font_size=FACE_FONT)
+                self.set_center_label("")
         except Exception as e:  # noqa: BLE001 - the key went away meanwhile
             self.plugin_base.debug(f"drawing {self._name()}: {e!r}")
 
@@ -235,7 +272,7 @@ class SettingsArea:
         self.picture_rows = []
         # the lists are open while nothing is picked; once something is, "Change…" opens them
         self.picker_open = not pick_of(self.settings)
-        self.form = Form(lambda: self.lists, lambda: self.more, self.find_action, self.service, log=action.plugin_base.log)
+        self.form = Form(lambda: self.lists, lambda: self.more, self.find_action, self.service, log=action.plugin_base.log, ask_playlists=self._ask_playlists)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=8, margin_bottom=8, margin_start=4, margin_end=4)
         box.connect("destroy", self._gone)
@@ -370,11 +407,20 @@ class SettingsArea:
             if fresh:
                 self.action.draw()
             if lists.get("ok"):
-                # after the lists, so that a slow one (Spotify's playlists) holds nothing up
-                more = self.service.pick_lists(fresh=fresh)
-                GLib.idle_add(self._more_loaded, more)
+                # after the lists, so that a slow one holds nothing up
+                self.service.pick_lists(fresh=fresh)
+                GLib.idle_add(self._more_loaded)
 
         threading.Thread(target=work, name="DeckLinkLists", daemon=True).start()
+
+    def _ask_playlists(self):
+        """A field for Spotify's playlists shows: its "Pick…" button comes once HubDeck has given them."""
+
+        def work():
+            self.service.playlists()
+            GLib.idle_add(self._more_loaded)
+
+        threading.Thread(target=work, name="DeckLinkPlaylists", daemon=True).start()
 
     def _loaded(self, lists):
         self.asking = False
@@ -394,7 +440,8 @@ class SettingsArea:
             self.action.draw()
         return False
 
-    def _more_loaded(self, more):
+    def _more_loaded(self):
+        more = self.service.more()
         if self.alive and more != self.more:
             self.more = more
             self.form.refresh_pickers()
