@@ -31,8 +31,6 @@ HUBDECK_PLUGIN_UUID = "io.github.catjak.decklink.for-hubdeck"
 HUBDECK_PLUGIN_FOLDER = f"{HUBDECK_PLUGIN_UUID}.sdPlugin"
 # Deck Link's action in HubDeck, as HubDeck names it in a profile (one action for both apps)
 HUBDECK_ACTION = f"{HUBDECK_PLUGIN_UUID}/{HUBDECK_PLUGIN_UUID}.opendeck"
-# Deck Link 0.2's HubDeck plugin (HubDeck's own format), which has no link for StreamController
-OLD_HUBDECK_PLUGIN_ID = "io.github.catjak.decklink"
 # The first version of HubDeck's Deck Link plugin that links to StreamController
 NEEDS_HUBDECK_HALF = "0.4.0"
 APP = "streamcontroller"
@@ -47,8 +45,8 @@ STATUS_EVERY_S = 5.0
 
 
 def is_deck_link_action(action):
-    """Whether a HubDeck action id is Deck Link's own ("OpenDeck or StreamController action"; 0.2's "OpenDeck key" and "OpenDeck dial")."""
-    return isinstance(action, str) and (action.startswith(f"{HUBDECK_PLUGIN_UUID}/") or action.startswith(f"{OLD_HUBDECK_PLUGIN_ID}/"))
+    """Whether a HubDeck action id is Deck Link's own ("OpenDeck or StreamController action")."""
+    return isinstance(action, str) and action.startswith(f"{HUBDECK_PLUGIN_UUID}/")
 
 
 def version_tuple(text):
@@ -110,11 +108,7 @@ def disabled_status(version, app, reason, needs, flatpak=None):
 
 
 def find_hubdeck_plugin(data_folders):
-    """
-    Deck Link's HubDeck plugin in HubDeck's plugins folders: `{folder, data, version}` of this
-    version's, `old` the folder of 0.2's if that is there.
-    """
-    found = {"folder": None, "data": None, "version": None, "old": None}
+    """Deck Link's HubDeck plugin in HubDeck's plugins folders: `{folder, data, version}`, each None when it is not there."""
     for data in data_folders:
         plugins = os.path.join(data, "plugins")
         try:
@@ -133,11 +127,8 @@ def find_hubdeck_plugin(data_folders):
                 continue
             uuid = manifest.get("UUID") or (entry[:-9] if entry.endswith(".sdPlugin") else None)
             if uuid == HUBDECK_PLUGIN_UUID and isinstance(manifest.get("Actions"), list):
-                if not found["folder"]:
-                    found.update(folder=os.path.join(plugins, entry), data=data, version=str(manifest.get("Version") or ""))
-            elif manifest.get("id") == OLD_HUBDECK_PLUGIN_ID and not found["old"]:
-                found["old"] = os.path.join(plugins, entry)
-    return found
+                return {"folder": os.path.join(plugins, entry), "data": data, "version": str(manifest.get("Version") or "")}
+    return {"folder": None, "data": None, "version": None}
 
 
 class DeckError(Exception):
@@ -184,7 +175,6 @@ class DeckSide:
         self._down = set()
         self._found = None
         self._said_missing = False
-        self._said_old = False
         self._said_too_old = False
         self._lock = threading.RLock()
         self._place_lock = threading.Lock()
@@ -233,7 +223,7 @@ class DeckSide:
             "linked": self.linked,
             "app": self.deck.app_version(),
             "deck": self.deck.ready(),
-            "hubdeck": {"looked": [os.path.join(f, "plugins") for f in self.hd.candidates()], "plugin": found.get("folder"), "version": found.get("version"), "old": found.get("old")},
+            "hubdeck": {"looked": [os.path.join(f, "plugins") for f in self.hd.candidates()], "plugin": found.get("folder"), "version": found.get("version")},
             **self._extra_status(),
         }
 
@@ -264,9 +254,6 @@ class DeckSide:
         self._found = find_hubdeck_plugin(looked)
         self.write_status()
         found = self._found
-        if found["old"] and not self._said_old:
-            self._said_old = True
-            self._log(f"HubDeck still has Deck Link 0.2's plugin in {found['old']}: it has no link for StreamController. Delete that folder and install \"{HUBDECK_PLUGIN_FOLDER}\" in HubDeck (see Deck Link's README).")
         if not found["folder"]:
             if not self._said_missing:
                 self._said_missing = True

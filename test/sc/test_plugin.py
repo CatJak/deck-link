@@ -30,7 +30,7 @@ from standin import CHANGE_PAGE, DESK, OWN_ACTION, ROOT, RUN_COMMAND, TINY_PNG, 
 
 from decklink import flatpak  # noqa: E402
 from decklink.form_values import decimals_of, defaults_of, host_path, hotkey_name, hotkey_of, number_of  # noqa: E402
-from decklink.deck_side import HUBDECK_ACTION, NEEDS_HUBDECK_HALF, DeckSide, app_at_least, disabled_status, find_hubdeck_plugin, is_deck_link_action, version_tuple, write_json  # noqa: E402
+from decklink.deck_side import HUBDECK_ACTION, NEEDS_HUBDECK_HALF, DeckSide, app_at_least, disabled_status, is_deck_link_action, version_tuple, write_json  # noqa: E402
 from decklink.hubdeck import RUN_SWITCH, UNREACHABLE, HubDeck, HubDeckError, default_folders  # noqa: E402
 from decklink.hubdeck_fields import field_of, fields_of, nested_actions, params_for_log, pick_lists, shown_now, used_names  # noqa: E402
 from decklink.hubdeck_keys import HubDeckService, KeyRuns  # noqa: E402
@@ -241,7 +241,6 @@ class ListsTest(unittest.TestCase):
 
     def test_deck_link_actions_are_known_by_their_id(self):
         self.assertTrue(is_deck_link_action(HUBDECK_ACTION))
-        self.assertTrue(is_deck_link_action("io.github.catjak.decklink/key"))
         self.assertFalse(is_deck_link_action("core.media"))
         self.assertFalse(is_deck_link_action(None))
         self.assertLess(version_tuple("0.3.0"), version_tuple(NEEDS_HUBDECK_HALF))
@@ -1192,16 +1191,6 @@ class DeckSideTest(unittest.TestCase):
         self.assertEqual((status["version"], status["app"], status["deck"], status["daemonOnly"]), ("0.4.0", "1.5.0-beta.16", True, False))
         self.assertTrue(abs(status["at"] - time.time() * 1000) < 5000)
         self.assertEqual(status["hubdeck"]["version"], "0.4.0")
-
-    def test_0_2_s_plugin_is_named(self):
-        old = os.path.join(self.data, "plugins", "deck-link")
-        os.makedirs(old)
-        with open(os.path.join(old, "manifest.json"), "w", encoding="utf-8") as f:
-            json.dump({"id": "io.github.catjak.decklink", "version": "0.2.0"}, f)
-        self.assertEqual(find_hubdeck_plugin([self.data])["old"], old)
-        self.side._link_path()
-        self.side._link_path()
-        self.assertEqual(self.log.count("Deck Link 0.2's plugin"), 1)
 
     def test_presses_turns_and_letting_go(self):
         self.deck.is_ready = True
