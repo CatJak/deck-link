@@ -1,17 +1,12 @@
 # Testing Deck Link with real hardware
 
-A step-by-step test plan for Deck Link 0.4.1 with a real Stream Deck and a real HubDeck deck.
-Version 0.4.1 has been tested on Fedora 45 (KDE) with a HubDeck deck and a Stream Deck XL, in
-OpenDeck and in StreamController. New in 0.4.1: the settings of a **HubDeck action** in
-StreamController have a new layout, every kind of HubDeck setting gets a field of its own in both
-apps, and all three plugins say so when HubDeck's `run` switch is off.
+A step-by-step test plan for Deck Link with a real Stream Deck and a real HubDeck deck.
 
 - Steps 1 to 17 cover StreamController: a StreamController key running HubDeck (steps 5 to 9),
   HubDeck controls running StreamController actions (steps 10 to 16), and both apps linked to
   HubDeck at once (step 17).
-- Steps 18 to 39 cover OpenDeck; they passed with 0.3.0. After an update, steps 18, 20, 22, 26, 31,
-  32 and 38 are enough to check that OpenDeck still works and to see what's new; do the rest only
-  if something looks wrong.
+- Steps 18 to 39 cover OpenDeck. After an update, steps 18, 20, 22, 26, 31, 32 and 38 are enough to
+  check that OpenDeck still works; do the rest only if something looks wrong.
 - Step 40 collects the logs.
 
 Each step says what should happen. Write down anything that doesn't.
@@ -110,8 +105,7 @@ mkdir -p ~/.var/app/com.core447.StreamController/data/plugins
 cp -r ~/deck-link/for-streamcontroller/io_github_catjak_decklink ~/.var/app/com.core447.StreamController/data/plugins/
 ```
 
-Copy the HubDeck plugin again (0.4.0 or later is needed for StreamController; 0.4.1 has the note
-about the `run` switch):
+Copy the HubDeck plugin into HubDeck's plugins folder:
 
 ```bash
 mkdir -p ~/.local/share/dev.hubdeck.app/plugins
@@ -121,8 +115,7 @@ mkdir -p ~/.local/share/dev.hubdeck.app/plugins
 cp -r ~/deck-link/for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin ~/.local/share/dev.hubdeck.app/plugins/
 ```
 
-If you use OpenDeck too, copy its plugin again (the HubDeck plugin links only with an OpenDeck
-plugin 0.4.0 or later; keep the three at one version):
+If you use OpenDeck too, copy its plugin again. Keep the three at one version:
 
 ```bash
 cp -r ~/deck-link/for-opendeck/io.github.catjak.decklink.sdPlugin ~/.config/opendeck/plugins/
@@ -174,8 +167,8 @@ tail -f ~/.var/app/com.core447.StreamController/data/logs/logs.log | grep --line
 
 ## 4. The Flatpak sandbox
 
-These check what has so far only been read in StreamController's source. Each should answer as said; if one
-doesn't, note what it printed.
+These check that StreamController's sandbox lets the plugin do what it needs. Each should answer as
+said; if one doesn't, note what it printed.
 
 StreamController's rights. The list should have `shared=network;ipc;` and `filesystems=` with
 `home` in it:
@@ -453,9 +446,9 @@ step. That is enough here: HubDeck's controls reach OpenDeck through that deck.
 
 ## 18. OpenDeck: check the requirements
 
-From here on, the steps are for OpenDeck. They passed with 0.3.0; after updating to 0.4.1, steps
-18, 20, 22, 26, 31, 32 and 38 are enough to check that OpenDeck still works with HubDeck and to see
-what's new. The paths are for OpenDeck installed natively. With OpenDeck from Flathub, use
+From here on, the steps are for OpenDeck. After an update, steps 18, 20, 22, 26, 31, 32 and 38 are
+enough to check that OpenDeck still works with HubDeck. The paths are for OpenDeck installed
+natively. With OpenDeck from Flathub, use
 `~/.var/app/me.amankhanna.opendeck/config/opendeck/` for `~/.config/opendeck/` and
 `~/.var/app/me.amankhanna.opendeck/data/opendeck/` for `~/.local/share/opendeck/`.
 
