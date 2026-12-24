@@ -109,6 +109,7 @@ button:hover {
   padding-top: 5px;
   line-height: 1.35;
   overflow-wrap: anywhere;
+  box-sizing: border-box;
 }
 
 .picked .gone {
@@ -179,6 +180,7 @@ button:hover {
   background: #3a3426;
   line-height: 1.4;
   overflow-wrap: anywhere;
+  box-sizing: border-box;
 }
 
 .status.bad {
@@ -468,6 +470,15 @@ button:hover {
   border-radius: 3px;
   background: var(--bg);
   box-sizing: border-box;
+}
+
+/* nothing to see: as high as the page was before Refresh, for a moment (pi.js `hold`) */
+.hold {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  pointer-events: none;
 }
 
 .chain {
