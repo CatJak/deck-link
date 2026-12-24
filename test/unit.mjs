@@ -931,7 +931,9 @@ await test("HubDeck's settings page: it keeps its height after Refresh, so a sec
   const inspector = (n) => ({ type: "inspector", app: "opendeck", ok: true, none: true, name: "Lamp", control: "key", index: 4, n });
   const page = new SettingsPage({ settings: { control: "key", index: 4, action: "a.lamp", name: "Lamp" } });
   const body = page.document.body;
-  const heights = () => [page.$("hold").style.height, body.style.minHeight, page.$("status").style.minHeight, page.$("picked").style.minHeight].map((h) => h || "");
+  // HubDeck's own `min-height: 0 !important` for the body gives way only to another `!important`
+  const ofBody = () => (body.style.getPropertyPriority("min-height") === "important" ? body.style.minHeight : "");
+  const heights = () => [page.$("hold").style.height, ofBody(), page.$("status").style.minHeight, page.$("picked").style.minHeight].map((h) => h || "");
   const NONE = ["", "", "", ""];
   page.give(stateOf({ slot }));
   page.give(listsOf());
