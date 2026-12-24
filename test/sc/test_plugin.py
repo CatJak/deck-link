@@ -715,21 +715,37 @@ class KeyPicturesTest(unittest.TestCase):
             # a drawing librsvg cannot read; the next key is drawn all the same
             self.assertEqual(pictures.png_of({**self.KEY, "svg": "<svg broken"}), self.PNG)
             self.assertIn("XML parse error", debug.lines[-1])
-            self.assertEqual(pictures.png_of(self.KEY), sharp)
+            self.assertEqual(pictures.png_of({**self.KEY, "svg": "<svg another"}), sharp)
             # one it draws without a part of it: not the picture HubDeck shows
             with mock.patch.object(Drawer, "off", 60.0):
-                self.assertEqual(pictures.png_of(self.KEY), self.PNG)
+                self.assertEqual(pictures.png_of({**self.KEY, "svg": "<svg without a part"}), self.PNG)
             self.assertIn("differently", debug.lines[-1])
             # one with other words, or the same in another font
             with mock.patch.object(Drawer, "label_off", 0.9):
-                self.assertEqual(pictures.png_of(self.KEY), self.PNG)
+                self.assertEqual(pictures.png_of({**self.KEY, "svg": "<svg other words"}), self.PNG)
             self.assertIn("its label comes out differently", debug.lines[-1])
+            # what was drawn once is kept, and that a drawing cannot be used here
+            drawn.clear()
+            self.assertEqual([pictures.png_of({**self.KEY, "svg": svg}) for svg in (self.KEY["svg"], "<svg other words", "<svg broken")], [sharp, self.PNG, self.PNG])
             # the dial's picture is large already; a HubDeck that sends no drawing
             drawn.clear()
             self.assertEqual(pictures.png_of({**self.KEY, "screen": "dial"}), self.PNG)
             self.assertEqual(pictures.png_of({"screen": "key", "png": self.KEY["png"]}), self.PNG)
             self.assertEqual(drawn, [])
         self.assertEqual(said.lines, [])
+
+    def test_kept_pictures_have_a_limit(self):
+        kept = key_picture.Kept(size=10)
+        for name in "abc":
+            kept.put(name, name.encode() * 4)
+        self.assertEqual([kept.get(name) for name in "abc"], [None, b"bbbb", b"cccc"])
+        # the one used last stays; one put again counts once
+        kept.get("b")
+        kept.put("b", b"BBBB")
+        kept.put("d", b"dddd")
+        self.assertEqual([kept.get(name) for name in "bcd"], [b"BBBB", None, b"dddd"])
+        kept.put("large", b"x" * 11)
+        self.assertEqual([kept.get(name) for name in ("b", "d", "large")], [None, None, None])
 
     def test_an_emoji_in_a_label_keeps_its_colours(self):
         # librsvg fills letters with one colour: such a key gets HubDeck's PNG. An emoji that stands
@@ -752,8 +768,8 @@ class KeyPicturesTest(unittest.TestCase):
     def test_a_label_that_comes_out_wrong_is_noticed(self):
         # letters are a small part of a picture: over all of it, other words were near enough
         debug = Lines()
-        pictures = KeyPictures(Lines(), debug)
         for name, was in (("previewLook", "Page"), ("previewBinding", "Tools page")):
+            pictures = KeyPictures(Lines(), debug)
             answer = fixture("answers.json")[name]["answer"]
             png = base64.b64decode(answer["png"])
             for wrong in (">Stage<", ">Volume<", f' visibility="hidden">{was}<'):
@@ -807,6 +823,68 @@ class InStreamControllerTest(unittest.TestCase):
         action = self.app.hubdeck_action.HubDeckAction(deck_controller=controller, page=page, plugin_base=plugin, input_ident=standin_app.Input.Key(key))
         action.on_ready_called = True
         return action
+
+    def service(self, preview):
+        """The real service of the plugin's keys, with `preview` as HubDeck's answer to a pick."""
+        service = self.app.hubdeck_keys.HubDeckService(types.SimpleNamespace(preview=preview), self.log)
+        service._key_pictures = types.SimpleNamespace(png_of=lambda answer: answer)
+        return service
+
+    def test_a_page_shown_again_shows_the_last_pictures_at_once(self):
+        # StreamController takes the picture off a key each time its page is shown, and asks for it
+        plugin, deck = self.plugin(), self.deck()
+        answers, asked, may_answer = [b"first"], [], threading.Event()
+
+        def preview(body):
+            asked.append(body)
+            may_answer.wait(5)
+            if isinstance(answers[0], Exception):
+                raise answers[0]
+            return answers[0]
+
+        plugin.service = self.service(preview)
+        plugin.get_asset_path = lambda name: name
+        plugin.watch_for_hubdeck = lambda: None
+        settings = {"profile": DESK["id"], "control": "keys.1", "label": "Mic"}
+        Image = types.SimpleNamespace(open=lambda data: types.SimpleNamespace(load=lambda: None, of=data.getvalue()))
+        with mock.patch.object(self.app.hubdeck_action, "Image", Image):
+            action = self.action(plugin, deck, settings=settings)
+            shown = lambda: [getattr(s, "of", s) for s in action.shown]  # noqa: E731
+            idle = lambda: until(lambda: not any(t.name == "DeckLinkPicture" for t in threading.enumerate()), "the last drawing")  # noqa: E731
+            action.on_ready()
+            self.assertEqual(shown(), [], "nothing is known of it yet")
+            may_answer.set()
+            until(lambda: shown() == [b"first"], "the picture")
+            idle()
+            # the page comes back, and HubDeck takes its time: the last picture stands meanwhile
+            action.shown.clear()
+            asked.clear()
+            may_answer.clear()
+            answers[0] = b"second"
+            for _ in range(5):
+                action.on_update()
+            self.assertEqual(shown(), [b"first"] * 5)
+            may_answer.set()
+            until(lambda: shown()[-1] == b"second", "the new picture")
+            idle()
+            # wanted five times while HubDeck was asked: asked once more, for all of them
+            self.assertEqual(len(asked), 2)
+            # another action of the same pick, as after a replug
+            again = self.action(plugin, self.deck(), settings=settings)
+            may_answer.clear()
+            again.on_ready()
+            self.assertEqual([s.of for s in again.shown], [b"second"])
+            # HubDeck is away: a page shown again has its words at once, not the picture of before
+            answers[0] = self.app.hubdeck.HubDeckError("not-running", "HubDeck is not running.")
+            may_answer.set()
+            until(lambda: again.shown[-1] == "key.png", "the words")
+            idle()
+            action.shown.clear()
+            may_answer.clear()
+            action.on_update()
+            self.assertEqual(shown(), ["key.png"])
+            may_answer.set()
+            idle()
 
     def test_only_keys_of_a_connected_deck_are_drawn_again(self):
         plugin = self.plugin()

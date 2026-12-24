@@ -3,6 +3,7 @@
 # for its settings. The same rules as lib/action.mjs of the OpenDeck plugin; hubdeck_action.py
 # connects it to StreamController's events and drawing.
 
+import json
 import queue
 import threading
 import time
@@ -11,7 +12,7 @@ from .deck_side import is_deck_link_action
 from .hubdeck import UNREACHABLE, HubDeckError
 from .hubdeck_fields import params_for_log, pick_lists
 from .hubdeck_lists import action_groups, binding_groups, choices, look_of, pick_of, run_body
-from .key_picture import KeyPictures
+from .key_picture import Kept, KeyPictures
 
 # How long the lists for the settings are reused (StreamController builds the settings anew each time a key is picked in its window).
 LISTS_FOR_S = 5.0
@@ -50,6 +51,8 @@ class HubDeckService:
         self._profiles = {}
         self._pictures = {}
         self._key_pictures = KeyPictures(log, self._debug)
+        # what keys showed last, by their pick; empty when HubDeck had no picture of it
+        self._last_pictures = Kept()
         self._pick_lists = None
         self._pick_lists_at = 0.0
         self._pick_lists_loading = threading.Lock()
@@ -187,7 +190,16 @@ class HubDeckService:
 
     def key_png(self, pick):
         """What a key shows for a pick: HubDeck's picture drawn sharp, as a PNG's bytes."""
-        return self._key_pictures.png_of(self.preview(pick))
+        png = b""
+        try:
+            png = self._key_pictures.png_of(self.preview(pick))
+        finally:
+            self._last_pictures.put(json.dumps(pick, sort_keys=True), png)
+        return png
+
+    def last_key_png(self, pick):
+        """What `key_png` gave last for a pick, without asking HubDeck: empty when it had no picture, None when it was not asked yet."""
+        return self._last_pictures.get(json.dumps(pick, sort_keys=True))
 
     def png(self, pick):
         """HubDeck's own small picture of a pick (72 x 72 for a key), as base64 PNG: for the settings."""

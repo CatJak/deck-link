@@ -82,6 +82,9 @@ class HubDeckAction(ActionCore):
         super().__init__(*args, **kwargs)
         self.has_configuration = True
         self._drawn_seq = 0
+        self._drawing = False
+        self._draw_lock = threading.Lock()
+        self._show_lock = threading.Lock()
         self.runs = KeyRuns(
             self.plugin_base.service,
             self._name(),
@@ -162,6 +165,17 @@ class HubDeckAction(ActionCore):
         self._redraw.start()
 
     def on_ready(self):
+        """
+        StreamController asks for the key's picture, having taken it off the key: at the start and
+        each time the page is shown (Page.py `initialize_actions`; DeckController.py
+        `load_from_input_dict`, by way of `on_update`). HubDeck may have changed it meanwhile, so it
+        is asked for a new one; until that is there, the last one stands instead of an empty key.
+        """
+        settings = dict(self.get_settings() or {})
+        pick = pick_of(settings)
+        last = self.plugin_base.service.last_key_png(pick) if pick else b""
+        if last is not None:
+            self._show(last, settings, pick)
         self.draw()
 
     def _gone(self):
@@ -181,39 +195,63 @@ class HubDeckAction(ActionCore):
 
     def draw(self):
         """Show HubDeck's picture of what the key picked; without one, a few words."""
-        self._drawn_seq += 1
-        seq = self._drawn_seq
+        with self._draw_lock:
+            self._drawn_seq += 1
+            if self._drawing:
+                return  # the thread at work asks once more, however often it was wanted meanwhile
+            self._drawing = True
+        threading.Thread(target=self._draw_all, name="DeckLinkPicture", daemon=True).start()
+
+    def _draw_all(self):
+        while True:
+            seq = self._drawn_seq
+            try:
+                self._draw_now()
+            except Exception as e:  # noqa: BLE001
+                self.plugin_base.debug(f"drawing {self._name()}: {e!r}")
+            with self._draw_lock:
+                if seq == self._drawn_seq:
+                    self._drawing = False
+                    return
+
+    def _draw_now(self):
         settings = dict(self.get_settings() or {})
         pick = pick_of(settings)
-        threading.Thread(target=self._draw_now, args=(seq, settings, pick), name="DeckLinkPicture", daemon=True).start()
-
-    def _draw_now(self, seq, settings, pick):
-        image = None
-        text = ""
-        if not pick:
-            text = NOT_SET
-        else:
+        png = b""
+        if pick:
             try:
-                image = Image.open(io.BytesIO(self.plugin_base.service.key_png(pick)))
-                image.load()
+                png = self.plugin_base.service.key_png(pick)
             except Exception as e:  # noqa: BLE001
-                label_text = settings.get("label") if isinstance(settings.get("label"), str) else ""
-                text = short_title(label_text or (pick["control"] if pick["type"] == "binding" else pick["action"]))
                 self.plugin_base.debug(f"no picture for {self._name()} ({describe(pick)}): {e}")
                 if isinstance(e, HubDeckError) and e.kind in UNREACHABLE:
                     self.plugin_base.watch_for_hubdeck()
-        if seq != self._drawn_seq or not self.on_ready_called:
+        if pick_of(self.get_settings()) == pick:
+            self._show(png, settings, pick)
+
+    def _show(self, png, settings, pick):
+        """Put a picture on the key (a PNG's bytes); without one, Deck Link's sign and what the key runs."""
+        if not self.on_ready_called:
             return
         try:
-            if image is not None:
-                self.set_media(image=image)
-                self.set_bottom_label("")
-            else:
-                # Deck Link's sign in the upper half and the words under it, not over it, so that
-                # both can be read on a key
-                self.set_media(media_path=self.plugin_base.get_asset_path("key.png"), size=0.5, valign=-0.8)
-                self.set_bottom_label(text, font_size=FACE_FONT)
-            self.set_center_label("")
+            image = None
+            if png:
+                image = Image.open(io.BytesIO(png))
+                image.load()
+            # called on StreamController's threads and on this file's
+            with self._show_lock:
+                if image is not None:
+                    self.set_media(image=image)
+                    self.set_bottom_label("")
+                else:
+                    text = NOT_SET
+                    if pick:
+                        label_text = settings.get("label") if isinstance(settings.get("label"), str) else ""
+                        text = short_title(label_text or (pick["control"] if pick["type"] == "binding" else pick["action"]))
+                    # Deck Link's sign in the upper half and the words under it, not over it, so that
+                    # both can be read on a key
+                    self.set_media(media_path=self.plugin_base.get_asset_path("key.png"), size=0.5, valign=-0.8)
+                    self.set_bottom_label(text, font_size=FACE_FONT)
+                self.set_center_label("")
         except Exception as e:  # noqa: BLE001 - the key went away meanwhile
             self.plugin_base.debug(f"drawing {self._name()}: {e!r}")
 

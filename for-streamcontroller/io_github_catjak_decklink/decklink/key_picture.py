@@ -8,11 +8,14 @@
 # dark edge over its letters.
 
 import base64
+import collections
 import ctypes
+import hashlib
 import html
 import io
 import os
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 # The size a key is drawn at; StreamController scales it down.
@@ -24,6 +27,8 @@ FONT_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 # How long a key waits for its drawing before HubDeck's PNG is shown instead. At a start all keys of
 # a page are drawn one after the other (some hundredths of a second each).
 DRAW_FOR_S = 15.0
+# How much of what was drawn is kept: a drawing is 5 to 20 kB, one with a photograph 150 kB.
+KEPT_BYTES = 16 * 1024 * 1024
 # How far the drawing may be from HubDeck's PNG at the PNG's size, the mean over all bytes (0 to 255).
 MOST_OFF = 6.0
 # The same for a line of its words, as `label_difference` tells it: up to 0.15 for the right words,
@@ -154,6 +159,30 @@ def png_bytes(surface):
     return out.getvalue()
 
 
+class Kept:
+    """Pictures by what they are of: the ones used last, up to `size` bytes together."""
+
+    def __init__(self, size=KEPT_BYTES):
+        self._size = size
+        self._bytes = 0
+        self._pictures = collections.OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, of):
+        """The picture's bytes, or None when it is not kept."""
+        with self._lock:
+            if of in self._pictures:
+                self._pictures.move_to_end(of)
+            return self._pictures.get(of)
+
+    def put(self, of, picture):
+        with self._lock:
+            self._bytes += len(picture) - len(self._pictures.pop(of, b""))
+            self._pictures[of] = picture
+            while self._bytes > self._size:
+                self._bytes -= len(self._pictures.popitem(last=False)[1])
+
+
 class KeyPictures:
     """What keys show for HubDeck's answers: the drawing, or HubDeck's own PNG where it cannot be drawn."""
 
@@ -162,6 +191,8 @@ class KeyPictures:
         self._debug = debug or (lambda line: None)
         self._thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="DeckLinkDraw")
         self._drawer = None
+        # the drawings made, by the hash of their SVG; empty for one that comes out wrong here
+        self._kept = Kept()
         # why nothing can be drawn here (no librsvg), once that is known
         self._cannot = None
 
@@ -174,11 +205,26 @@ class KeyPictures:
         if emoji_in_words(answer["svg"]):
             self._debug("a key gets HubDeck's 72 x 72 picture: an emoji in its label would lose its colours")
             return png
-        try:
-            return self._thread.submit(self._draw, answer["svg"], png).result(DRAW_FOR_S)
-        except Exception as e:  # noqa: BLE001 - HubDeck's own picture will do
-            self._debug(f"a key gets HubDeck's 72 x 72 picture: {e!r}")
-            return png
+        name = hashlib.sha256(answer["svg"].encode("utf-8")).digest()
+        drawn = self._kept.get(name)
+        if drawn is None:
+            try:
+                drawn = self._thread.submit(self._draw_once, name, answer["svg"], png).result(DRAW_FOR_S)
+            except Exception as e:  # noqa: BLE001 - HubDeck's own picture will do
+                self._debug(f"a key gets HubDeck's 72 x 72 picture: {e!r}")
+        return drawn or png
+
+    def _draw_once(self, name, svg, png):
+        # another key with the same drawing was before this one
+        drawn = self._kept.get(name)
+        if drawn is None:
+            try:
+                drawn = self._draw(svg, png)
+            except Exception:
+                self._kept.put(name, b"")
+                raise
+            self._kept.put(name, drawn)
+        return drawn
 
     def _draw(self, svg, png):
         if self._drawer is None:
