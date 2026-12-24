@@ -24,6 +24,10 @@ function log(line) {
   const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")} ${now.toTimeString().slice(0, 8)}`;
   process.stdout.write(`${stamp} ${line}\n`);
 }
+// HubDeck's output is the plugin's too, and may be gone before the plugin is (HubDeck killed, its
+// terminal closed). A line that cannot be written is lost; reported as an error it would be logged
+// (`uncaughtException` below), which cannot be written either, and so on without an end.
+process.stdout.on("error", () => {});
 
 // How this start went, in a file the settings page can read when the plugin itself does not answer
 // (HubDeck does not keep what a plugin writes to its output). No secrets in it.

@@ -1266,6 +1266,19 @@ try {
     await od.until(() => /installed but not running/.test(od.pluginLog.slice(-6).join("\n")), "and waits for it", 3000);
   });
 
+  await check("HubDeck is gone, and what took its plugins' output too: the plugin stops all the same", async () => {
+    const [starts, exits] = [count(host.logs, /Deck Link \S+ started/), host.exits.length];
+    host.launch();
+    await host.until(() => count(host.logs, /Deck Link \S+ started/) > starts, "the plugin's start");
+    // from here on every line the plugin writes to its output is an error
+    host.child.stdout.destroy();
+    host.child.stderr.destroy();
+    host.socket.close();
+    await host.until(() => host.exits.length > exits, "the plugin to stop");
+    assert.equal(host.exits.at(-1).code, 0);
+    assert.ok(!existsSync(linkFile) && !existsSync(join(installed, "status.json")), "its files go with it");
+  });
+
   await openDeckHalfAlone();
 
   console.log(`\nAll ${step} deck checks passed.`);
