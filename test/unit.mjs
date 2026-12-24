@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +15,7 @@ import { fieldOf, fieldsOf, nestedActions, paramsForLog, pickLists, shownNow, us
 import { keyPicture } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/key-picture.mjs";
 import { parseArgs } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/opendeck.mjs";
 import { DEVICE, HUBDECK_ACTION, HUBDECK_PLUGIN_FOLDER, HUBDECK_PLUGIN_UUID, OLD_HUBDECK_PLUGIN_ID, OWN_PLUGIN, findHubDeckPlugin, isDeckLinkAction } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/deck.mjs";
-import { proof } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/link.mjs";
+import { LINK_FILE, LinkClient, LinkServer, proof } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/link.mjs";
 import { OpenDeckFiles, checkedVersion, configFolders, isOwnDeck, nextDeckId, profileProblem, slotName, summary } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/opendeck-files.mjs";
 import { Apps } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/apps.mjs";
 import { Controls, targetOf } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/controls.mjs";
@@ -231,6 +232,82 @@ await test("the link's proofs: each side's own, and only with the token", () => 
   assert.notEqual(proof(token, "opendeck", "n1"), proof(token, "opendeck", "n2"));
   assert.notEqual(proof(token, "opendeck", "n1"), proof("b".repeat(64), "opendeck", "n1"));
   assert.ok(!proof(token, "opendeck", "n1").includes(token));
+});
+
+await test("the link: a program without the token gets a few lines, one bad line ends it, the log says it once, and many of them do not keep the plugin out", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "decklink-link-"));
+  const logs = [];
+  const server = await new LinkServer({ folder, log: (l) => logs.push(l) }).start();
+  const sockets = [];
+  /** Connect, send `text` once the server has greeted, and give what came back when it is closed (null: still open after `ms`). */
+  const stranger = (text, ms = 1500) =>
+    new Promise((resolve) => {
+      const s = connect({ host: "127.0.0.1", port: server.port });
+      sockets.push(s);
+      let got = "";
+      s.once("data", () => s.write(text));
+      s.on("data", (d) => (got += d));
+      s.on("error", () => {});
+      s.on("close", () => resolve(got));
+      setTimeout(() => resolve(null), ms).unref();
+    });
+  const got = [];
+  let client = null;
+  let rogue = null;
+  try {
+    // bad lines: closed at the first one, long before the handshake's time is up
+    for (const text of ["no JSON\n".repeat(5000), "[1]\n", "\n".repeat(5000), "x".repeat(5000)]) assert.notEqual(await stranger(text), null, `closed: ${text.slice(0, 10)}`);
+    assert.equal(logs.length, 1, logs.slice(0, 5).join(" | "));
+    assert.match(logs[0], /^refused a link to OpenDeck: a program connected that is not Deck Link's plugin \(not JSON\)\.$/);
+    // a hello without the token, again and again on one connection: refused once, and said in words of its own
+    const answer = await stranger(`${JSON.stringify({ type: "hello", version: 1, nonce: "x", proof: "0" })}\n`.repeat(20));
+    assert.equal(answer.split('"refused"').length - 1, 1, answer);
+    await stranger(`${JSON.stringify({ type: "hello", nonce: "x" })}\n`);
+    assert.equal(logs.length, 2, logs.join(" | "));
+    assert.match(logs[1], /^refused a link to OpenDeck: it did not prove it read this plugin's link file/);
+    // connections that say nothing: only some are kept, and the plugin still gets in between them
+    const idle = Array.from({ length: 300 }, () => {
+      const s = connect({ host: "127.0.0.1", port: server.port });
+      s.on("error", () => {});
+      s.on("close", () => (s.gone = true));
+      s.resume();
+      sockets.push(s);
+      return s;
+    });
+    await Promise.all(idle.map((s) => new Promise((r) => (s.once("connect", r), s.once("close", r)))));
+    client = new LinkClient({ find: () => join(folder, LINK_FILE), retryMs: 100 });
+    server.on("message", (m) => got.push(m));
+    const up = new Promise((r) => client.once("up", r));
+    client.start();
+    await up;
+    await new Promise((r) => setTimeout(r, 200));
+    const open = idle.filter((s) => !s.gone).length;
+    assert.ok(open <= 64, `${open} of 300 still open`);
+    client.send({ type: "hello", version: "0.4.0" });
+    client.send({ type: "big", text: "y".repeat(20_000) });
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(got.map((m) => m.type), ["hello", "big"], "after the proof, lines of any length");
+    assert.equal(logs.length, 2);
+    client.close();
+    // the other way round: a program on HubDeck's plugin's old port
+    rogue = createServer((s) => {
+      s.on("error", () => {});
+      s.write("no JSON\n".repeat(50));
+    });
+    await new Promise((r) => rogue.listen(0, "127.0.0.1", r));
+    writeFileSync(join(folder, "rogue.json"), JSON.stringify({ port: rogue.address().port, token: "t" }));
+    const said = [];
+    client = new LinkClient({ find: () => join(folder, "rogue.json"), retryMs: 50, log: (l) => said.push(l) });
+    client.start();
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual(said, [`the program on port ${rogue.address().port} did not prove it is HubDeck's Deck Link plugin; not linked.`]);
+  } finally {
+    client?.close();
+    for (const s of sockets) s.destroy();
+    rogue?.close();
+    await server.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 await test("one version in the three manifests and package.json", () => {

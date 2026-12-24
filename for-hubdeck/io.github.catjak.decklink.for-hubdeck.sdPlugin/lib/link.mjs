@@ -22,6 +22,9 @@
 //   same file, and a program that took an old port learns nothing from it. The StreamController
 //   plugin answers with "streamcontroller:" in place of "opendeck:", to a listener and link file of
 //   its own (`deck-link/streamcontroller`), so neither plugin can take the other's place.
+// - Until the other end has proven itself it may be any program on this computer: it may send a few
+//   lines only, the connection closes at the first one that is not as it should be, that is logged
+//   once and not each time, and only so many connections may wait for their proof.
 
 import { EventEmitter } from "node:events";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -36,6 +39,10 @@ export const LINK_VERSION = 1;
 /** Longest line taken (a picture is a data URI; HubDeck takes up to 4 MB). */
 const MAX_LINE = 8_000_000;
 const HANDSHAKE_MS = 3000;
+/** What the other end may send before it has proven itself: more than twenty times what the plugins do. */
+const MAX_UNPROVEN = 4096;
+/** How many connections may wait for their proof. One more takes the place of the one that waited longest: a plugin answers within milliseconds, a program that only holds connections never. */
+const MAX_WAITING = 64;
 
 /** The answer that proves knowing the token, for one side and the other side's nonce. */
 export function proof(token, side, nonce) {
@@ -50,31 +57,49 @@ function sameText(a, b) {
 
 const nonce = () => randomBytes(16).toString("hex");
 
-/** Read lines of JSON from a socket; `take(object)` for each, `bad(why)` for what is not one. */
-function readLines(socket, take, bad) {
+/**
+ * Read lines of JSON from a socket; `take(object)` for each (false: read no more), `bad(why)` for
+ * what is not one. While `proven()` is false, the first bad line or too many characters end it:
+ * `refuse(why)` is called and nothing more is read.
+ */
+function readLines(socket, { take, bad, proven, refuse }) {
   let buffer = "";
+  let unproven = 0;
+  let over = false;
+  const stop = (why) => {
+    over = true;
+    buffer = "";
+    refuse(why);
+  };
   socket.setEncoding("utf8");
   socket.on("data", (chunk) => {
+    if (over) return;
     buffer += chunk;
-    if (buffer.length > MAX_LINE && !buffer.includes("\n")) {
-      bad("a line too long");
-      socket.destroy();
-      return;
-    }
     let end;
-    while ((end = buffer.indexOf("\n")) >= 0) {
+    while (!over && (end = buffer.indexOf("\n")) >= 0) {
       const line = buffer.slice(0, end);
       buffer = buffer.slice(end + 1);
+      const trusted = proven();
+      if (!trusted && (unproven += line.length + 1) > MAX_UNPROVEN) return stop("too much at once");
       if (!line.trim()) continue;
       let message;
+      let why = "";
       try {
         message = JSON.parse(line);
+        if (!message || typeof message !== "object" || typeof message.type !== "string") why = "not a message";
       } catch {
-        bad("not JSON");
-        continue;
+        why = "not JSON";
       }
-      if (message && typeof message === "object" && typeof message.type === "string") take(message);
-      else bad("not a message");
+      if (!why) over = take(message) === false;
+      else if (trusted) bad(why);
+      else return stop(why);
+    }
+    if (over) return;
+    if (!proven() && unproven + buffer.length > MAX_UNPROVEN) return stop("too much at once");
+    if (buffer.length > MAX_LINE) {
+      over = true;
+      bad("a line too long");
+      socket.destroy();
     }
   });
 }
@@ -98,8 +123,8 @@ export class LinkServer extends EventEmitter {
   #server = null;
   #peer = null;
   #pending = new Set();
-  /** a refusal was logged since the last link (one line, not one per try) */
-  #saidRefused = false;
+  /** what was refused and logged since the last link (one line each, not one per try) */
+  #saidRefused = new Set();
   port = 0;
 
   constructor({ folder, log = () => {}, token = randomBytes(32).toString("hex"), side = "opendeck", peer = "OpenDeck" }) {
@@ -139,6 +164,11 @@ export class LinkServer extends EventEmitter {
 
   #accept(socket) {
     socket.setNoDelay(true);
+    if (this.#pending.size >= MAX_WAITING) {
+      const [longest] = this.#pending;
+      this.#pending.delete(longest);
+      longest.destroy();
+    }
     this.#pending.add(socket);
     const mine = nonce();
     let theirs = null;
@@ -155,19 +185,23 @@ export class LinkServer extends EventEmitter {
         this.emit("down");
       }
     });
-    readLines(
-      socket,
-      (m) => {
-        if (proven) return this.emit("message", m);
+    const refuse = (kind, line) => {
+      if (!this.#saidRefused.has(kind)) this.#log(line);
+      this.#saidRefused.add(kind);
+      this.#pending.delete(socket);
+      socket.destroySoon();
+    };
+    readLines(socket, {
+      proven: () => proven,
+      take: (m) => {
+        if (proven) return void this.emit("message", m);
         if (m.type !== "hello" || typeof m.nonce !== "string" || !sameText(m.proof, proof(this.#token, this.#side, mine))) {
-          if (!this.#saidRefused) this.#log(`refused a link to ${this.#peerName}: it did not prove it read this plugin's link file (an old link file, or another program).`);
-          this.#saidRefused = true;
           write(socket, { type: "refused", reason: "proof" });
-          socket.end();
-          return;
+          refuse("proof", `refused a link to ${this.#peerName}: it did not prove it read this plugin's link file (an old link file, or another program).`);
+          return false;
         }
         proven = true;
-        this.#saidRefused = false;
+        this.#saidRefused.clear();
         theirs = m.nonce;
         clearTimeout(timer);
         this.#pending.delete(socket);
@@ -180,8 +214,9 @@ export class LinkServer extends EventEmitter {
         }
         this.emit("up", { version: m.version, older: Boolean(older) });
       },
-      (why) => this.#log(`link: ${why} from ${this.#peerName}'s side; dropped.`),
-    );
+      bad: (why) => this.#log(`link: ${why} from ${this.#peerName}'s side; dropped.`),
+      refuse: (why) => refuse("words", `refused a link to ${this.#peerName}: a program connected that is not Deck Link's plugin (${why}).`),
+    });
     write(socket, { type: "hello", version: LINK_VERSION, nonce: mine });
   }
 
@@ -304,9 +339,9 @@ export class LinkClient extends EventEmitter {
       let proven = false;
       let ended = false;
       const fail = (key, line) => {
-        if (ended) return;
-        this.#say(key, line);
+        if (!ended) this.#say(key, line);
         socket.destroy();
+        return false;
       };
       const timer = setTimeout(() => fail(`quiet:${port}`, `the program on port ${port} did not answer as HubDeck's Deck Link plugin does; not linked.`), HANDSHAKE_MS);
       socket.on("error", (e) => {
@@ -325,10 +360,11 @@ export class LinkClient extends EventEmitter {
         resolve();
         this.#later();
       });
-      readLines(
-        socket,
-        (m) => {
-          if (proven) return this.emit("message", m);
+      const unknown = () => fail(`proof:${port}`, `the program on port ${port} did not prove it is HubDeck's Deck Link plugin; not linked.`);
+      readLines(socket, {
+        proven: () => proven,
+        take: (m) => {
+          if (proven) return void this.emit("message", m);
           if (m.type === "refused") return fail(`refused:${file}`, `HubDeck's Deck Link plugin on port ${port} refused the link: the token in ${file} is not its own (an old copy of the file?); trying again.`);
           if (m.type === "hello" && typeof m.nonce === "string") {
             write(socket, { type: "hello", version: LINK_VERSION, nonce: mine, proof: proof(token, this.#side, m.nonce) });
@@ -344,10 +380,11 @@ export class LinkClient extends EventEmitter {
             this.emit("up", { version: m.version });
             return;
           }
-          fail(`proof:${port}`, `the program on port ${port} did not prove it is HubDeck's Deck Link plugin; not linked.`);
+          return unknown();
         },
-        (why) => this.#log(`link: ${why} from HubDeck's side; dropped.`),
-      );
+        bad: (why) => this.#log(`link: ${why} from HubDeck's side; dropped.`),
+        refuse: unknown,
+      });
     });
   }
 
