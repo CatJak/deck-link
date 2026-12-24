@@ -713,6 +713,11 @@ try {
     socket.close();
     await od.until(() => !od.pageSockets.has(lampContext), "the page gone");
     assert.deepEqual((await p.ask({ type: "inspect" }, "inspector")).actionInfo.payload.settings, { room: "attic" }, "asked from OpenDeck itself, not from the file");
+    // Refresh pressed twice: the second question comes while OpenDeck is still being asked for the first
+    for (const n of [8, 9]) p.toPlugin({ type: "inspect", n });
+    const twice = (n) => p.received.find((m) => m.type === "inspector" && m.n === n);
+    await host.until(() => twice(8) && twice(9), "both answers");
+    for (const n of [8, 9]) assert.deepEqual([twice(n).ok, twice(n).held, twice(n).actionInfo?.payload.settings], [true, undefined, { room: "attic" }], `the answer to question ${n}`);
     // OpenDeck's own window shows Deck Link's deck: it holds the pages of its actions
     od.windowShows = dev();
     const held = await p.ask({ type: "inspect" }, "inspector");
