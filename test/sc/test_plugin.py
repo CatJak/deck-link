@@ -661,6 +661,7 @@ class KeyPicturesTest(unittest.TestCase):
 
         class Drawer:
             off = 0.0
+            label_off = 0.1
 
             def draw(self, svg, size):
                 drawn.append((svg, size))
@@ -671,6 +672,10 @@ class KeyPicturesTest(unittest.TestCase):
             def difference(self, surface, png):
                 assert (surface, png) == ("drawn at 72", KeyPicturesTest.PNG), surface
                 return self.off
+
+            def label_difference(self, surface, svg, png):
+                assert (surface, png) == ("drawn at 72", KeyPicturesTest.PNG), surface
+                return self.label_off
 
         said, debug = Lines(), Lines()
         pictures = KeyPictures(said, debug)
@@ -686,12 +691,49 @@ class KeyPicturesTest(unittest.TestCase):
             with mock.patch.object(Drawer, "off", 60.0):
                 self.assertEqual(pictures.png_of(self.KEY), self.PNG)
             self.assertIn("differently", debug.lines[-1])
+            # one with other words, or the same in another font
+            with mock.patch.object(Drawer, "label_off", 0.9):
+                self.assertEqual(pictures.png_of(self.KEY), self.PNG)
+            self.assertIn("its label comes out differently", debug.lines[-1])
             # the dial's picture is large already; a HubDeck that sends no drawing
             drawn.clear()
             self.assertEqual(pictures.png_of({**self.KEY, "screen": "dial"}), self.PNG)
             self.assertEqual(pictures.png_of({"screen": "key", "png": self.KEY["png"]}), self.PNG)
             self.assertEqual(drawn, [])
         self.assertEqual(said.lines, [])
+
+    def test_an_emoji_in_a_label_keeps_its_colours(self):
+        # librsvg fills letters with one colour: such a key gets HubDeck's PNG. An emoji that stands
+        # as the icon is drawn as a picture of its own.
+        icon = '<text x="36" y="33.8" font-size="27.6" text-anchor="middle" font-family="Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji">🔥</text>'
+        labelled = lambda text: self.KEY["svg"].replace(">Page<", f">{text}<")  # noqa: E731
+        for text in ("Page 🎵", "🎤", "Like ❤️", "Like ❤", "Done ✔", "⏸ Pause", "🇵🇱", "&lt;🔥&gt;"):
+            self.assertTrue(key_picture.emoji_in_words(labelled(text)), text)
+        for text in ("Page", "Żółć", "日本語", "Up ↑ →", "50 €", "© 2026", "&lt;a&gt; #1"):
+            self.assertFalse(key_picture.emoji_in_words(labelled(text)), text)
+        self.assertFalse(key_picture.emoji_in_words(self.KEY["svg"].replace("<text", icon + "<text")))
+        debug = Lines()
+        pictures = KeyPictures(Lines(), debug)
+        with mock.patch.object(key_picture, "_Drawer") as drawer:
+            self.assertEqual(pictures.png_of({**self.KEY, "svg": labelled("Page 🎵")}), self.PNG)
+        drawer.assert_not_called()
+        self.assertIn("an emoji in its label", debug.lines[0])
+
+    @unittest.skipIf(CANNOT_DRAW, CANNOT_DRAW)
+    def test_a_label_that_comes_out_wrong_is_noticed(self):
+        # letters are a small part of a picture: over all of it, other words were near enough
+        debug = Lines()
+        pictures = KeyPictures(Lines(), debug)
+        for name, was in (("previewLook", "Page"), ("previewBinding", "Tools page")):
+            answer = fixture("answers.json")[name]["answer"]
+            png = base64.b64decode(answer["png"])
+            for wrong in (">Stage<", ">Volume<", f' visibility="hidden">{was}<'):
+                debug.lines.clear()
+                self.assertEqual(pictures.png_of({**answer, "svg": answer["svg"].replace(f">{was}<", wrong)}), png, (was, wrong))
+                self.assertIn("its label comes out differently", debug.lines[0])
+            debug.lines.clear()
+            self.assertNotEqual(pictures.png_of(answer), png)
+            self.assertEqual(debug.lines, [])
 
     @unittest.skipIf(CANNOT_DRAW, CANNOT_DRAW)
     def test_librsvg_draws_hubdeck_s_keys(self):

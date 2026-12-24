@@ -26,8 +26,21 @@ FONT_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 DRAW_FOR_S = 15.0
 # How far the drawing may be from HubDeck's PNG at the PNG's size, the mean over all bytes (0 to 255).
 MOST_OFF = 6.0
+# The same for a line of its words, as `label_difference` tells it: up to 0.15 for the right words,
+# 0.4 and more for the same in another font, 0.8 and more for others.
+MOST_OFF_LABEL = 0.35
 # An emoji standing as a key's icon (render.rs `emoji_mark`).
 EMOJI = re.compile(r'<text x="([\d.-]+)" y="([\d.-]+)" font-size="([\d.]+)" text-anchor="middle" font-family="([^"]*Emoji)">([^<]*)</text>')
+# The drawing's other words: the label and the badge (render.rs `text`).
+WORDS = re.compile(r"<text\b[^>]*>[^<]*</text>")
+# What a computer's emoji font draws in colour, or may: the emoji themselves and the signs among
+# which Unicode has some (clocks, media signs, weather, hands, check marks, stars).
+COLOURED = re.compile("[\u231a\u231b\u23e9-\u23fa\u25b6\u25c0\u2600-\u27bf\u2b00-\u2bff\u3030\u303d\u3297\u3299\u20e3\ufe0f\U0001f000-\U0001faff]")
+
+
+def emoji_in_words(svg):
+    """Whether a drawing's label or badge holds an emoji: librsvg fills letters with one colour, an emoji's too."""
+    return any(COLOURED.search(html.unescape(words)) for words in WORDS.findall(EMOJI.sub("", svg)))
 
 
 class _Drawer:
@@ -102,7 +115,37 @@ class _Drawer:
         if (other.get_width(), other.get_height(), other.get_format()) != (surface.get_width(), surface.get_height(), surface.get_format()):
             return 255.0
         a, b = bytes(surface.get_data()), bytes(other.get_data())
-        return sum(abs(m - n) for m, n in zip(a, b)) / len(a)
+        return off(a, b) / len(a)
+
+    def label_difference(self, surface, svg, png):
+        """
+        How far the words of a drawing are from the ones in a PNG of the same size, whatever their
+        size and colours: 0 for the same, about 1 when the picture is no nearer to the PNG than
+        without any words. The line that is furthest off counts; 0 for a drawing without words.
+        """
+        svg = EMOJI.sub(self._emoji, svg)
+        if not WORDS.search(svg):
+            return 0.0
+        bare = self.draw(WORDS.sub("", svg), surface.get_width())
+        other = self.cairo.ImageSurface.create_from_png(io.BytesIO(png))
+        a, b, c = (bytes(s.get_data()) for s in (surface, bare, other))
+        if a == b:
+            return 1.0  # the words do not show here at all
+        stride = surface.get_stride()
+        worst, drawn, without = 0.0, 0, 0
+        for at in range(0, len(a) + 1, stride):
+            row = slice(at, at + stride)
+            if a[row] != b[row]:
+                drawn += off(a[row], c[row])
+                without += off(b[row], c[row])
+            elif drawn or without:
+                # the line ended above
+                worst, drawn, without = max(worst, drawn / max(1, without)), 0, 0
+        return worst
+
+
+def off(a, b):
+    return sum(abs(m - n) for m, n in zip(a, b))
 
 
 def png_bytes(surface):
@@ -128,6 +171,9 @@ class KeyPictures:
         # the dial's picture is 240 x 240, larger than any key
         if self._cannot or answer.get("screen") != "key" or not isinstance(answer.get("svg"), str):
             return png
+        if emoji_in_words(answer["svg"]):
+            self._debug("a key gets HubDeck's 72 x 72 picture: an emoji in its label would lose its colours")
+            return png
         try:
             return self._thread.submit(self._draw, answer["svg"], png).result(DRAW_FOR_S)
         except Exception as e:  # noqa: BLE001 - HubDeck's own picture will do
@@ -142,9 +188,15 @@ class KeyPictures:
                 self._cannot = str(e) or repr(e)
                 self._log(f"Keys show HubDeck's pictures at 72 x 72, a little soft on large keys: librsvg cannot be used here ({self._cannot}).")
                 raise
-        # drawn small it must be HubDeck's own picture: librsvg leaves out what it cannot draw (a font's
-        # emoji, a kind of picture) without a word
-        off = self._drawer.difference(self._drawer.draw(svg, KEY), png)
-        if off > MOST_OFF:
-            raise ValueError(f"the drawing comes out differently here ({off:.1f} of 255)")
+        # drawn small it must be HubDeck's own picture: librsvg leaves out what it cannot draw (a kind
+        # of picture) without a word
+        small = self._drawer.draw(svg, KEY)
+        far = self._drawer.difference(small, png)
+        if far > MOST_OFF:
+            raise ValueError(f"the drawing comes out differently here ({far:.1f} of 255)")
+        # and its words HubDeck's words: they are too small a part of the picture to count above, and
+        # another font or a letter this computer has no font for is easily missed
+        far = self._drawer.label_difference(small, svg, png)
+        if far > MOST_OFF_LABEL:
+            raise ValueError(f"its label comes out differently here ({far:.2f}, 1 for no label at all)")
         return png_bytes(self._drawer.draw(svg, SIZE))
