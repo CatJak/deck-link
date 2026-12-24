@@ -498,6 +498,41 @@ class KeyRunsTest(unittest.TestCase):
         self.assertEqual(len(self.alerts), 2)
         self.assertEqual(self.log.count("failed"), 1, self.log.lines)
 
+    def test_a_page_the_deck_does_not_have_and_a_system_monitor_s_values_are_refused(self):
+        def press(settings, turn=None):
+            """(how many alerts, what was logged) of one press or turn."""
+            alerts, lines = len(self.alerts), len(self.log.lines)
+            self.settings = settings
+            if turn:
+                self.runs.turn(turn)
+            else:
+                self.runs.down()
+                self.runs.up()
+            self.runs.wait()
+            return len(self.alerts) - alerts, " | ".join(line for line in self.log.lines[lines:] if "failed" in line)
+
+        tools = {"action": "core.page", "params": {"page": "tools"}}
+        stored = {"profile": DESK["id"], "control": "keys.13"}
+        self.assertEqual(press(tools), (0, ""), "the deck shows the desk, which has the page")
+        self.assertEqual(press(stored), (0, ""))
+        # another profile on the deck: refused, also as a control stored in the profile that has the page
+        self.api.index["active"] = self.api.stream
+        for settings in (tools, stored):
+            alerts, line = press(settings)
+            self.assertEqual(alerts, 1)
+            self.assertRegex(line, r'^Key 3: .* \(down\) failed: no page "tools" in the active profile$')
+        self.api.index["active"] = self.api.desk
+        # a system monitor shows its values on a control of the deck only; a press that opens the system's one runs anywhere
+        reason = "failed: core.monitor shows its values on its own control: run it as a control of a profile the deck shows"
+        opens = {"action": "core.monitor", "params": {"press": "open"}, "inputs": ["press", "turn"]}
+        alerts, line = press({"action": "core.monitor", "params": {"press": "next"}})
+        self.assertEqual((alerts, line[-len(reason):]), (1, reason))
+        self.assertEqual(press(opens), (0, ""))
+        alerts, line = press(opens, turn=1)
+        self.assertEqual((alerts, line[-len(reason):]), (1, reason))
+        self.api.profiles[DESK["id"]]["controls"]["keys.3"] = {"action": "core.monitor", "params": {"press": "next"}, "look": {}}
+        self.assertEqual(press({"profile": DESK["id"], "control": "keys.3"}), (0, ""), "a control of the profile on the deck")
+
     def test_a_key_streamcontroller_tells_no_release_of_is_let_go_of(self):
         # its page left the deck, the deck was locked or its screensaver came while the key was held
         self.settings = {"profile": DESK["id"], "control": "keys.1"}

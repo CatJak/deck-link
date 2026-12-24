@@ -198,6 +198,7 @@ export class FakeHubDeck {
     if (has("control") && has("action")) return [400, { error: "give a control or an action, not both" }];
     if (!has("control") && !has("action")) return [400, fixture.answers.runEmpty.answer];
     let action;
+    let params;
     let onDeck = false;
     if (has("control")) {
       const p = has("profile") ? this.profiles.get(m.profile) ?? [...this.profiles.values()].find((x) => x.name === m.profile) : this.profiles.get(this.index.active);
@@ -205,16 +206,23 @@ export class FakeHubDeck {
       const b = p.controls[m.control];
       if (!b || !b.action) return [404, { error: `${m.control} runs nothing in profile ${JSON.stringify(p.name)}` }];
       action = b.action;
+      params = b.params;
       onDeck = p.id === this.index.active;
     } else {
       if (has("profile")) return [400, { error: "profile goes with control; an action runs with its own params" }];
       action = m.action;
+      params = m.params;
     }
     if (!this.catalog.actions.some((a) => a.id === action)) return [404, { error: `unknown action ${JSON.stringify(action)} (GET /api/catalog lists them)` }];
     if (!onDeck && ON_ITS_CONTROL.includes(action)) return [400, { error: `${action} shows on its own control: run it as a control of a profile the deck shows` }];
+    // a page is one of the profile on the deck, whichever profile the control is of
+    const page = params?.page;
+    if (action === "core.page" && page && !this.profiles.get(this.index.active)?.pages?.some((p) => p.id === page)) return [404, { error: `no page ${JSON.stringify(page)} in the active profile` }];
     const kind = m.kind ?? "press";
     if (!["press", "down", "up", "turn", "slide"].includes(kind)) return [400, { error: "kind is press, down, up, turn or slide" }];
     if (kind === "turn" && !(Number.isInteger(m.value) && m.value !== 0 && Math.abs(m.value) <= 127)) return [400, { error: "a turn's value is its detents, -127 to 127 and not 0" }];
+    // a system monitor's turn and its "next value" press only change what its own control shows; its other press opens the system's monitor
+    if (!onDeck && action === "core.monitor" && (kind === "turn" || params?.press === "next")) return [400, { error: `${action} shows its values on its own control: run it as a control of a profile the deck shows` }];
     return [200, { ok: true }];
   }
 }

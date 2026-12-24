@@ -215,22 +215,29 @@ class FakeHubDeck:
             b = p["controls"].get(m["control"])
             if not b or not b.get("action"):
                 return 404, {"error": f"{m['control']} runs nothing in profile {p['name']!r}"}
-            action = b["action"]
+            action, params = b["action"], b.get("params") or {}
             on_deck = p["id"] == self.index["active"]
         else:
             if has("profile"):
                 return 400, {"error": "profile goes with control; an action runs with its own params"}
-            action = m["action"]
+            action, params = m["action"], m.get("params") or {}
         if not any(a["id"] == action for a in self.catalog["actions"]):
             return 404, {"error": f"unknown action {action!r} (GET /api/catalog lists them)"}
         if not on_deck and action in ON_ITS_CONTROL:
             return 400, {"error": f"{action} shows on its own control: run it as a control of a profile the deck shows"}
+        # a page is one of the profile on the deck, whichever profile the control is of
+        page = params.get("page")
+        if action == "core.page" and page and not any(p["id"] == page for p in self.profiles[self.index["active"]].get("pages") or []):
+            return 404, {"error": f"no page {json.dumps(page, ensure_ascii=False)} in the active profile"}
         kind = m.get("kind", "press")
         if kind not in ("press", "down", "up", "turn", "slide"):
             return 400, {"error": "kind is press, down, up, turn or slide"}
         value = m.get("value")
         if kind == "turn" and not (isinstance(value, int) and not isinstance(value, bool) and value != 0 and abs(value) <= 127):
             return 400, {"error": "a turn's value is its detents, -127 to 127 and not 0"}
+        # a system monitor's turn and its "next value" press only change what its own control shows; its other press opens the system's monitor
+        if not on_deck and action == "core.monitor" and (kind == "turn" or params.get("press") == "next"):
+            return 400, {"error": f"{action} shows its values on its own control: run it as a control of a profile the deck shows"}
         return 200, {"ok": True}
 
 
