@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { defaultFolders, HUBDECK_ID } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
+import { HubDeck, HUBDECK_ID, anotherUserListens, defaultFolders } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
 import { actionGroups, bindingGroups, choices, controlName, defaultsOf, inputsOf, lookOf, parseControl, pickOf, runBody, shortTitle } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck-lists.mjs";
 import { fieldOf, fieldsOf, nestedActions, paramsForLog, pickLists, shownNow, usedNames } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck-fields.mjs";
 import { keyPicture } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/key-picture.mjs";
@@ -275,6 +275,49 @@ await test("HubDeck's data folder on each system", () => {
   assert.deepEqual(defaultFolders({ env: { XDG_DATA_HOME: "/data" }, platform: "linux", home }), [join("/data", HUBDECK_ID), join(home, ".local/share", HUBDECK_ID)]);
   assert.deepEqual(defaultFolders({ env: {}, platform: "darwin", home }), [join(home, "Library/Application Support", HUBDECK_ID)]);
   assert.deepEqual(defaultFolders({ env: { APPDATA: "C:\\Users\\me\\AppData\\Roaming" }, platform: "win32", home }), [join("C:\\Users\\me\\AppData\\Roaming", HUBDECK_ID)]);
+});
+
+await test("HubDeck's token is not sent to another user's program on HubDeck's old port", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "decklink-port-"));
+  const hub = await new FakeHubDeck({ folder: join(scratch, "hubdeck") }).start();
+  try {
+    // Linux's lists of sockets (/proc/net/tcp, tcp6), `[address, state, uid]` on the port of the stand-in
+    const net = join(scratch, "net");
+    const listed = (tcp, tcp6 = []) => {
+      const line = ([address, state, uid], port = hub.port.toString(16).toUpperCase().padStart(4, "0")) =>
+        `   1: ${address}:${port} ${"0".repeat(address.length)}:0000 ${state} 00000000:00000000 00:00000000 00000000 ${String(uid).padStart(5)}        0 357645 1 0000000062011c3c 100 0 0 10 0`;
+      mkdirSync(net, { recursive: true });
+      for (const [name, rows] of [["tcp", tcp], ["tcp6", tcp6]]) {
+        writeFileSync(join(net, name), ["  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode", line(["0100007F", "0A", 0], "0016"), ...rows.map((r) => line(r)), ""].join("\n"));
+      }
+    };
+    const me = 1000;
+    const other = 1001;
+    const [local, every, elsewhere] = ["0100007F", "00000000", "0200007F"]; // as a little-endian computer lists them
+    const others = (...rows) => (listed(...rows), anotherUserListens(hub.port, net, me));
+    for (const address of [local, every]) assert.deepEqual([await others([[address, "0A", me]]), await others([[address, "0A", other]])], [false, true], address);
+    for (const address of [`0000000000000000FFFF0000${local}`, "0".repeat(32)]) assert.deepEqual([await others([], [[address, "0A", me]]), await others([], [[address, "0A", other]])], [false, true], address);
+    // nothing listens; a connection, not a listener; a listener that hears nothing from 127.0.0.1; both users
+    for (const rows of [[], [[local, "01", other], [elsewhere, "0A", other]], [[every, "0A", other], [local, "0A", me]]]) assert.equal(await others(rows), false);
+    assert.equal(await anotherUserListens(hub.port, join(scratch, "no such folder"), me), false);
+
+    const log = [];
+    const mine = process.getuid();
+    listed([[local, "0A", mine]]);
+    const hd = new HubDeck({ folder: hub.folder, log: (line) => log.push(line), sockets: net });
+    await hd.state();
+    const asked = hub.requests.length;
+    listed([[local, "0A", mine + 1]]);
+    for (let i = 0; i < 3; i++) await assert.rejects(hd.run({ action: "core.media", params: {}, kind: "down" }), { kind: "not-running" });
+    assert.equal(hub.requests.length, asked, "nothing reached the other user's program");
+    assert.deepEqual(log.slice(1), [`HubDeck is not running. Port ${hub.port}, where it was, belongs to another user of this computer: nothing is sent to it.`], "said once");
+    listed([[local, "0A", mine]]);
+    await hd.state();
+    assert.match(log.at(-1), /HubDeck answers again/);
+  } finally {
+    await hub.stop();
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });
 
 await test("OpenDeck's arguments", () => {
