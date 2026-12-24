@@ -11,6 +11,19 @@ import vm from "node:vm";
 const pi = join(dirname(fileURLToPath(import.meta.url)), "..", "for-hubdeck", "io.github.catjak.decklink.for-hubdeck.sdPlugin", "pi");
 const VOID = new Set(["meta", "link", "input", "br", "hr", "img", "base"]);
 
+/** An element's own style: what is set is kept as it is, and what was set as `!important`. */
+class Style {
+  #important = new Set();
+  setProperty(name, value, priority = "") {
+    this[name.replace(/-(.)/g, (_, c) => c.toUpperCase())] = value;
+    if (priority === "important") this.#important.add(name);
+    else this.#important.delete(name);
+  }
+  getPropertyPriority(name) {
+    return this.#important.has(name) ? "important" : "";
+  }
+}
+
 class Element {
   constructor(doc, tag) {
     this.ownerDocument = doc;
@@ -19,7 +32,7 @@ class Element {
     this.childNodes = [];
     this.attributes = new Map();
     this.listeners = new Map();
-    this.style = {};
+    this.style = new Style();
     this.value = "";
     this.checked = false;
     this.open = false;

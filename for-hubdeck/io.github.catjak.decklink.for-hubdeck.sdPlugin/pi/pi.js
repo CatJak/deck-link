@@ -576,7 +576,10 @@
   function hold() {
     const last = $("checks");
     page.held = Math.max(page.held, last.offsetTop + last.offsetHeight);
-    $("hold").style.height = document.body.style.minHeight = `${page.held}px`;
+    $("hold").style.height = `${page.held}px`;
+    // HubDeck measures again when the body's own height changes, and gives it `min-height: 0
+    // !important` (`narrow` in its CONNECT_SCRIPT): without this it would keep the held height
+    document.body.style.setProperty("min-height", `${page.held}px`, "important");
     for (const id of ABOVE) $(id).style.minHeight = `${$(id).offsetHeight}px`;
     endHold(GIVE_UP_MS);
   }
