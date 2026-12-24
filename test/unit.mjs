@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -20,7 +20,7 @@ import { OpenDeckFiles, checkedVersion, configFolders, isOwnDeck, nextDeckId, pr
 import { Apps } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/apps.mjs";
 import { Controls, targetOf } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/controls.mjs";
 import { startedByHubDeck } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/host.mjs";
-import { NEEDS, OPENDECK_HALF, atLeast, configFolders as openDeckFoldersFromHubDeck } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/opendeck-side.mjs";
+import { NEEDS, OPENDECK_HALF, atLeast, configFolders as openDeckFoldersFromHubDeck, lookAtOpenDeck } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/opendeck-side.mjs";
 import { SC_NEEDS } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/streamcontroller-side.mjs";
 import { alertPicture, fitted, screenOf, shortTitle as keyTitle } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/pictures.mjs";
 import { APPS, TITLES, chainOf, pluginLog, pressLine, standingOf, statusOf } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/words.mjs";
@@ -431,6 +431,55 @@ await test("HubDeck's Deck Link plugin is found in HubDeck's plugins folder by i
     assert.deepEqual(await findHubDeckPlugin([data]), { folder: join(data, "plugins", "any-name.sdPlugin"), data, old: join(data, "plugins", "deck-link") });
   } finally {
     rmSync(data, { recursive: true, force: true });
+  }
+});
+
+await test("what HubDeck's plugin sees of OpenDeck: an old status file whose process id another program has now, and two OpenDecks, a package's and Flathub's", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "decklink-side-"));
+  const [first, second] = ["package", "flathub"].map((name) => join(scratch, name));
+  const proc = join(scratch, "proc");
+  const half = (folder) => join(folder, "plugins", OPENDECK_HALF);
+  const install = (folder, Version) => {
+    mkdirSync(half(folder), { recursive: true });
+    writeFileSync(join(half(folder), "manifest.json"), JSON.stringify({ Version }));
+  };
+  const status = (folder, hubdeck) => writeFileSync(join(half(folder), "status.json"), JSON.stringify({ version: "0.4.0", pid: process.pid, hubdeck }));
+  /** what the process with this test's id was started with */
+  const startedWith = (...args) => {
+    mkdirSync(join(proc, String(process.pid)), { recursive: true });
+    writeFileSync(join(proc, String(process.pid), "cmdline"), args.join("\0") + "\0");
+  };
+  const look = async (from = proc) => {
+    const side = await lookAtOpenDeck({ folders: [first, second], proc: from });
+    return [side.config, side.half, side.halfVersion, side.running];
+  };
+  try {
+    install(first, "0.4.0");
+    status(first, { looked: ["/first"], plugin: null });
+    startedWith("node", "/some/other/program.js");
+    assert.deepEqual(await look(), [first, "ok", "0.4.0", "no"], "alive, but not the plugin");
+    startedWith("node", "plugin.mjs", "-port", "57116", "-pluginUUID", OPENDECK_HALF, "-registerEvent", "registerPlugin");
+    assert.deepEqual(await look(), [first, "ok", "0.4.0", "plugin"]);
+    // both have the plugin; only the second one's runs
+    rmSync(join(half(first), "status.json"));
+    install(second, "0.4.1");
+    status(second, { looked: ["/second"], plugin: null });
+    assert.deepEqual(await look(), [second, "ok", "0.4.1", "plugin"]);
+    assert.deepEqual((await lookAtOpenDeck({ folders: [first, second], proc })).waiting.looked, ["/second"]);
+    // none runs: the one that can link counts, not one left from before
+    rmSync(join(half(second), "status.json"));
+    assert.deepEqual(await look(), [first, "ok", "0.4.0", "no"]);
+    install(first, "0.3.1");
+    assert.deepEqual(await look(), [second, "ok", "0.4.1", "no"]);
+    // the one that runs counts, also when it is too old
+    status(first, null);
+    assert.deepEqual(await look(), [first, "old", "0.3.1", "plugin"]);
+    // macOS and Windows do not say what a process was started with: a file from before the computer started is an old one
+    assert.deepEqual(await look(null), [first, "old", "0.3.1", "plugin"]);
+    utimesSync(join(half(first), "status.json"), 1_000_000_000, 1_000_000_000);
+    assert.deepEqual(await look(null), [second, "ok", "0.4.1", "unknown"]);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
   }
 });
 
