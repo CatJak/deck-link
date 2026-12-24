@@ -143,6 +143,16 @@ class ListsTest(unittest.TestCase):
         self.assertEqual([control_name(c) for c in ["keys.0", "tools/keys.2:hold", "h2/dial.1", "knobs.2", "rollers.0"]], theirs["names"])
         self.assertEqual([short_title(t) for t in ["Open the web browser", "Supercalifragilistic word", ""]], theirs["titles"])
 
+    def test_a_short_title_cuts_no_emoji(self):
+        flag, thumb, family, heart, key = "\U0001f1f5\U0001f1f1", "\U0001f44d\U0001f3fd", "\U0001f468\u200d\U0001f469\u200d\U0001f467", "\u2764\ufe0f", "1\ufe0f\u20e3"
+        for emoji in (flag, thumb, family, heart, key, "e\u0301", "\U0001f600"):
+            # the eighth letter of a line, whole; then the ninth
+            self.assertEqual(short_title("Morning" + emoji), "Morning" + emoji)
+            self.assertEqual(short_title("Mornings" + emoji), "Mornings\n" + emoji)
+            self.assertEqual(short_title(emoji * 9), emoji * 8 + "\n" + emoji)
+            self.assertEqual(short_title("One two three four " + emoji * 7 + "ab c"), "One two\nthree\nfour…", emoji)
+            self.assertEqual(short_title("aaaaaaaa bbbbbbbb " + emoji * 8 + " c"), "aaaaaaaa\nbbbbbbbb\n" + emoji * 7 + "…", emoji)
+
     def test_the_same_fields_as_the_opendeck_plugin(self):
         # every kind of setting HubDeck has, the ones of the catalog and some no catalog should hold
         odd = [
