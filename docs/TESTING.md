@@ -5,10 +5,10 @@ A step-by-step test plan for Deck Link with a real Stream Deck and a real HubDec
 - Steps 1 to 17 cover StreamController: a StreamController key running HubDeck (steps 5 to 9),
   HubDeck controls running StreamController actions (steps 10 to 16), and both apps linked to
   HubDeck at once (step 17).
-- Steps 18 to 39 cover OpenDeck.
+- Steps 18 to 42 cover OpenDeck.
 - After an update, step 7 in StreamController and steps 18, 20 to 23, 26, 31, 32 and 38 in OpenDeck
   are enough to check that both still work; do the rest only if something looks wrong.
-- Step 40 collects the logs.
+- Step 43 collects the logs.
 
 Each step says what should happen. Write down anything that doesn't.
 
@@ -237,11 +237,14 @@ python3 -c "import json,os,time; d=json.load(open(os.path.expanduser('~/.var/app
 6. The key on the Stream Deck should now show the same picture as that key in HubDeck.
 7. Press it. HubDeck's deck should turn to that page. The log shows two `run` lines, `down` and
    `up`.
+8. Go back and forth between two pages with **HubDeck action** keys. No key should go blank before
+   its picture shows.
 
-The picture should be sharp: the edges of its icon and letters clean, not blurred, also on the
-large keys of a Stream Deck XL or +. Compare a few kinds of keys with HubDeck's own: an app's icon,
-an emoji, a label over a picture. If they are blurred, look for `Keys show HubDeck's pictures at
-72 x 72` in the log; the line says why.
+The picture should be sharp: the edges of its icon and letters clean, not blurred, also on the large
+keys of a Stream Deck XL or +. Compare a few kinds of keys with HubDeck's own: an app's icon, an
+emoji (a key whose label has an emoji shows HubDeck's 72 x 72 picture, in the right colours but
+softer), a label over a picture. If they are all blurred, look for
+`Keys show HubDeck's own pictures, 72 x 72` in the log; the line says why.
 
 Note also whether anything of the settings is cut off or hard to find at the size your
 StreamController window has.
@@ -278,8 +281,10 @@ kept. Note any field that is cut off, hard to use or says something that is not 
 12. **Live value** with **From** on **A web address**: **Token** is a password field, and what
     you type shows as dots. Type a word you will recognise, click another key and this one
     again: the field is empty and says **Set (not shown)**. That word should be in no log (step
-    40 has the commands that collect them; `grep` them for it). **Clear** takes it away again.
+    43 has the commands that collect them; `grep` them for it). **Clear** takes it away again.
     With **From** on **The weather**, **Place** is typed as `Name|latitude|longitude`.
+13. **Add to playlist** (group **Spotify**), if Spotify is connected in HubDeck: **Pick…** appears
+    beside **Playlist** a moment after the field, and offers your playlists.
 
 ## 7. Push to talk
 
@@ -289,8 +294,11 @@ kept. Note any field that is cut off, hard to use or says something that is not 
 3. Hold the key, and while you hold it choose another page for the deck in StreamController's
    window. The microphone should stay on until you let go, and be off within a second after that.
 4. Hold the key and lock the screen. The microphone should be off within a second.
+5. Hold the key and pull out the Stream Deck's USB plug. The microphone should be off within a
+   second. Plug it in again.
+6. Tap the key quickly a few times. The microphone should be off after each tap.
 
-If the microphone stays on, press the key once to switch it off, and collect the logs (step 40).
+If the microphone stays on, press the key once to switch it off, and collect the logs (step 43).
 
 ## 8. A dial (Stream Deck + only)
 
@@ -304,9 +312,10 @@ If the microphone stays on, press the key once to switch it off, and collect the
 1. With the settings of the key of step 5 open in StreamController's window: in HubDeck, open
    **Settings > Plugins** and, under **Advanced**, switch **"Let other programs run your controls
    and actions"** off.
-2. Press the key of step 5 three times. It should show a warning sign each time and HubDeck
-   should not turn its page. The log has one line about it, not three: `HubDeck takes no
-   presses: HubDeck's switch "Let other programs run your controls and actions" is off. ...`
+2. Press the key of step 5 three times. It should show a warning sign each time, for about a second,
+   and then its picture again, and HubDeck should not turn its page. The log has one line about it,
+   not three: `HubDeck takes no presses: HubDeck's switch "Let other programs run your controls and
+   actions" is off. ...`
 3. Within a few seconds the top of the key's settings says, in a box, that HubDeck does not let
    other programs run anything yet, and names the switch and **Settings > Plugins, under
    Advanced**. The lists and what the key runs are still there.
@@ -358,6 +367,9 @@ If the microphone stays on, press the key once to switch it off, and collect the
    you hold it and stops when you let go. HubDeck's log has one line
    `first press went through to StreamController`, however often you press.
 6. Press the original key on the Stream Deck: it still works by itself.
+7. Choose the deck **HubDeck (Deck Link)** again, open **Deck Settings** and set **Rotation** to
+   90°. Hold the HubDeck key: it still types the letter. The log has one line that the
+   `rotation setting does nothing on it`. Set it back to 0° and choose your Stream Deck.
 
 ## 12. Any StreamController action, set up in HubDeck
 
@@ -414,6 +426,13 @@ If the microphone stays on, press the key once to switch it off, and collect the
    keys show StreamController's pictures without a press.
 5. Quit both. Start StreamController first, then HubDeck, and once more the other way round:
    each time they should link within a few seconds.
+6. Unplug the Stream Deck and plug it in again, five times. Its keys come back each time and work.
+   Then don't press any for ten seconds, and count the threads that keys left behind. It should
+   print `0`:
+
+   ```bash
+   F=~/.var/app/com.core447.StreamController/data/plugins/io_github_catjak_decklink; touch $F/threads.txt; sleep 15; grep -o DeckLinkRuns $F/threads-listing.txt | wc -l
+   ```
 
 ## 16. After a login
 
@@ -444,6 +463,10 @@ step. That is enough here: HubDeck's controls reach OpenDeck through that deck.
    12): both run. A key's **App** says ` · this control` beside the app it runs in.
 3. Switching **App** on a control that already runs something shows the other app's lists; a pick
    there moves the control to that app.
+4. In one HubDeck profile, set a key to the OpenDeck action of step 33. In another profile, set the
+   same key to a StreamController action. Hold the key, and while you hold it choose the other
+   profile in HubDeck's window. `up` is notified at the latest when you let go, and the key shows
+   StreamController's picture and keeps it.
 
 ## 18. OpenDeck: check the requirements
 
@@ -524,7 +547,7 @@ again: the pictures should be back, just as sharp.
 3. Hold the key, and while you hold it choose another profile for the deck in OpenDeck's window.
    The microphone should be off at once: OpenDeck does not tell Deck Link when you let go.
 
-If the microphone stays on, press the key once to switch it off, and collect the logs (step 40).
+If the microphone stays on, press the key once to switch it off, and collect the logs (step 43).
 
 ## 24. A dial (Stream Deck + only)
 
@@ -532,13 +555,19 @@ If the microphone stays on, press the key once to switch it off, and collect the
 2. Pick **Volume** under **Any HubDeck action** (or a dial of a HubDeck profile).
 3. Turn the dial: the computer's volume should change. Push it: it should do what a push of
    that dial does in HubDeck.
+4. HubDeck's picture is as high as the dial's part of the strip, with its label in HubDeck's font.
+   Type a title for the dial in OpenDeck's window: it stands over the picture.
 
 ## 25. Something HubDeck refuses
 
 1. On a key, pick a timer (**Timer**) bound in a profile that HubDeck is *not* showing. The list
    marks every timer, clock and pomodoro "only on HubDeck's deck".
-2. Press it. The key should show OpenDeck's alert for a moment, and the log a line ending in
-   HubDeck's reason (`core.timer shows on its own control: ...`).
+2. Press it three times. The key should show OpenDeck's alert for a moment each time. The log has
+   one line about it, not three, ending in HubDeck's reason
+   (`core.timer shows on its own control: ...`).
+3. The same goes for a key set to go to a page of a profile HubDeck is *not* showing, and for
+   **System monitor** with **A press** on **Shows the next value** (`no page ... in the active
+   profile`, `core.monitor shows its values on its own control: ...`).
 
 ## 26. HubDeck's `run` switched off, and HubDeck stopped and started again
 
@@ -563,7 +592,8 @@ If the microphone stays on, press the key once to switch it off, and collect the
 ## 27. OpenDeck before HubDeck (as at login)
 
 1. Quit HubDeck and OpenDeck.
-2. Start OpenDeck. The Deck Link keys show the plugin's icon with a short title.
+2. Start OpenDeck. The Deck Link keys show the plugin's icon with a short title. A key picked when
+   its HubDeck control had the label `Discord🎵` (no space) shows it whole, with the emoji.
 3. Start HubDeck. Within about 15 seconds, without a press, the keys should show HubDeck's
    pictures again.
 
@@ -585,14 +615,18 @@ Make OpenDeck's window as narrow as it goes and then wide, and look at a key's s
 run off the side, and the list should fit the panel. Try **Find** with a word of a control's
 label.
 
+Then the keyboard: click into **Find** and press Tab. The fourth press reaches the list. The arrow
+keys, Home and End move in it, Enter picks and the keyboard stays on that row, and one more Tab
+leaves the list.
+
 ## 31. OpenDeck: install the HubDeck plugin
 
 From here on, HubDeck's controls run OpenDeck's actions. OpenDeck's Deck Link plugin must be the
 one of this version (step 19 copied it; its log's first line says `Deck Link 0.4.1 starting`).
 
-Step 2 installed Deck Link's HubDeck plugin and turned on its debug lines. If you skipped it, install
-the plugin as in the README's [HubDeck](../README.md#hubdeck); the command for the debug lines is in
-step 2. Then:
+Step 2 installed Deck Link's HubDeck plugin and turned on its debug lines. If you skipped it,
+install the plugin as in the README's [HubDeck](../README.md#hubdeck); the command for the debug
+lines is in step 2. Then:
 
 ```bash
 grep "io.github.catjak.decklink" ~/.local/share/dev.hubdeck.app/logs/hubdeck.log | tail -n 8
@@ -630,8 +664,10 @@ step 20) should say, within a few seconds: `HubDeck's Deck Link plugin found in 
 
 1. On the Stream Deck in OpenDeck, set a key to **Run Command** (group **OpenDeck**) with **Key
    down** `notify-send down` and **Key up** `notify-send up`, if there is none yet.
-2. In HubDeck, in the settings of the key of step 32, press **Refresh** and pick that key under
-   **Already set in OpenDeck**.
+2. If you just changed that key, choose the deck **HubDeck (Deck Link)** in OpenDeck's window first.
+   While the window has the key's settings open, HubDeck gets them as OpenDeck last saved them, up to
+   half a minute ago, and a line under **Runs** says so. In HubDeck, in the settings of the key of
+   step 32, press **Refresh** and pick that key under **Already set in OpenDeck**.
 3. **Runs** should show its title, **Run Command**, a line with its commands, **A copy of Key ...
    of ...**, and OpenDeck's picture. The HubDeck key should show the same picture.
 4. Under the lists, **Run Command: its settings** should show the two commands, as in OpenDeck.
@@ -639,6 +675,8 @@ step 20) should say, within a few seconds: `HubDeck's Deck Link plugin found in 
    you let go. HubDeck's log (the command of step 31) has one line
    `first press went through to OpenDeck`, however often you press.
 6. Press the same key on the Stream Deck: it still works by itself.
+7. Type a **Label** for the HubDeck key in HubDeck: it stands over OpenDeck's picture. Empty it
+   again: only the picture is left.
 
 Note how OpenDeck's picture looks on HubDeck's key: OpenDeck draws it at 144 x 144 and HubDeck
 scales it to its key.
@@ -651,8 +689,12 @@ scales it to its key.
 2. Under the lists, type `notify-send made-in-hubdeck` into **Key down**. You should not have to
    open OpenDeck's window.
 3. Press the HubDeck key: the notification should come.
-4. Do the same with an action of another OpenDeck plugin you use. Note whether its settings page
+4. Double-click **Refresh**: the action's settings are there once, and a change in them is still
+   there after another **Refresh**.
+5. Do the same with an action of another OpenDeck plugin you use. Note whether its settings page
    is usable in HubDeck's panel.
+6. Pick **Simulate Input** (group **OpenDeck**) for a key and click a blue **here** at the end of
+   its settings: the page opens in your browser.
 
 ## 35. A Toggle Action, and two HubDeck keys on one key
 
@@ -709,6 +751,18 @@ scales it to its key.
    HubDeck's keys show OpenDeck's pictures without a press.
 6. Quit both. Start OpenDeck first, then HubDeck, and once more the other way round: each time
    the pictures should be there within a few seconds.
+7. In HubDeck, give a key a hold action (**+ Add a hold action**, then **OpenDeck or
+   StreamController action**) and pick something of OpenDeck's. Quit OpenDeck and hold that key:
+   HubDeck's dial says **No OpenDeck** for a moment. A knob set to an OpenDeck action says it when
+   it's pressed. Start OpenDeck again.
+8. Leave a control's settings open in HubDeck and stop Deck Link's plugin:
+
+   ```bash
+   kill "$(grep -o '"pid": [0-9]*' ~/.local/share/dev.hubdeck.app/plugins/io.github.catjak.decklink.for-hubdeck.sdPlugin/status.json | grep -o '[0-9]*$')"
+   ```
+
+   HubDeck starts it again after a few seconds. Within about 25 seconds the page says **Linked to
+   OpenDeck** again, and a pick works without closing the page.
 
 ## 39. The settings page's width, and the keyboard
 
@@ -717,10 +771,54 @@ scales it to its key.
    chosen under **App**. Nothing should overlap or run off the side, and the page should not
    scroll sideways. **What Deck Link checks** says how wide the page is at
    each.
-2. Press Tab through the page: **Find**, **Refresh**, the two tabs, the list. In the list, Tab
-   moves from row to row and Enter or Space picks.
+2. Press Tab through the page: **Find**, **Refresh**, the two tabs, the list. A list is one stop:
+   the arrow keys, Home and End move in it, Enter or Space picks, and the frame stays on the row you
+   picked. One more Tab leaves the list.
 
-## 40. Collect the logs
+## 40. HubDeck changes its profile while a Stream Deck key holds one of its controls
+
+This needs a second profile in HubDeck.
+
+1. In OpenDeck, put **HubDeck action** on a Stream Deck key and pick, under **Already set in
+   HubDeck** (press **Refresh**), the HubDeck key of step 33, which notifies `down` and `up`.
+2. In HubDeck, choose a profile other than the one with that key.
+3. Hold the Stream Deck key: `down` is notified. While you hold it, choose the key's own profile in
+   HubDeck. Let go: `up` is notified.
+4. Press the Stream Deck key again: `down` and `up` come again.
+5. The other way round: with the key's own profile shown, hold the Stream Deck key and choose the
+   other profile. `up` comes at the latest when you let go.
+
+The same works from a **HubDeck action** in StreamController.
+
+## 41. A second profile on Deck Link's deck in OpenDeck
+
+1. In HubDeck, have two keys that run an OpenDeck action (those of steps 33 and 34 will do).
+2. In OpenDeck's window, choose the deck **HubDeck (Deck Link)** at the top left. In the list of
+   profiles under it, choose **Edit...**, type `Second` and press **Create**. Put **Run Command** on
+   the first key of that profile, with **Key down** `notify-send second`.
+3. In HubDeck, pick an OpenDeck action for two more keys. **Runs** says for each that it does not
+   run yet, because it is on the profile "Default" and OpenDeck shows "Second". (OpenDeck's window
+   goes back to your Stream Deck after a pick. That is expected.)
+4. Press the four HubDeck keys: each shows a warning sign for a moment and nothing runs. **Runs**
+   says which profile to choose.
+5. In OpenDeck, choose the deck **HubDeck (Deck Link)** and its profile **Default** again, and wait
+   a second. The four HubDeck keys run their own actions.
+6. Choose `Second` once more: your **Run Command** is still there. Then choose **Default** and leave
+   it so.
+
+## 42. A key changed in OpenDeck just before the pick
+
+1. In OpenDeck, put **Run Command** on a free key of the Stream Deck and type `notify-send fresh`
+   into **Key down**.
+2. At once, choose the deck **HubDeck (Deck Link)** in OpenDeck's window, which closes the settings
+   of that key. In HubDeck, press **Refresh** and pick that key for a HubDeck key.
+3. Press the HubDeck key: `fresh` is notified.
+4. In OpenDeck, click the Stream Deck's key again and change the command to `notify-send fresher`.
+   At once, press **Update from the original** in HubDeck: a line under **Runs** says that
+   OpenDeck's own window has the settings of that key open. Wait half a minute and press it again:
+   the HubDeck key notifies `fresher`.
+
+## 43. Collect the logs
 
 Turn the debug lines off again:
 
