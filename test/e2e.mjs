@@ -42,6 +42,12 @@ const answerFor = async (context, payload, type = payload.type) => {
   await od.until(answer, `${type} for ${context}`);
   return answer();
 };
+/** Another folder of HubDeck in the plugin's global settings, until every key is drawn again for it. */
+const folderFromPage = async (settings) => {
+  const sent = od.received.length;
+  od.globalFromPage(settings);
+  await od.until(() => od.received.slice(sent).filter((m) => m.event === "setImage").length >= od.instances.size, "every key drawn again");
+};
 const listsFor = (context, payload = { type: "lists" }) => answerFor(context, payload, "lists");
 
 try {
@@ -56,13 +62,23 @@ try {
   const empty = od.addKey({ position: 3, settings: {} });
 
   await check("willAppear: HubDeck's picture of a binding and of an action", async () => {
-    await od.until(() => od.images[binding] && od.images[action], "pictures");
+    await od.until(() => od.images[binding] && od.images[action] && od.titles[binding] !== undefined, "pictures");
     assert.equal(od.images[binding], PICTURE);
     assert.equal(od.titles[binding], "", "no title over HubDeck's own picture");
     assert.equal(od.images[action], LOOK_PICTURE);
     const media = fixture.catalog.actions.find((a) => a.id === "core.media");
     assert.ok(hub.previews.some((p) => p.profile === hub.desk && p.control === "keys.13"), "a binding's own picture");
     assert.ok(hub.previews.some((p) => p.look?.icon === media.icon && p.look?.label === media.name), "an action: its catalog icon and name");
+  });
+
+  await check("OpenDeck's answer to the question for the global settings: no key is drawn a second time", async () => {
+    await od.until(() => od.images[knob], "the last picture");
+    await sleep(200);
+    const drawn = hub.previews.length;
+    od.globalFromPage({});
+    await sleep(300);
+    assert.equal(hub.previews.length, drawn);
+    assert.equal(hub.previews.filter((p) => p.control === "keys.13").length, 1, "once since the start");
   });
 
   await check("a knob has no screen: its binding's look is drawn as a key", async () => {
@@ -73,7 +89,7 @@ try {
   });
 
   await check("nothing picked: the action's own icon, no title", async () => {
-    await od.until(() => od.images[empty] !== undefined, "the empty key's picture");
+    await od.until(() => od.images[empty] !== undefined && od.titles[empty] !== undefined, "the empty key's picture");
     assert.equal(od.images[empty], "");
     assert.equal(od.titles[empty], "");
   });
@@ -139,6 +155,24 @@ try {
     assert.deepEqual(more.games, [{ value: "steam://rungameid/730", label: "Counter-Strike 2" }]);
     assert.deepEqual(more.playlists, []);
     assert.equal(more.playlistsConnected, false);
+  });
+
+  await check("Spotify's playlists are asked for only when a page shows a field for them, once for many", async () => {
+    const asked = () => hub.requests.filter((r) => r.path === "/api/spotify/playlists").length;
+    await answerFor(binding, { type: "lists", fresh: true }, "more");
+    assert.equal(asked(), 0, "HubDeck waits for Spotify with them, and with every press meanwhile");
+    hub.playlists = { connected: true, playlists: [{ name: "Morning", playlist: "spotify:playlist:1" }] };
+    const [more] = await Promise.all([answerFor(binding, { type: "playlists" }, "more"), answerFor(action, { type: "playlists" }, "more")]);
+    assert.deepEqual(more.playlists, [{ value: "spotify:playlist:1", label: "Morning" }]);
+    assert.equal(more.games.length, 1, "the other lists stay");
+    assert.equal(asked(), 1);
+    assert.equal((await answerFor(binding, { type: "lists" }, "more")).playlists.length, 1, "known from now on, for a while");
+    assert.equal(asked(), 1);
+    // Refresh: asked again, once the field is seen again
+    hub.playlists.playlists = [];
+    await answerFor(binding, { type: "lists", fresh: true }, "more");
+    assert.deepEqual((await answerFor(binding, { type: "playlists" }, "more")).playlists, []);
+    assert.equal(asked(), 2);
   });
 
   await check("a picture chosen in the settings page is given to HubDeck; one HubDeck does not take is said", async () => {
@@ -252,20 +286,39 @@ try {
     await od.until(() => od.alerts[timer] === 1, "the alert");
     await sleep(200);
     assert.equal(runsSince(n).length, 1, "no release after a push HubDeck refused");
+    const said = () => od.pluginLog.slice(logged).filter((l) => /key 6 .*failed/.test(l)).length;
     assert.match(logSince(logged), /core\.timer shows on its own control/);
     assert.ok(od.logMessages.some((m) => m.includes("core.timer shows on its own control")), "also in OpenDeck's log");
     hub.nextRun = { status: 404, answer: { error: "keys.13 runs nothing in profile \"Everyday desk\"" } };
     await od.press(binding);
     await od.until(() => od.alerts[binding] === 1, "the alert for a 404");
     assert.match(logSince(logged), /keys\.13 runs nothing/);
+    // said once, not at every press; another reason is news, and so is the same one after a run went through
+    const refuse = async (answer, alerts) => {
+      if (answer) hub.nextRun = answer;
+      await od.press(timer);
+      await od.until(() => od.alerts[timer] === alerts, "the alert");
+      await sleep(100);
+      return said();
+    };
+    assert.deepEqual([await refuse(null, 2), await refuse(null, 3)], [1, 1]);
+    assert.equal(await refuse({ status: 400, answer: { error: "another reason" } }, 4), 2);
+    const runs = hub.runs.length;
+    hub.nextRun = { status: 200, answer: { ok: true } };
+    await od.press(timer);
+    await od.until(() => hub.runs.length >= runs + 2, "a push that HubDeck took, and its release");
+    assert.equal(await refuse(null, 6), 3, "the release was refused and said again, the next push not");
   });
 
   await check("nothing picked: a press shows the alert and runs nothing", async () => {
     const blank = od.addKey({ position: 6, settings: {} });
     const n = hub.runs.length;
-    await od.press(blank);
-    await od.until(() => od.alerts[blank] === 1, "the alert");
+    const logged = od.pluginLog.length;
+    for (let i = 0; i < 3; i++) await od.press(blank);
+    await od.until(() => od.alerts[blank] === 3, "the alerts");
+    await sleep(100);
     assert.equal(hub.runs.length, n);
+    assert.equal(od.pluginLog.slice(logged).filter((l) => /key 7 .*nothing picked yet/.test(l)).length, 1, "said once");
   });
 
   await check("a dial: turns as `turn` with the ticks, pushes as down and up", async () => {
@@ -287,6 +340,32 @@ try {
     od.dialRotate(pressOnly, 2);
     await sleep(200);
     assert.equal(hub.runs.length, m, "a pick that does not turn is not sent turns");
+  });
+
+  await check("a dial shows HubDeck's PNG, which OpenDeck's own drawing of dials takes; a key beside it the drawing", async () => {
+    const settings = { profile: hub.desk, control: "keys.13", label: "Tools page", inputs: ["press"] };
+    const dial = od.addKey({ position: 2, controller: "Encoder", settings });
+    const key = od.addKey({ position: 12, settings });
+    await od.until(() => od.images[dial] && od.images[key], "both pictures");
+    assert.equal(od.images[dial], `data:image/png;base64,${fixture.answers.previewBinding.answer.png}`);
+    assert.match(od.images[key], /^data:image\/svg\+xml;base64,/);
+  });
+
+  await check("a dial's picture is as large as the dial is high; without one it has OpenDeck's own layout, with a title", async () => {
+    const settings = { profile: hub.desk, control: "keys.13", label: "Tools page", inputs: ["press"] };
+    const dial = od.addKey({ position: 3, controller: "Encoder", settings });
+    await od.until(() => od.images[dial], "the picture");
+    const items = od.layouts[dial].items;
+    assert.deepEqual(items.find((i) => i.key === "icon").rect, [50, 0, 100, 100]);
+    assert.ok(items.every((i) => i.rect[0] + i.rect[2] <= 200 && i.rect[1] + i.rect[3] <= 100), "inside the dial's part of the strip");
+    assert.equal(items.find((i) => i.key === "title").value, " ", "else OpenDeck writes the action's name over the picture");
+    od.settingsFromPage(dial, {});
+    await od.until(() => od.layouts[dial] === "$X1" && od.images[dial] === "", "nothing picked");
+    od.settingsFromPage(dial, settings);
+    await od.until(() => od.images[dial], "the picture again");
+    assert.ok(od.layouts[dial].items);
+    od.removeKey(dial);
+    assert.ok(!od.received.some((m) => m.event === "setFeedbackLayout" && !m.context.includes(".Encoder.")), "keys have no layout");
   });
 
   await check("HubDeck not running: the alert, no crash, and one log line for many presses", async () => {
@@ -314,8 +393,8 @@ try {
   await check("HubDeck starts again (on a new port): the keys get their pictures back without a press", async () => {
     const requests = hub.requests.length;
     await hub.start();
-    await od.until(() => od.images[later] === LOOK_PICTURE && od.images[binding] === PICTURE, "the pictures drawn again", 5000);
-    assert.equal(od.titles[later], "", "no title over HubDeck's picture");
+    // the title is taken off in a message of its own, after the picture
+    await od.until(() => od.images[later] === LOOK_PICTURE && od.images[binding] === PICTURE && od.titles[later] === "", "the pictures drawn again, without a title over them", 5000);
     assert.match(od.pluginLog.join("\n"), /HubDeck answers again \(port \d+\)/);
     await sleep(1000);
     const asked = hub.requests.slice(requests).filter((r) => r.path === "/api/state").length;
@@ -366,8 +445,7 @@ try {
     hub.mode = "no-run";
     const logged = od.pluginLog.length;
     await od.press(action);
-    await od.until(() => (od.alerts[action] ?? 0) >= 4, "the alert");
-    assert.match(logSince(logged), /has no `run`/);
+    await od.until(() => (od.alerts[action] ?? 0) >= 4 && /has no `run`/.test(logSince(logged)), "the alert and the line in the log");
     const lists = await listsFor(binding, { type: "lists", fresh: true });
     assert.equal(lists.ok, true);
     assert.equal(lists.hasRun, false);
@@ -415,14 +493,14 @@ try {
 
   await check("HubDeck's folder set in the plugin's global settings", async () => {
     const other = await new FakeHubDeck({ folder: join(scratch, "other"), token: "other-hubdeck-token-0123456" }).start();
-    od.globalFromPage({ hubdeckFolder: other.folder });
-    await od.until(() => other.previews.length > 0, "pictures from the other HubDeck");
+    await folderFromPage({ hubdeckFolder: other.folder });
+    assert.ok(other.previews.length > 0, "pictures from the other HubDeck");
     const n = other.runs.length;
     await od.press(action);
     await od.until(() => other.runs.length >= n + 2, "runs at the other HubDeck");
     const lists = await listsFor(binding, { type: "lists", fresh: true });
     assert.equal(lists.folder, other.folder);
-    od.globalFromPage({});
+    await folderFromPage({});
     await other.stop();
   });
 
@@ -436,8 +514,8 @@ try {
     od.removeKey(knob);
     await sleep(100);
     const sent = od.received.length;
-    od.globalFromPage({});
-    await sleep(300);
+    await folderFromPage({ hubdeckFolder: hub.folder });
+    await sleep(100);
     assert.ok(!od.received.slice(sent).some((m) => m.context === knob));
   });
 

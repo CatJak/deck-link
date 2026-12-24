@@ -29,22 +29,29 @@
 //   not pictures: their bytes say what OpenDeck would draw (see `drawn`). With `pictures: "png"`
 //   they are real pictures instead (one colour each, PNG), for a real HubDeck to draw.
 // With a config folder (`config`), also what Deck Link's deck needs of OpenDeck's files and window,
-// read in OpenDeck 2.14.3 and tried with a real one:
-// - a device's profile is read from `profiles/<device>/<profile>.json` when the device registers
-//   (instances of plugins that are not installed are dropped) and saved again; `deregisterDevice`
-//   saves it and forgets the device; both are told to the plugins as `deviceDidConnect` and
-//   `deviceDidDisconnect` (events/inbound/devices.rs, store/profiles.rs);
+// read in OpenDeck 2.14.3 and tried with a real one (a deck with several profiles is only read):
+// - a device's profiles are read from `profiles/<device>/<profile>.json` when the device registers
+//   (instances of plugins that are not installed are dropped, and what is past the device's keys and
+//   dials) and saved again, `data:` pictures as files in `images/<device>/<profile>/<context>/`;
+//   `deregisterDevice` saves the one that is shown and forgets the device; both are told to the
+//   plugins as `deviceDidConnect` and `deviceDidDisconnect` (events/inbound/devices.rs,
+//   store/profiles.rs, store/simplified_profile.rs);
+// - which profile a device shows is read from `profiles/<device>.json` the first time OpenDeck
+//   meets the device's id, and kept from then on (store/profiles.rs `get_selected_profile`);
+//   choosing one in the window, new or not: `selectProfile` (events/frontend/profiles.rs);
 // - OpenDeck's window reads a device's profile only the first time it sees the device's id
 //   (src/components/DeviceSelector.svelte `registered`), so what a file gained while the device was
 //   away gets no picture under the same id: `windowSeen`;
 // - a settings page registers with `registerPropertyInspector` and its instance's context; a second
 //   one for the same context is closed at once (events/mod.rs `register_plugin`), and the window
-//   holds the pages of every action of the device it shows (PropertyInspectorView.svelte):
-//   `windowShows`.
+//   holds the pages of every action, of those that have one, of the profile that the device it
+//   shows has chosen (PropertyInspectorView.svelte): `windowShows`;
+// - what a settings page saved is in the profile's file up to 30 s later (main.rs `SAVE_PROBE`):
+//   `unsaved`, for a device that is not the plugin's own.
 
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { deflateSync } from "node:zlib";
 import { WebSocketServer } from "ws";
 
@@ -183,8 +190,18 @@ export class FakeOpenDeck {
     this.pageSockets = new Map();
     /** what settings pages saved: { context, settings } */
     this.pageSets = [];
+    /** context -> its settings now, where the profile's file does not have them yet */
+    this.unsaved = new Map();
+    /** every context a settings page registered for, in order */
+    this.pagesAsked = [];
+    /** context -> settings its plugin saved while no page was open: sent to the next one first (events/mod.rs PROPERTY_INSPECTOR_QUEUES) */
+    this.pageQueues = new Map();
     /** while true, a deregisterDevice is not answered (an OpenDeck that is busy, or stuck) */
     this.deaf = false;
+    /** while true, a registerDevice of a deck it does not know is not taken */
+    this.refusesNew = false;
+    /** device id -> the profile it shows, as OpenDeck keeps it while it runs */
+    this.selected = new Map();
     this.pictures = pictures;
     this.action = action;
     this.columns = columns;
@@ -200,6 +217,8 @@ export class FakeOpenDeck {
     this.dropped = [];
     this.images = {};
     this.titles = {};
+    /** context -> the layout a dial has: the name of one of OpenDeck's own, or what is in the plugin's file */
+    this.layouts = {};
     this.alerts = {};
     this.oks = {};
     this.toPI = {};
@@ -265,6 +284,7 @@ export class FakeOpenDeck {
   /** Start the plugin the way OpenDeck starts a Node plugin. */
   spawnPlugin({ folder, codePath = "plugin.mjs", env = {} }) {
     this.namespace = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8")).DeviceNamespace ?? null;
+    this.pluginFolder = folder;
     const info = {
       application: { font: "ui-sans-serif", language: "en", platform: "linux", platformVersion: "24.04", version: "7.1.0" },
       plugin: { uuid: this.uuid, version: "0.1.0" },
@@ -316,6 +336,15 @@ export class FakeOpenDeck {
           this.#drawInstance(m.context);
         }
         break;
+      case "setFeedbackLayout": {
+        // shared.rs `initialise_encoder_layout`: one of its own, or a .json file inside the plugin's folder
+        const layout = m.payload?.layout;
+        const file = typeof layout === "string" && join(this.pluginFolder, layout);
+        if (/^\$(X1|A0|A1|B1|B2|C1)$/.test(layout)) this.layouts[m.context] = layout;
+        else if (file && file.startsWith(this.pluginFolder + sep) && file.endsWith(".json") && existsSync(file)) this.layouts[m.context] = JSON.parse(readFileSync(file, "utf8"));
+        else this.dropped.push({ why: "setFeedbackLayout: no such layout", m });
+        break;
+      }
       case "showAlert":
         this.alerts[m.context] = (this.alerts[m.context] ?? 0) + 1;
         this.#markInstance(m.context, "alert");
@@ -484,8 +513,10 @@ export class FakeOpenDeck {
       this.dropped.push({ why: "registerDevice payload (DeviceInfo: id, name, rows, columns, encoders, type)", m: p });
       return;
     }
+    if (this.refusesNew && !this.selected.has(p.id)) return;
     this.devices.set(p.id, { touchpoints: 0, infobars: 0, ...p });
     if (this.config) {
+      for (const id of this.profiles(p.id)) this.#write(p.id, id, this.#read(p.id, id));
       this.#load(p.id);
       this.#save(p.id);
     }
@@ -505,11 +536,7 @@ export class FakeOpenDeck {
     if (!this.devices.has(id) || this.deaf) return;
     if (this.config) this.#save(id);
     this.devices.delete(id);
-    for (const [name, slot] of [...this.slots]) {
-      if (!name.startsWith(`${id}.`)) continue;
-      for (const s of slot.kind === "multi" ? slot.children : [slot]) if (s.kind === "own") this.instances.delete(s.context);
-      this.slots.delete(name);
-    }
+    for (const name of [...this.slots.keys()]) if (name.startsWith(`${id}.`)) this.#forget(name);
     for (const name of [...this.deviceImages.keys()]) if (name.startsWith(`${id}.`)) this.deviceImages.delete(name);
     this.deviceMessages.push({ event: "deviceDidDisconnect", device: id });
     this.send({ event: "deviceDidDisconnect", device: id });
@@ -517,8 +544,83 @@ export class FakeOpenDeck {
 
   // ---------- OpenDeck's files (with `config`) ----------
 
-  #profileFile(device) {
-    return join(this.config, "profiles", device, "Default.json");
+  #profileFile(device, profile = this.shown(device)) {
+    return join(this.config, "profiles", device, `${profile}.json`);
+  }
+
+  /** store/profiles.rs `get_device_profiles`. */
+  profiles(device) {
+    const folder = join(this.config, "profiles", device);
+    const files = existsSync(folder) ? readdirSync(folder, { recursive: true }).filter((f) => f.endsWith(".json")) : [];
+    return files.length ? files.map((f) => f.slice(0, -5)) : ["Default"];
+  }
+
+  /** The profile a device shows (store/profiles.rs `get_selected_profile`). */
+  shown(device) {
+    if (!this.config) return "Default";
+    if (!this.selected.has(device)) {
+      const file = join(this.config, "profiles", `${device}.json`);
+      this.selected.set(device, existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).selected_profile : "Default");
+    }
+    const all = this.profiles(device);
+    return all.includes(this.selected.get(device)) ? this.selected.get(device) : all[0];
+  }
+
+  /** The owner chooses a profile of a device in OpenDeck's window, or makes one by a new name. */
+  selectProfile(device, profile) {
+    this.#save(device);
+    for (const name of [...this.slots.keys()]) if (name.startsWith(`${device}.`)) this.#forget(name, true);
+    this.clearScreen(device);
+    this.selected.set(device, profile);
+    if (!existsSync(this.#profileFile(device, profile))) this.#write(device, profile, { keys: [], sliders: [] });
+    this.#load(device);
+    this.#save(device);
+    this.windowSeen.set(device, new Set([...this.slots.keys()].filter((name) => name.startsWith(`${device}.`))));
+    for (const [name, slot] of this.slots) if (name.startsWith(`${device}.`)) this.#appear(slot);
+    this.#drawDevice(device);
+  }
+
+  #forget(name, tell = false) {
+    const slot = this.slots.get(name);
+    for (const s of slot.kind === "multi" ? slot.children : [slot]) {
+      if (s.kind !== "own") continue;
+      if (tell) this.#event("willDisappear", s.context);
+      this.instances.delete(s.context);
+    }
+    this.slots.delete(name);
+  }
+
+  /** A profile's file as OpenDeck takes it: what is past the device's keys and dials is cut off, and what no installed plugin has. */
+  #read(device, profile) {
+    const d = this.devices.get(device);
+    let file = { keys: [], sliders: [] };
+    try {
+      file = JSON.parse(readFileSync(this.#profileFile(device, profile), "utf8"));
+    } catch {}
+    const installed = (json) => json && (json.action.plugin === "opendeck" || existsSync(join(this.config, "plugins", json.action.plugin, "manifest.json")));
+    const sized = (list, n) => Array.from({ length: n }, (_, i) => (installed(list?.[i]) ? list[i] : null));
+    return { keys: sized(file.keys, d.rows * d.columns), sliders: sized(file.sliders, d.encoders) };
+  }
+
+  /** A profile's file as OpenDeck writes it: a `data:` picture goes into a file of the key's own (simplified_profile.rs `normalise_image`). */
+  #write(device, profile, { keys, sliders }) {
+    const file = this.#profileFile(device, profile);
+    const text = JSON.stringify({ keys, sliders, infobars: [] }, null, 2);
+    const written = JSON.parse(text);
+    for (const json of [...written.keys, ...written.sliders].flatMap((i) => (i ? [i, ...(i.children ?? [])] : []))) {
+      for (const [n, state] of json.states.entries()) {
+        for (const [field, suffix] of [["image", ""], ["image_override", "-user"]]) {
+          const data = /^data:image\/(\w+)[^,]*;base64,(.*)$/.exec(state[field] ?? "");
+          if (!data) continue;
+          const folder = join(this.config, "images", device, profile, json.context);
+          mkdirSync(folder, { recursive: true });
+          state[field] = `${n}${suffix}.${data[1]}`;
+          writeFileSync(join(folder, state[field]), Buffer.from(data[2], "base64"));
+        }
+      }
+    }
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(written, null, 2));
   }
 
   /** An instance as OpenDeck keeps it in a profile file, for a slot made with `place`. */
@@ -552,7 +654,7 @@ export class FakeOpenDeck {
     };
   }
 
-  /** store/profiles.rs: the device's profile, written whole. */
+  /** store/profiles.rs: the profile the device shows, written whole. */
   #save(device) {
     const d = this.devices.get(device);
     if (!d) return;
@@ -565,31 +667,25 @@ export class FakeOpenDeck {
       if (slot.kind === "own") json.settings = this.instances.get(slot.context)?.settings ?? json.settings;
       (controller === "Encoder" ? sliders : keys)[Number(position)] = json;
     }
-    mkdirSync(join(this.config, "profiles", device), { recursive: true });
-    writeFileSync(this.#profileFile(device), JSON.stringify({ keys, sliders, infobars: [] }, null, 2));
-    writeFileSync(join(this.config, "profiles", `${device}.json`), JSON.stringify({ selected_profile: "Default" }));
+    this.#write(device, this.shown(device), { keys, sliders });
+    writeFileSync(join(this.config, "profiles", `${device}.json`), JSON.stringify({ selected_profile: this.shown(device) }));
   }
 
-  /** The device's profile as its file has it; instances of plugins that are not installed are dropped. */
+  /** What is on the device now: the profile it shows, as its file has it. */
   #load(device) {
-    let file;
-    try {
-      file = JSON.parse(readFileSync(this.#profileFile(device), "utf8"));
-    } catch {
-      return;
-    }
-    const installed = (plugin) => plugin === "opendeck" || existsSync(join(this.config, "plugins", plugin, "manifest.json"));
+    const profile = this.shown(device);
+    const file = this.#read(device, profile);
     for (const [list, controller] of [
       [file.keys ?? [], "Keypad"],
       [file.sliders ?? [], "Encoder"],
     ]) {
       for (const [position, json] of list.entries()) {
-        if (!json || !installed(json.action.plugin)) continue;
+        if (!json) continue;
         const where = `${device}.${controller}.${position}`;
         const one = (j, index) => {
           if (j.action.plugin === this.uuid) {
-            const context = `${device}.Default.${controller}.${position}.${index}`;
-            this.instances.set(context, { device, profile: "Default", controller, position, index, settings: j.settings ?? {}, state: 0 });
+            const context = `${device}.${profile}.${controller}.${position}.${index}`;
+            this.instances.set(context, { device, profile, controller, position, index, settings: j.settings ?? {}, state: 0 });
             return { kind: "own", context, where, json: j };
           }
           return { kind: "other", name: j.action.name, states: j.states.length, state: j.current_state ?? 0, where, controller, position, device, index, json: j };
@@ -599,13 +695,32 @@ export class FakeOpenDeck {
     }
   }
 
-  /** A settings page registered for an instance (`device.profile.Controller.position.index`). */
+  /** An instance as OpenDeck has it now, by its context (`device.profile.Controller.position.index`), of the plugin's deck or any other. */
+  #instanceNow(context) {
+    const [device, profile, controller, position, index] = context.split(".");
+    let json = null;
+    if (this.devices.has(device)) {
+      const slot = profile === this.shown(device) ? this.slots.get(`${device}.${controller}.${position}`) : null;
+      json = slot ? this.#jsonOf(slot, controller, Number(position)) : null;
+    } else if (this.config && existsSync(this.#profileFile(device, profile))) {
+      const file = JSON.parse(readFileSync(this.#profileFile(device, profile), "utf8"));
+      json = (controller === "Encoder" ? file.sliders : file.keys)[Number(position)] ?? null;
+      if (Number(index)) json = json?.children?.find((c) => c.context === `${controller}.${position}.${index}`) ?? null;
+    }
+    return json && this.unsaved.has(context) ? { ...json, settings: this.unsaved.get(context) } : json;
+  }
+
+  /** A settings page registered for an instance. */
   #page(ws, context) {
-    const [device, , controller, position] = context.split(".");
+    const [device, profile, controller, position] = context.split(".");
+    this.pagesAsked.push(context);
     ws.removeAllListeners("message");
-    if (this.pageSockets.has(context) || this.windowShows === device) return ws.close();
+    const window = this.windowShows === device && this.shown(device) === profile && Boolean(this.#instanceNow(context)?.action.property_inspector);
+    if (this.pageSockets.has(context) || window) return ws.close();
     this.pageSockets.set(context, ws);
-    const slot = () => this.slots.get(`${device}.${controller}.${position}`);
+    const received = (settings) => ws.send(JSON.stringify({ event: "didReceiveSettings", action: this.#instanceNow(context)?.action.uuid, context, device, payload: { settings, coordinates: { row: 0, column: 0 }, controller, state: 0, isInMultiAction: false } }));
+    for (const settings of this.pageQueues.get(context) ?? []) received(settings);
+    this.pageQueues.delete(context);
     ws.on("message", (raw) => {
       let m;
       try {
@@ -613,11 +728,13 @@ export class FakeOpenDeck {
       } catch {
         return;
       }
-      if (m.context !== context || !slot()) return;
-      const json = this.#jsonOf(slot(), controller, Number(position));
-      if (m.event === "getSettings") ws.send(JSON.stringify({ event: "didReceiveSettings", action: json.action.uuid, context, device, payload: { settings: json.settings, coordinates: { row: 0, column: 0 }, controller, state: 0, isInMultiAction: false } }));
+      const json = this.#instanceNow(context);
+      if (m.context !== context || !json) return;
+      if (m.event === "getSettings") received(json.settings);
       else if (m.event === "setSettings") {
-        slot().json = { ...json, settings: m.payload };
+        const slot = this.devices.has(device) ? this.slots.get(`${device}.${controller}.${position}`) : null;
+        if (slot) slot.json = { ...json, settings: m.payload };
+        else this.unsaved.set(context, m.payload);
         this.pageSets.push({ context, settings: m.payload });
       }
     });
@@ -631,7 +748,7 @@ export class FakeOpenDeck {
    * `own` (this plugin's action, with `settings`), `other` (another plugin's action, `name`, one or
    * two `states`), or `multi` (a multi action of `children`, each `own` or `other`).
    */
-  place({ device, controller = "Keypad", position, kind = "other", name = "Other action", states = 1, settings = {}, children = [], profile = "Default" }) {
+  place({ device, controller = "Keypad", position, kind = "other", name = "Other action", states = 1, settings = {}, children = [], profile = this.shown(device) }) {
     const where = `${device}.${controller}.${position}`;
     if (this.slots.has(where)) this.unplace({ device, controller, position });
     const make = (spec, index) => {
@@ -640,7 +757,7 @@ export class FakeOpenDeck {
         this.instances.set(context, { device, profile, controller, position, index, settings: spec.settings ?? {}, state: 0 });
         return { kind: "own", context, where };
       }
-      return { kind: "other", name: spec.name ?? "Other action", states: spec.states ?? 1, state: 0, where, controller, position, device, index };
+      return { kind: "other", name: spec.name ?? "Other action", states: spec.states ?? 1, state: 0, where, controller, position, device, index, settings: spec.settings ?? {} };
     };
     const slot = kind === "multi" ? { kind: "multi", where, children: children.map((c, i) => make(c, i + 1)) } : make({ kind, name, states, settings }, 0);
     this.slots.set(where, slot);
@@ -695,7 +812,7 @@ export class FakeOpenDeck {
         const payload = { controller: "Encoder", settings: i.settings, coordinates: { row: 0, column: i.position }, ...extra };
         this.send({ event, action: this.action, context: slot.context, device: i.device, payload });
       } else this.#event(event, slot.context);
-    } else this.otherEvents.push({ event, name: slot.name, where: slot.where, state: slot.state, ...extra });
+    } else this.otherEvents.push({ event, name: slot.name, where: slot.where, state: slot.state, settings: (slot.json ?? slot).settings, ...extra });
   }
 
   async #keyDown(device, position) {

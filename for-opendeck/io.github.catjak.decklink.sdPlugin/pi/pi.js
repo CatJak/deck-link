@@ -23,6 +23,8 @@
     lists: null,
     tab: "bindings",
     query: "",
+    /** the row of the list the keyboard was last on (its `rowId`): Tab comes back to it */
+    row: null,
     reported: false,
     /** HubDeck's programs, games and playlists, which come a moment after the lists */
     more: null,
@@ -195,7 +197,7 @@
       {
         class: "item",
         role: "option",
-        tabindex: "0",
+        tabindex: "-1",
         "aria-selected": attrs.selected ? "true" : "false",
         title: attrs.title,
         onclick: attrs.onpick,
@@ -209,12 +211,38 @@
       el("span", { class: "name", text: name }),
       el("span", { class: "what" }, what, extra),
     );
+    row.rowId = attrs.id;
+    row.addEventListener("focus", () => stopAt(row));
     return row;
+  }
+
+  /** The whole list is one stop for Tab, at this row; the arrow keys go on from there (`moveInList`). */
+  function stopAt(row) {
+    for (const other of $("list").querySelectorAll(".item")) other.tabIndex = -1;
+    row.tabIndex = 0;
+    page.row = row.rowId;
+  }
+
+  function moveInList(e) {
+    const list = $("list");
+    const rows = [...list.querySelectorAll(".item")];
+    const at = rows.indexOf(document.activeElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key];
+    if (at < 0 || to === undefined || e.ctrlKey || e.altKey || e.metaKey) return;
+    e.preventDefault();
+    const row = rows[Math.max(0, Math.min(rows.length - 1, to))];
+    // clear of the group's heading, which stays at the top of the list and would cover it
+    const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    const heading = list.querySelector(".group").offsetHeight;
+    if (top < heading) list.scrollTop += top - heading;
+    else if (top + row.offsetHeight > list.clientHeight) list.scrollTop += top + row.offsetHeight - list.clientHeight;
+    row.focus();
   }
 
   function showList() {
     const list = $("list");
     const note = $("hidden-note");
+    const focused = list.contains(document.activeElement);
     list.replaceChildren();
     note.textContent = "";
     const lists = page.lists;
@@ -244,7 +272,7 @@
         for (const item of items) {
           const selected = page.settings.profile === item.profile && page.settings.control === item.control;
           const row = itemRow(
-            { selected, title: `${item.control}: ${item.action}`, onpick: () => pickBinding(item) },
+            { id: `${item.profile} ${item.control}`, selected, title: `${item.control}: ${item.action}`, onpick: () => pickBinding(item) },
             item.name,
             item.label,
             item.label !== item.action ? el("small", { text: item.action }) : null,
@@ -268,7 +296,7 @@
         list.append(el("div", { class: "group" }, group.title, group.plugin ? el("span", { class: "tag", text: "plugin" }) : null));
         for (const item of items) {
           const selected = pickedAction() && page.settings.action === item.action;
-          const row = itemRow({ selected, title: item.description || item.action, onpick: () => pickAction(item) }, item.name, el("small", { text: item.description }));
+          const row = itemRow({ id: item.action, selected, title: item.description || item.action, onpick: () => pickAction(item) }, item.name, el("small", { text: item.description }));
           list.append(row);
           if (selected) selectedRow = row;
           shown++;
@@ -277,6 +305,13 @@
       note.textContent = lists.actions.hidden ? "Not listed: timers, clocks and pomodoros, which HubDeck runs only on its own deck." : "";
     }
     if (!shown) list.append(el("div", { class: "empty", text: page.query ? "Nothing matches." : page.tab === "bindings" ? "No controls are set in HubDeck's profiles." : "HubDeck lists no actions." }));
+    const rows = [...list.querySelectorAll(".item")];
+    const stop = rows.find((r) => r.rowId === page.row) || selectedRow || rows[0];
+    if (stop) {
+      stop.tabIndex = 0;
+      // the rows are new ones after a pick: the keyboard stays where it was
+      if (focused) stop.focus({ preventScroll: true });
+    }
     if (selectedRow && !page.scrolled) {
       page.scrolled = true;
       // only the list scrolls: scrollIntoView would also scroll the page itself in OpenDeck's
@@ -377,6 +412,19 @@
     return select;
   }
 
+  /**
+   * Spotify's playlists come only once a field for them is seen (not in the page of a key that is
+   * not shown, which OpenDeck loads as well): asking for them holds HubDeck up (lib/action.mjs).
+   */
+  function askPlaylistsOnceSeen(node) {
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      observer.disconnect();
+      toPlugin({ type: "playlists" });
+    });
+    observer.observe(node);
+  }
+
   function textField(id, field, value, set) {
     const input = el("input", { id, type: "text", spellcheck: "false", autocomplete: "off" });
     input.value = value == null ? "" : String(value);
@@ -394,6 +442,7 @@
       line.append(color);
     }
     if (field.from) line.append(pickFor(input, field.from, (v) => set(v), "Pick…"));
+    if (field.from === "playlists") askPlaylistsOnceSeen(input);
     return line;
   }
 
@@ -813,6 +862,7 @@
       page.query = $("search").value.trim();
       showList();
     });
+    $("list").addEventListener("keydown", moveInList);
     $("refresh").addEventListener("click", () => {
       page.lists = null;
       render();
@@ -821,6 +871,7 @@
     for (const tab of ["bindings", "actions"]) {
       $(`tab-${tab}`).addEventListener("click", () => {
         page.tab = tab;
+        page.row = null;
         page.scrolled = false;
         render();
       });

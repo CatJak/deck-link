@@ -253,31 +253,42 @@ export function lookOf(def, binding) {
   return look;
 }
 
-/** A short title for a key, at most three lines of eight characters (what fits on a key at OpenDeck's default title size). */
+/**
+ * One letter as people count them: an emoji can be several code points (a flag, a skin tone, several
+ * joined by U+200D), and each of them two characters here. The StreamController plugin counts by the
+ * same rules (decklink/hubdeck_lists.py, `_LETTER`).
+ */
+const JOINS = "[\\u0300-\\u036f\\u20e3\\ufe0e\\ufe0f\\u{1f3fb}-\\u{1f3ff}\\u{e0020}-\\u{e007f}]*";
+const LETTER = new RegExp(`[\\u{1f1e6}-\\u{1f1ff}]{2}|.${JOINS}(?:\\u200d.${JOINS})*`, "gsu");
+
+/**
+ * A short title for a key, at most three lines of eight letters (what fits on a key at OpenDeck's
+ * default title size). No emoji is cut in pieces: OpenDeck throws a message with half of one away.
+ */
 export function shortTitle(text, width = 8, lines = 3) {
-  const words = oneLine(text).split(" ").filter(Boolean);
+  const words = oneLine(text).split(" ").filter(Boolean).map((w) => w.match(LETTER));
   const out = [];
-  let line = "";
+  let line = [];
   for (let word of words) {
     while (word.length > width) {
-      if (line) {
+      if (line.length) {
         out.push(line);
-        line = "";
+        line = [];
       }
       out.push(word.slice(0, width));
       word = word.slice(width);
     }
-    if (!line) line = word;
-    else if (line.length + 1 + word.length <= width) line += " " + word;
+    if (!line.length) line = word;
+    else if (line.length + 1 + word.length <= width) line = [...line, " ", ...word];
     else {
       out.push(line);
       line = word;
     }
   }
-  if (line) out.push(line);
+  if (line.length) out.push(line);
   if (out.length > lines) {
     out.length = lines;
-    out[lines - 1] = out[lines - 1].slice(0, width - 1) + "…";
+    out[lines - 1] = [...out[lines - 1].slice(0, width - 1), "…"];
   }
-  return out.join("\n");
+  return out.map((l) => l.join("")).join("\n");
 }

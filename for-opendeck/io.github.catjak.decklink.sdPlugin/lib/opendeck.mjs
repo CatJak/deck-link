@@ -94,6 +94,11 @@ export class OpenDeck extends EventEmitter {
     this.send({ event: "setTitle", context, payload: { title, target: 0 } });
   }
 
+  /** How a dial's 200 x 100 are laid out: one of OpenDeck's own ("$X1") or a file in the plugin's folder (OpenDeck: src-tauri/src/shared.rs `initialise_encoder_layout`). */
+  setFeedbackLayout(context, layout) {
+    this.send({ event: "setFeedbackLayout", context, payload: { layout } });
+  }
+
   showAlert(context) {
     this.send({ event: "showAlert", context });
   }

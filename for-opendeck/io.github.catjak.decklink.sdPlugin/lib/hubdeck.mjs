@@ -8,7 +8,7 @@
 // it the same way as `defaultFolders` below (app/src-tauri/src/engine/agents.rs, `data_dir`).
 
 import { readFile, access } from "node:fs/promises";
-import { homedir } from "node:os";
+import { endianness, homedir } from "node:os";
 import { join } from "node:path";
 
 export const HUBDECK_ID = "dev.hubdeck.app";
@@ -30,18 +30,49 @@ export function defaultFolders({ env = process.env, platform = process.platform,
   return [...new Set(folders)];
 }
 
+// Who hears a connection to 127.0.0.1: a program that listens there, or on every address; as Linux's
+// lists of sockets write them (each four bytes as one number of this computer, in hex).
+const LITTLE = endianness() === "LE";
+const LOCAL = LITTLE ? "0100007F" : "7F000001";
+const HEARS = {
+  tcp: `(?:${LOCAL}|0{8})`,
+  tcp6: `(?:0{16}${LITTLE ? "FFFF0000" : "0000FFFF"}${LOCAL}|0{32})`,
+};
+
+/**
+ * Whether what listens on this port of 127.0.0.1 belongs to another user of this computer, from
+ * Linux's lists of sockets (Documentation/networking/proc_net_tcp.rst: the local address, the state,
+ * 0A for listening, and the socket's user). False when they do not say: another system, no such
+ * list, nothing that listens there. The StreamController plugin has the same in Python
+ * (decklink/hubdeck.py, `another_user_listens`).
+ */
+export async function anotherUserListens(port, folder = "/proc/net", uid = process.getuid?.()) {
+  const end = port.toString(16).toUpperCase().padStart(4, "0");
+  let others = false;
+  for (const [name, hears] of Object.entries(HEARS)) {
+    const list = await readFile(join(folder, name), "latin1").catch(() => "");
+    for (const [, user] of list.matchAll(new RegExp(`^ *\\d+: ${hears}:${end} \\S+ 0A \\S+ \\S+ \\S+ +(\\d+)`, "gm"))) {
+      if (Number(user) === uid) return false;
+      others = true;
+    }
+  }
+  return others;
+}
+
 /**
  * Something that went wrong talking to HubDeck. `kind` says what, for the settings page and the
  * key: `no-folder` (no data folder with a token), `not-running` (nothing answers on the port),
  * `timeout`, `token` (HubDeck refused the token), `no-run` (a HubDeck without `run`), `run-off`
  * (`run` is switched off in HubDeck's settings), `refused` (HubDeck answered 400 or 404: it cannot
  * run that), `http` (another answer), `bad-answer` (not HubDeck's JSON). `message` is for people
- * and never holds the token.
+ * and never holds the token. `about`: what the log says once and not again until something else is
+ * wrong (the kind, if not given).
  */
 export class HubDeckError extends Error {
-  constructor(kind, message, { status, answer } = {}) {
+  constructor(kind, message, { status, answer, about = kind } = {}) {
     super(message);
     this.kind = kind;
+    this.about = about;
     this.status = status;
     this.answer = answer;
   }
@@ -64,6 +95,7 @@ const exists = (path) => access(path).then(() => true, () => false);
  * - `folder`: HubDeck's data folder, or empty to look for it (`DECKLINK_HUBDECK_FOLDER`, then
  *   `defaultFolders`).
  * - `log(line)`: told when HubDeck stops or starts answering, once per change, never per request.
+ * - `sockets`: where Linux lists the TCP sockets.
  */
 export class HubDeck {
   #folder;
@@ -71,27 +103,30 @@ export class HubDeck {
   #log;
   #platform;
   #home;
+  #sockets;
   /** { folder, port, token } as last read, or null */
   #conn = null;
-  /** the last kind of failure, or "ok"; a change is logged once */
+  /** the last failure (its `about`), or "ok"; a change is logged once */
   #health = null;
   /** Called when HubDeck answers again after it could not be reached. */
   onBack = null;
 
-  constructor({ folder = "", env = process.env, log = () => {}, platform = process.platform, home = homedir() } = {}) {
+  constructor({ folder = "", env = process.env, log = () => {}, platform = process.platform, home = homedir(), sockets = "/proc/net" } = {}) {
     this.#folder = folder;
     this.#env = env;
     this.#log = log;
     this.#platform = platform;
     this.#home = home;
+    this.#sockets = sockets;
   }
 
-  /** Use another data folder from now on (empty: look for it). */
+  /** Use another data folder from now on (empty: look for it); whether it is another one. */
   setFolder(folder) {
-    if ((folder || "") === (this.#folder || "")) return;
+    if ((folder || "") === (this.#folder || "")) return false;
     this.#folder = folder || "";
     this.#conn = null;
     this.#health = null;
+    return true;
   }
 
   /** The folders looked at, in order. */
@@ -140,11 +175,17 @@ export class HubDeck {
   }
 
   #unhealthy(error) {
-    if (this.#health !== error.kind) this.#log(error.message);
-    this.#health = error.kind;
+    if (this.#health !== error.about) this.#log(error.message);
+    this.#health = error.about;
   }
 
   async #send(conn, method, path, body, timeout) {
+    // The port is HubDeck's only while it runs. When it has quit, any program of any user may listen
+    // there, and the token would go to it with the request. This user's own programs can read the
+    // token's file anyway.
+    if (await anotherUserListens(conn.port, this.#sockets)) {
+      throw new HubDeckError("not-running", `HubDeck is not running. Port ${conn.port}, where it was, belongs to another user of this computer: nothing is sent to it.`, { about: "another-user" });
+    }
     let response;
     try {
       response = await fetch(`http://127.0.0.1:${conn.port}${path}`, {

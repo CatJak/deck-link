@@ -25,6 +25,12 @@
 // `registered`) and draws the pictures from what it read, so the deck comes back under the next id
 // (`vd-hubdeck-2`, `-3`, ...): with the old id the new key would run but stay without a picture
 // (tried in OpenDeck 2.14.3). Only this deck's own files are ever written.
+//
+// The deck can have several profiles, as any deck in OpenDeck's window. All of them, their pictures
+// and which one is shown go along to the next id. Picks are always put on the same one (`HOME`).
+// A press names only a place, and OpenDeck runs what the profile it shows has there
+// (outbound/keypad.rs `key_down`), so a pick runs while that one is shown; when it is not, HubDeck
+// is told so and the choice is left to the owner.
 
 import { existsSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
@@ -39,8 +45,6 @@ export { isOwnDeck };
 export const HUBDECK_PLUGIN_UUID = "io.github.catjak.decklink.for-hubdeck";
 export const HUBDECK_PLUGIN_FOLDER = `${HUBDECK_PLUGIN_UUID}.sdPlugin`;
 export const HUBDECK_ACTION = `${HUBDECK_PLUGIN_UUID}/${HUBDECK_PLUGIN_UUID}.opendeck`;
-/** Deck Link 0.2's HubDeck plugin (HubDeck's own format), which this version does not link to. */
-export const OLD_HUBDECK_PLUGIN_ID = "io.github.catjak.decklink";
 /** Where Deck Link's HubDeck plugin keeps the link file: next to HubDeck's plugins folder, not in it (HubDeck serves a plugin's own files to any program on this computer). */
 export const LINK_FOLDER = "deck-link";
 /** This plugin's folder in OpenDeck, and its own action there: neither is offered to HubDeck. */
@@ -63,18 +67,21 @@ const YOUNG_MS = 60_000;
 const MAX_PICTURES = 5_000_000;
 /** How long OpenDeck gets to answer when the deck is taken away or put back. */
 const DEVICE_MS = 4000;
+/** How long nothing more has to come for the settings OpenDeck sent to be the ones of now. */
+const QUIET_MS = 150;
+/** The profile picks are put on: the one OpenDeck makes for a new deck (src-tauri/src/store/profiles.rs `get_device_profiles`). */
+const HOME = "Default";
 
-/** Whether a HubDeck action id is Deck Link's own ("OpenDeck or StreamController action"; 0.2's "OpenDeck key" and "OpenDeck dial"). */
+/** Whether a HubDeck action id is Deck Link's own ("OpenDeck or StreamController action"). */
 export function isDeckLinkAction(action) {
-  return typeof action === "string" && (action.startsWith(`${HUBDECK_PLUGIN_UUID}/`) || action.startsWith(`${OLD_HUBDECK_PLUGIN_ID}/`));
+  return typeof action === "string" && action.startsWith(`${HUBDECK_PLUGIN_UUID}/`);
 }
 
 /**
  * Deck Link's HubDeck plugin in HubDeck's plugins folders (the data folders are the candidates of
- * lib/hubdeck.mjs): `{folder, data}` of this version's, `old` the folder of 0.2's if that is there.
+ * lib/hubdeck.mjs): `{folder, data}`, each null while it is in none of them.
  */
 export async function findHubDeckPlugin(dataFolders) {
-  const found = { folder: null, data: null, old: null };
   for (const data of dataFolders) {
     const plugins = join(data, "plugins");
     let entries = [];
@@ -88,13 +95,11 @@ export async function findHubDeckPlugin(dataFolders) {
       try {
         const manifest = JSON.parse(await readFile(join(plugins, entry.name, "manifest.json"), "utf8"));
         const uuid = manifest?.UUID ?? (entry.name.endsWith(".sdPlugin") ? entry.name.slice(0, -9) : null);
-        if (uuid === HUBDECK_PLUGIN_UUID && Array.isArray(manifest?.Actions)) {
-          if (!found.folder) Object.assign(found, { folder: join(plugins, entry.name), data });
-        } else if (manifest?.id === OLD_HUBDECK_PLUGIN_ID) found.old ??= join(plugins, entry.name);
+        if (uuid === HUBDECK_PLUGIN_UUID && Array.isArray(manifest?.Actions)) return { folder: join(plugins, entry.name), data };
       } catch {}
     }
   }
-  return found;
+  return { folder: null, data: null };
 }
 
 /** Something a pick could not do; `problem` is for the settings page, `message` for people. */
@@ -106,6 +111,15 @@ class DeckError extends Error {
 }
 
 const slotKey = (controller, position) => `${controller === "Encoder" ? "dial" : "key"}:${position}`;
+/** What a profile has at a place ("key:5"). */
+const at = (profile, name) => (name.startsWith("dial:") ? profile?.sliders : profile?.keys)?.[Number(name.split(":")[1])] ?? null;
+/** Why something on the profile `home` of the deck does not run while OpenDeck shows `shown`, and what to do about it. */
+const notShown = (home, shown) => `it is on the profile "${home}" of the deck "${DEVICE.name}", and OpenDeck shows the profile "${shown}" of that deck. It runs once you choose "${home}" for that deck in OpenDeck's window.`;
+/** The rows and dials a deck needs for all of these profiles: OpenDeck cuts off what a profile has past them (store/profiles.rs `get_profile_store_mut`). */
+const sizeFor = (profiles) => ({
+  rows: Math.min(MAX_ROWS, Math.max(DEVICE.rows, ...profiles.map((p) => Math.ceil(p.keys.length / DEVICE.columns)))),
+  encoders: Math.min(MAX_DIALS, Math.max(DEVICE.encoders, ...profiles.map((p) => p.sliders.length))),
+});
 const sameSource = (a, b) => Boolean(a && b) && a.device === b.device && a.profile === b.profile && a.controller === b.controller && Number(a.position) === Number(b.position) && a.action === b.action;
 
 export class LinkedDeck {
@@ -138,11 +152,12 @@ export class LinkedDeck {
   #found = null;
   #foundIn = "";
   #saidMissing = false;
-  #saidOld = false;
   /** "key:3" / "dial:1" -> the last picture OpenDeck sent for it (null: nothing on it) */
   #images = new Map();
   /** what is on the deck, as last told to HubDeck */
   #slots = [];
+  /** the places of the deck ("key:5") with an action on the profile OpenDeck shows */
+  #here = new Set();
   /** keys and dials pressed from HubDeck and not let go yet: released if the link ends */
   #down = new Set();
   /** OpenDeck set the deck's brightness to 0: it sleeps, and takes the next press only to wake */
@@ -249,7 +264,7 @@ export class LinkedDeck {
    */
   #status() {
     if (!this.#statusFile) return;
-    const status = { version: this.#version, pid: process.pid, linked: this.linked, hubdeck: { looked: this.#hd.candidates().map((f) => join(f, "plugins")), plugin: this.#found?.folder ?? null, old: this.#found?.old ?? null } };
+    const status = { version: this.#version, pid: process.pid, linked: this.linked, hubdeck: { looked: this.#hd.candidates().map((f) => join(f, "plugins")), plugin: this.#found?.folder ?? null } };
     const text = JSON.stringify(status, null, 2);
     if (text === this.#statusSaid) return;
     this.#statusSaid = text;
@@ -311,18 +326,31 @@ export class LinkedDeck {
       if (had.length) id = had[0];
       if (wanted || had.length > 1) this.#log(`OpenDeck's settings of Deck Link do not say which deck is in use${had.length ? `; going on with the newest one it has files of (${id})` : ""}.`);
     }
-    let rows = DEVICE.rows;
-    let encoders = DEVICE.encoders;
-    try {
-      const profile = await this.#files.profile(id, await this.#files.selected(id));
-      if (profile) {
-        rows = Math.min(MAX_ROWS, Math.max(rows, Math.ceil(profile.keys.length / DEVICE.columns)));
-        encoders = Math.min(MAX_DIALS, Math.max(encoders, profile.sliders.length));
-      }
-    } catch (e) {
-      this.#log(`${e?.message ?? e}; the deck starts at its first size.`);
+    this.#device = { ...DEVICE, id, ...sizeFor([...(await this.#profilesOf(id)).values()]) };
+  }
+
+  /** Every profile of a deck of ours, by its id; one that cannot be read as an empty one, said in the log. */
+  async #profilesOf(id) {
+    const profiles = new Map();
+    for (const profileId of await this.#files.profiles(id)) {
+      const profile = await this.#files.profile(id, profileId).catch((e) => void this.#log(e?.message ?? String(e)));
+      profiles.set(profileId, profile ?? { keys: [], sliders: [] });
     }
-    this.#device = { ...DEVICE, id, rows, encoders };
+    return profiles;
+  }
+
+  /**
+   * The profile of the deck that picks are put on. When the owner renamed it in OpenDeck's window,
+   * it is the one with the keys made here.
+   */
+  async #home(id) {
+    const all = await this.#files.profiles(id);
+    if (!all.length || all.includes(HOME)) return HOME;
+    const profiles = await this.#profilesOf(id);
+    const made = (profile) => Object.entries(this.#made).filter(([name, m]) => at(profile, name)?.action.uuid === m.action).length;
+    let home = await this.#files.selected(id);
+    for (const [profileId, profile] of profiles) if (made(profile) > made(profiles.get(home))) home = profileId;
+    return home;
   }
 
   /** `link.json` of HubDeck's Deck Link plugin, or null while it is not installed. Adds the deck once it is. */
@@ -334,10 +362,6 @@ export class LinkedDeck {
       this.#foundIn = key;
     }
     this.#status();
-    if (this.#found.old && !this.#saidOld) {
-      this.#saidOld = true;
-      this.#log(`HubDeck still has Deck Link 0.2's plugin in ${this.#found.old}: this version does not link to it. Delete that folder and install "${HUBDECK_PLUGIN_FOLDER}" in HubDeck (see Deck Link's README).`);
-    }
     if (!this.#found.folder) {
       if (!this.#saidMissing) {
         this.#saidMissing = true;
@@ -396,8 +420,7 @@ export class LinkedDeck {
     if (!Number.isInteger(index) || index < 0 || index >= (controller === "Encoder" ? this.#device.encoders : this.#device.rows * this.#device.columns)) return;
     this.#picture(slotKey(controller, index), image);
     // a key that got its first picture, or lost it: something was put on the deck in OpenDeck's window, or taken off
-    const known = this.#slots.some((s) => `${s.control}:${s.index}` === slotKey(controller, index));
-    if (Boolean(image) !== known) this.#describeSoon();
+    if (Boolean(image) !== this.#here.has(slotKey(controller, index))) this.#describeSoon();
   }
 
   #picture(name, image) {
@@ -424,39 +447,58 @@ export class LinkedDeck {
     return this.#devices.get(id)?.name ?? id;
   }
 
-  /** What is on the deck now, read from its profile file, and told to HubDeck. */
+  /** What HubDeck is told of an action on the deck. */
+  #slot(instance, controller, position, names, made) {
+    return {
+      control: controller === "Encoder" ? "dial" : "key",
+      index: position,
+      action: instance.action.uuid,
+      name: instance.action.name,
+      plugin: names.get(instance.action.plugin) ?? instance.action.plugin,
+      title: OpenDeckFiles.titleOf(instance),
+      summary: summary(instance),
+      settings: Boolean(instance.action.property_inspector),
+      made: Boolean(made),
+      from: made?.from ? { ...made.from, deviceName: this.#deviceName(made.from.device), where: slotName(made.from.controller, made.from.position) } : null,
+    };
+  }
+
+  /**
+   * What is on the deck now, read from its profile file, and told to HubDeck: what the profile
+   * OpenDeck shows has. While that is not the one picks are put on, the keys made here are told of
+   * instead at their places (`elsewhere`), with what to do for them to run: a HubDeck control names
+   * a place, and what the shown profile has there is not what was picked for it.
+   */
   async #describe() {
     if (this.#changing) return;
     const id = this.#device.id;
-    const profileId = await this.#files.selected(id);
-    const profile = await this.#files.profile(id, profileId);
+    const shown = await this.#files.selected(id);
+    const home = await this.#home(id);
     const names = await this.#pluginNames();
     const slots = [];
-    for (const [list, controller] of [
-      [profile?.keys ?? [], "Keypad"],
-      [profile?.sliders ?? [], "Encoder"],
-    ]) {
-      for (const [position, instance] of list.entries()) {
-        if (!instance) continue;
-        const made = this.#made[slotKey(controller, position)];
-        const mine = made && made.action === instance.action.uuid ? made : null;
-        slots.push({
-          control: controller === "Encoder" ? "dial" : "key",
-          index: position,
-          action: instance.action.uuid,
-          name: instance.action.name,
-          plugin: names.get(instance.action.plugin) ?? instance.action.plugin,
-          title: OpenDeckFiles.titleOf(instance),
-          summary: summary(instance),
-          settings: Boolean(instance.action.property_inspector),
-          made: Boolean(mine),
-          from: mine?.from ? { ...mine.from, deviceName: this.#deviceName(mine.from.device), where: slotName(mine.from.controller, mine.from.position) } : null,
-        });
+    const here = new Set();
+    for (const profileId of new Set([home, shown])) {
+      const profile = await this.#files.profile(id, profileId);
+      for (const [list, controller] of [
+        [profile?.keys ?? [], "Keypad"],
+        [profile?.sliders ?? [], "Encoder"],
+      ]) {
+        for (const [position, instance] of list.entries()) {
+          if (!instance) continue;
+          const made = profileId === home ? this.#made[slotKey(controller, position)] : null;
+          const mine = made && made.action === instance.action.uuid ? made : null;
+          const slot = this.#slot(instance, controller, position, names, mine);
+          if (profileId === shown) {
+            here.add(slotKey(controller, position));
+            if (!slots.some((s) => s.control === slot.control && s.index === slot.index)) slots.push(slot);
+          } else if (mine) slots.push({ ...slot, summary: `Runs once the profile "${home}" is chosen in OpenDeck, which shows "${shown}"`, elsewhere: notShown(home, shown) });
+        }
       }
     }
     this.#slots = slots;
-    this.#link?.send({ type: "slots", slots, profile: profileId });
-    this.#debug(`the deck has ${slots.length} actions (profile ${profileId})`);
+    this.#here = here;
+    this.#link?.send({ type: "slots", slots, profile: shown });
+    this.#debug(`the deck has ${slots.length} actions (profile ${shown})`);
   }
 
   async #up() {
@@ -489,6 +531,13 @@ export class LinkedDeck {
   #fromHubDeck(m) {
     const index = Number(m.index);
     const id = this.#device.id;
+    // What was picked is on another profile than the one OpenDeck shows: OpenDeck would run whatever
+    // that one has at the place. Only the release of a push from before still goes to OpenDeck.
+    const elsewhere = ["key", "dial"].includes(m.type) ? this.#slotAt(m.type, index)?.elsewhere : null;
+    if (elsewhere && !this.#down.has(`${m.type}:${index}`)) {
+      if (m.type === "key" ? m.down : m.event === "down") this.#pressed(m.type, index);
+      return this.#debug(`from HubDeck: ${m.type} ${index + 1} does not run: ${elsewhere}`);
+    }
     if (m.type === "key") {
       if (!Number.isInteger(index) || index < 0 || index >= this.#device.rows * this.#device.columns) return this.#debug(`from HubDeck: no key ${m.index}`);
       this.#debug(`from HubDeck: key ${index + 1} ${m.down ? "down" : "up"}`);
@@ -533,10 +582,14 @@ export class LinkedDeck {
     }
   }
 
+  #slotAt(control, index) {
+    return this.#slots.find((s) => s.control === control && s.index === index);
+  }
+
   /** Tell HubDeck's side what became of a press: OpenDeck itself says nothing about a press of a key with no action. */
   #pressed(control, index) {
-    const slot = this.#slots.find((s) => s.control === control && s.index === index);
-    this.#link?.send({ type: "pressed", control, index, ok: Boolean(slot), name: slot?.name });
+    const slot = this.#slotAt(control, index);
+    this.#link?.send({ type: "pressed", control, index, ok: Boolean(slot) && !slot.elsewhere, name: slot?.name, ...(slot?.elsewhere ? { why: `"${slot.name}" does not run now: ${slot.elsewhere}` } : {}) });
     if (!slot) this.#debug(`from HubDeck: ${control} ${index + 1} has no action in OpenDeck; the press does nothing`);
   }
 
@@ -690,6 +743,7 @@ export class LinkedDeck {
    * `{kind: "set", source: {device, profile, controller, position, action}}`: a copy of that key;
    * `{kind: "any", plugin, action, prefer: "key" | "dial"}`: a new instance of that action;
    * `again: {control, index}` with `kind: "set"`: that copy made anew from its original.
+   * The answer's `note` is something the owner has to know of a pick that went through.
    */
   #place(m) {
     const work = this.#chain.then(() => this.#placeNow(m));
@@ -711,11 +765,12 @@ export class LinkedDeck {
       controller = source.controller;
       // the same key picked for another HubDeck control: one copy for both
       if (!m.again) {
-        const had = Object.entries(this.#made).find(([name, made]) => sameSource(made.from, source) && this.#slots.some((slot) => `${slot.control}:${slot.index}` === name && slot.action === source.action));
+        const here = await this.#files.profile(this.#device.id, await this.#home(this.#device.id));
+        const had = Object.entries(this.#made).find(([name, made]) => sameSource(made.from, source) && at(here, name)?.action.uuid === source.action);
         if (had) {
           const [control, index] = had[0].split(":");
           this.#debug(`${slotName(controller, source.position)} of ${source.device} is on the deck already (${had[0]})`);
-          return { control, index: Number(index), reused: true, slot: this.#slots.find((slot) => `${slot.control}:${slot.index}` === had[0]) };
+          return { control, index: Number(index), reused: true, ...(await this.#placed(control, Number(index))) };
         }
       }
     } else if (m.kind === "any") {
@@ -728,17 +783,20 @@ export class LinkedDeck {
       if (!fresh.controllers.includes(controller)) throw new DeckError("gone", `${fresh.name} is for neither keys nor dials.`);
     } else throw new DeckError("error", `unknown kind of pick ${m.kind}`);
 
+    let original = null;
+    let unsure = "";
+    if (source) {
+      const profile = await this.#files.profile(source.device, source.profile);
+      original = (source.controller === "Encoder" ? profile?.sliders : profile?.keys)?.[source.position];
+      if (!original || original.action.uuid !== source.action) throw new DeckError("gone", `${slotName(source.controller, source.position)} of ${this.#deviceName(source.device)} (profile ${source.profile}) no longer has that action in OpenDeck.`);
+      unsure = await this.#asNow(source, original);
+    }
+
     const used = await this.#used();
-    const result = await this.#change(async (next) => {
+    const result = await this.#change(async (next, others) => {
       const list = controller === "Encoder" ? next.sliders : next.keys;
       const control = controller === "Encoder" ? "dial" : "key";
-      let instance;
-      if (source) {
-        const profile = await this.#files.profile(source.device, source.profile);
-        const original = (source.controller === "Encoder" ? profile?.sliders : profile?.keys)?.[source.position];
-        if (!original || original.action.uuid !== source.action) throw new DeckError("gone", `${slotName(source.controller, source.position)} of ${this.#deviceName(source.device)} (profile ${source.profile}) no longer has that action in OpenDeck.`);
-        instance = (position) => this.#files.copyOf(source.device, source.profile, original, controller, position);
-      } else instance = (position) => OpenDeckFiles.newInstance(fresh, controller, position);
+      const instance = (position) => (original ? this.#files.copyOf(source.device, source.profile, original, controller, position) : OpenDeckFiles.newInstance(fresh, controller, position));
 
       // keys this file made that no HubDeck control uses any more are taken off (only when HubDeck said which are used)
       if (used) {
@@ -756,8 +814,9 @@ export class LinkedDeck {
         position = Number(m.again.index);
         if (!this.#made[`${control}:${position}`]) throw new DeckError("gone", "That key was not made by Deck Link.");
       } else {
-        position = list.findIndex((slot) => slot === null);
-        if (position < 0) position = list.length;
+        // free on every profile of the deck: a press names the place, not the profile
+        position = 0;
+        while ([next, ...others].some((profile) => at(profile, `${control}:${position}`))) position++;
         if (position >= (controller === "Encoder" ? MAX_DIALS : MAX_ROWS * DEVICE.columns)) throw new DeckError("full", `Deck Link's deck in OpenDeck is full (${list.length} ${control}s): free some by setting HubDeck controls to something else.`);
       }
       while (list.length <= position) list.push(null);
@@ -766,25 +825,58 @@ export class LinkedDeck {
       return { control, index: position, action: list[position].action.uuid, name: list[position].action.name };
     });
     // OpenDeck read the file and saved it again: is the new key in it?
-    const profile = await this.#files.profile(this.#device.id, await this.#files.selected(this.#device.id)).catch(() => null);
-    const there = (result.control === "dial" ? profile?.sliders : profile?.keys)?.[result.index];
-    if (!there || there.action.uuid !== result.action) {
+    const profile = await this.#files.profile(this.#device.id, await this.#home(this.#device.id)).catch(() => null);
+    if (at(profile, `${result.control}:${result.index}`)?.action.uuid !== result.action) {
       delete this.#made[`${result.control}:${result.index}`];
       this.#saveGlobal();
       throw new DeckError("dropped", `OpenDeck did not keep ${result.name} on Deck Link's deck (is its plugin still installed in OpenDeck?).`);
     }
     this.#log(`put ${result.name} on ${result.control} ${result.index + 1} of the deck "${this.#device.name}" (${source ? `a copy of ${slotName(source.controller, source.position).toLowerCase()} of ${this.#deviceName(source.device)}, profile ${source.profile}` : "a new one"}).`);
-    return { control: result.control, index: result.index, reused: false, slot: this.#slots.find((slot) => slot.control === result.control && slot.index === result.index) };
+    if (unsure) this.#log(unsure);
+    const { slot, note } = await this.#placed(result.control, result.index);
+    return { control: result.control, index: result.index, reused: false, slot, ...(note || unsure ? { note: [note, unsure].filter(Boolean).join(" ") } : {}) };
+  }
+
+  /**
+   * Give `instance`, read from the profile file, the settings the key and the actions in it have
+   * now: OpenDeck writes changed settings into the file up to 30 s later (src-tauri/src/main.rs
+   * `SAVE_PROBE`). Returns what to tell the owner when OpenDeck does not say them, else "".
+   */
+  async #asNow(source, instance) {
+    // a deck that is not there: OpenDeck saved its profile when it went
+    if (!this.#devices.has(source.device)) return "";
+    const all = [instance, ...(instance.children ?? [])];
+    const live = await Promise.all(all.map((i) => this.#settingsNow(`${source.device}.${source.profile}.${i.context}`)));
+    for (const [i, { settings }] of live.entries()) if (settings !== undefined) all[i].settings = settings;
+    if (live.every((now) => "settings" in now)) return "";
+    const key = `${slotName(source.controller, source.position).toLowerCase()} of ${this.#deviceName(source.device)}`;
+    return `${live.some((now) => now.held) ? `OpenDeck's own window has the settings of ${key} open` : `OpenDeck did not say the settings of ${key}`}, so this copy has them as OpenDeck last saved them, which it does every 30 seconds. If you changed that key just now, wait half a minute and use "Update from the original".`;
+  }
+
+  /** A key made here, for the answer to its pick: `{slot}`, and a `note` when OpenDeck shows another profile of the deck. */
+  async #placed(control, index) {
+    const id = this.#device.id;
+    const home = await this.#home(id);
+    const shown = await this.#files.selected(id);
+    const name = `${control}:${index}`;
+    const instance = at(await this.#files.profile(id, home), name);
+    const slot = this.#slots.find((s) => `${s.control}:${s.index}` === name && s.made) ?? this.#slot(instance, control === "dial" ? "Encoder" : "Keypad", index, await this.#pluginNames(), this.#made[name]);
+    if (home === shown) return { slot };
+    const why = notShown(home, shown);
+    this.#log(`${instance.action.name} (${control} ${index + 1}) does not run now: ${why}`);
+    return { slot, note: `"${slot.title || slot.name}" does not run yet: ${why}` };
   }
 
   /**
    * Change what is on the deck: take the deck away from OpenDeck (it saves the profile), let
-   * `change({keys, sliders})` edit a copy of the profile, write it as the profile of the deck's
-   * next id and add that deck. When anything fails, the deck comes back as it was.
+   * `change({keys, sliders}, others)` edit the profile picks are put on (`others`: the deck's other
+   * profiles, only to look at), write the deck with all its profiles under its next id and add
+   * that deck. When anything fails, the deck comes back as it was, from its own files, which this
+   * leaves alone.
    */
   async #change(change) {
     const old = { ...this.#device };
-    const profileId = await this.#files.selected(old.id);
+    const made = { ...this.#made };
     this.#changing = true;
     this.#released("an action is being put on the deck");
     this.#od.deregisterDevice(old.id);
@@ -793,36 +885,38 @@ export class LinkedDeck {
       this.#od.registerDevice(old);
       throw new DeckError("opendeck", "OpenDeck did not answer when Deck Link took its deck away to change it; nothing was changed.");
     }
-    let device;
+    let device = null;
     let result;
     try {
-      const had = (await this.#files.profile(old.id, profileId)) ?? { keys: [], sliders: [] };
-      const next = { keys: [], sliders: [] };
-      for (const [from, to, controller] of [
-        [had.keys, next.keys, "Keypad"],
-        [had.sliders, next.sliders, "Encoder"],
-      ]) {
-        for (const [position, instance] of from.entries()) to.push(instance ? await this.#files.copyOf(old.id, profileId, instance, controller, position) : null);
-      }
-      result = await change(next);
-      const rows = Math.min(MAX_ROWS, Math.max(DEVICE.rows, Math.ceil(next.keys.length / DEVICE.columns)));
-      const encoders = Math.min(MAX_DIALS, Math.max(DEVICE.encoders, next.sliders.length));
+      const home = await this.#home(old.id);
+      const had = (await this.#files.profile(old.id, home)) ?? { keys: [], sliders: [] };
+      const others = [...(await this.#profilesOf(old.id))].filter(([profileId]) => profileId !== home).map(([, profile]) => profile);
+      const next = { keys: [...had.keys], sliders: [...had.sliders] };
+      result = await change(next, others);
+      const { rows, encoders } = sizeFor([next, ...others]);
       while (next.keys.length < rows * DEVICE.columns) next.keys.push(null);
       while (next.sliders.length < encoders) next.sliders.push(null);
       // an id OpenDeck's window has not seen: after every one this deck had
       let id = nextDeckId(old.id);
       for (const d of await this.#files.devices()) if (isOwnDeck(d.id) && d.id !== old.id && Number(d.id.split("-")[2] ?? 1) >= Number(id.split("-")[2])) id = nextDeckId(d.id);
+      try {
+        await this.#files.writeOwnDeck(id, { from: old.id, profile: home, had, next });
+      } catch (e) {
+        await this.#files.forgetOwnDeck(id).catch(() => {});
+        throw e;
+      }
       device = { ...DEVICE, id, rows, encoders };
-      await this.#files.writeOwnProfile(id, "Default", next);
       this.#coming = { id, early: [] };
       this.#od.registerDevice(device);
       if (!(await this.#waitFor(`here ${id}`))) {
-        await this.#files.forgetOwnDeck(id).catch(() => {});
+        // should OpenDeck take it after all, it is taken away again: OpenDeck does one message after the other
+        this.#od.deregisterDevice(id);
         throw new DeckError("opendeck", "OpenDeck did not take Deck Link's changed deck; the deck is as it was.");
       }
     } catch (e) {
       this.#changing = false;
       this.#coming = null;
+      this.#made = made;
       this.#od.registerDevice(old);
       throw e;
     }
@@ -843,8 +937,15 @@ export class LinkedDeck {
     }, 2500);
     settle.unref?.();
     this.#saveGlobal();
+    const kept = await this.#files.profiles(device.id);
     for (const d of await this.#files.devices()) {
       if (!isOwnDeck(d.id) || d.id === old.id || d.id === device.id) continue;
+      // Deck Link up to 0.4.1 took only the shown profile along: what is only there is not thrown away
+      const only = d.profiles.filter((p) => !kept.includes(p));
+      if (only.length) {
+        this.#debug(`the files of ${d.id} stay: only they have the profile ${only.join(", ")}`);
+        continue;
+      }
       await this.#files.forgetOwnDeck(d.id).catch((e) => this.#debug(`could not take away ${d.id}: ${e?.message ?? e}`));
     }
     this.#debug(`the deck is ${device.id} now (${device.rows} x ${device.columns} keys, ${device.encoders} dials); it was ${old.id}`);
@@ -860,12 +961,15 @@ export class LinkedDeck {
    * up to 30 s behind): `{settings}`, or `{held: true}` when OpenDeck closes the connection at
    * once, which it does when the instance's settings page is registered already: OpenDeck's own
    * window opens the pages of every action of the deck it shows (src-tauri/src/events/mod.rs
-   * `register_plugin`; src/components/PropertyInspectorView.svelte).
+   * `register_plugin`; src/components/PropertyInspectorView.svelte). Before its answer OpenDeck
+   * sends what it kept for the page while none was open, settings the plugin saved earlier among
+   * it, so the last ones that come count.
    */
   #settingsNow(context) {
     return new Promise((resolve) => {
       let done = false;
       const answer = {};
+      let quiet;
       const socket = new WebSocket(`ws://127.0.0.1:${this.#od.port}`);
       const finish = () => {
         if (done) return;
@@ -887,7 +991,8 @@ export class LinkedDeck {
           const m = JSON.parse(String(event.data));
           if (m.event === "didReceiveSettings") {
             answer.settings = m.payload?.settings;
-            socket.close();
+            clearTimeout(quiet);
+            quiet = setTimeout(() => socket.close(), QUIET_MS);
           }
         } catch {}
       });
@@ -910,8 +1015,11 @@ export class LinkedDeck {
     const controller = m.control === "dial" ? "Encoder" : "Keypad";
     const index = Number(m.index);
     const profileId = await this.#files.selected(this.#device.id);
+    const elsewhere = this.#slotAt(m.control === "dial" ? "dial" : "key", index)?.elsewhere;
+    // OpenDeck would take its settings but save them with the profile it shows (store/profiles.rs `mark_profile_stale`)
+    if (elsewhere) throw new DeckError("elsewhere", elsewhere);
     const profile = await this.#files.profile(this.#device.id, profileId);
-    const instance = (controller === "Encoder" ? profile?.sliders : profile?.keys)?.[index];
+    const instance = at(profile, slotKey(controller, index));
     if (!instance) throw new DeckError("gone", `${slotName(controller, index)} of Deck Link's deck has no action in OpenDeck.`);
     if (!instance.action.property_inspector) return { none: true, name: instance.action.name };
     const config = this.#files.folder();

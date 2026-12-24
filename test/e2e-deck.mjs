@@ -5,7 +5,7 @@
 // HubDeck's local API beside them (`FakeHubDeck`). Run with `npm test`.
 
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -13,7 +13,8 @@ import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
 
 import { ACTION_UUID, FakeOpenDeck, PLUGIN_UUID, STANDIN_PLUGIN, furnishConfig, said } from "./fake-opendeck.mjs";
-import { FakeHubDeck, FakePluginHost, placeOf } from "./fake-hubdeck.mjs";
+import { FakeHubDeck, FakePluginHost, TINY_PNG, placeOf } from "./fake-hubdeck.mjs";
+import { LinkServer } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/link.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sdSource = join(here, "..", "for-opendeck", PLUGIN_UUID);
@@ -128,6 +129,238 @@ async function pick(context, what) {
   return answer;
 }
 const fromSet = (position, action, extra = {}) => ({ kind: "set", source: { device: "sd-TEST", profile: "Default", controller: "Keypad", position, action, ...extra } });
+
+/**
+ * The OpenDeck plugin alone, with this test at the other end of its link in place of HubDeck's
+ * plugin: `ask` sends what a HubDeck half would and gives the answer as it comes over the link,
+ * `got` holds everything the plugin sent. Each has an OpenDeck config folder of its own.
+ */
+let alone = null;
+async function aloneWith(name, prepare = () => {}, env = {}) {
+  const folder = join(scratch, name);
+  const at = (alone = { config: join(folder, "opendeck"), data: join(folder, "hubdeck"), got: [], kept: {} });
+  const plugin = furnishConfig(at.config, { source: sdSource });
+  mkdirSync(join(at.data, "plugins", `${HD}.sdPlugin`), { recursive: true });
+  writeFileSync(join(at.data, "plugins", `${HD}.sdPlugin`, "manifest.json"), JSON.stringify({ UUID: HD, Actions: [] }));
+  mkdirSync(join(at.data, "deck-link"));
+  prepare(at);
+  at.link = await new LinkServer({ folder: join(at.data, "deck-link") }).start();
+  at.link.on("message", (m) => at.got.push(m));
+  at.start = async () => {
+    at.od = await new FakeOpenDeck({ quiet, config: at.config }).start();
+    at.od.global = at.kept;
+    at.od.spawnPlugin({ folder: plugin, env: { DECKLINK_HUBDECK_FOLDER: at.data, DECKLINK_OPENDECK_FOLDER: at.config, DECKLINK_DEBUG: "1", DECKLINK_LINK_MS: "200", ...env } });
+    const n = at.got.length;
+    await at.od.until(() => at.got.slice(n).some((m) => m.type === "slots"), "the link and the deck's list");
+  };
+  at.stop = async () => {
+    at.kept = at.od.global;
+    await at.od.stop();
+  };
+  at.end = async () => {
+    alone = null;
+    await at.od?.stop();
+    await at.link.close();
+  };
+  let id = 0;
+  at.ask = async (message, answer) => {
+    at.link.send({ ...message, id: ++id });
+    const mine = id;
+    await at.od.until(() => at.got.some((m) => m.type === answer && m.id === mine), `${answer} for ${JSON.stringify(message).slice(0, 80)}`, 16000);
+    return at.got.find((m) => m.type === answer && m.id === mine);
+  };
+  /** Pick a key of the Stream Deck "sd-TEST". */
+  at.pick = (position, action, extra = {}) => at.ask({ type: "place", ...fromSet(position, action), ...extra }, "placed");
+  at.dev = () => [...at.od.devices.keys()].find((d) => d.startsWith("vd-hubdeck"));
+  at.file = (profile, device = at.dev()) => json(join(at.config, "profiles", device, `${profile}.json`));
+  at.last = (type) => at.got.findLast((m) => m.type === type);
+  at.events = (n, where) => at.od.otherEvents.slice(n).filter((e) => e.where === `${at.dev()}.${where}` && /^(key|dial)/.test(e.event));
+  await at.start();
+  return at;
+}
+
+/** Checks of lib/deck.mjs (the OpenDeck half) by itself. */
+async function openDeckHalfAlone() {
+  const red = `data:image/png;base64,${TINY_PNG}`;
+
+  await check("Deck Link's deck with a second profile shown: a pick takes every profile, their pictures and the shown one along, goes on Default, and says why it does not run yet", async () => {
+    const a = await aloneWith("profiles", ({ config: c }) => {
+      const file = join(c, "profiles", "sd-TEST", "Default.json");
+      const profile = json(file);
+      profile.keys[0].states[0].image_override = "0-user.png";
+      writeFileSync(file, JSON.stringify(profile));
+      mkdirSync(join(c, "images", "sd-TEST", "Default", "Keypad.0.0"), { recursive: true });
+      writeFileSync(join(c, "images", "sd-TEST", "Default", "Keypad.0.0", "0-user.png"), Buffer.from(TINY_PNG, "base64"));
+    });
+    const picture = (profile, context, name) => join(a.config, "images", a.dev(), ...profile.split("/"), context, name);
+    assert.deepEqual([(await a.pick(0, LAMP)).index, a.dev()], [0, "vd-hubdeck-2"]);
+    assert.ok(existsSync(picture("Default", "Keypad.0.0", "0-user.png")), "the copy has the key's own picture");
+    // the owner makes a second profile of the deck in OpenDeck's window, in a folder, and puts two actions on it
+    a.od.selectProfile(a.dev(), "Fun/Games");
+    a.od.place({ device: a.dev(), position: 1, name: "Scene" });
+    a.od.slots.get(`${a.dev()}.Keypad.1`).json = { ...a.file("Fun/Games").keys[1], settings: { scene: 2 }, states: [{ ...a.file("Fun/Games").keys[1].states[0], image: red }] };
+    a.od.place({ device: a.dev(), controller: "Encoder", position: 3, name: "Zoom" });
+    await a.od.until(() => a.last("slots").slots.length === 3, () => JSON.stringify(a.last("slots")));
+    assert.deepEqual(a.last("slots").slots.map((s) => [s.control, s.index, s.name, s.made]).sort(), [["dial", 3, "Zoom", false], ["key", 0, "Lamp", true], ["key", 1, "Scene", false]]);
+    assert.equal(a.last("slots").slots.find((s) => s.name === "Lamp").summary, 'Runs once the profile "Default" is chosen in OpenDeck, which shows "Fun/Games"');
+    a.link.send({ type: "key", index: 0, down: true });
+    a.link.send({ type: "key", index: 0, down: false });
+    await a.od.until(() => a.last("pressed"), "what became of the press");
+    assert.deepEqual([a.last("pressed").ok, a.last("pressed").why], [false, '"Lamp" does not run now: it is on the profile "Default" of the deck "HubDeck (Deck Link)", and OpenDeck shows the profile "Fun/Games" of that deck. It runs once you choose "Default" for that deck in OpenDeck\'s window.']);
+    const inspector = await a.ask({ type: "inspect", control: "key", index: 0 }, "inspector");
+    assert.deepEqual([inspector.ok, inspector.problem], [false, "elsewhere"]);
+
+    // two picks: with the second one, the files of the deck the first one left are taken away
+    for (const [what, index] of [[{ kind: "set", ...fromSet(3, VOLUME) }, 2], [{ kind: "any", plugin: STANDIN_PLUGIN, action: LAMP }, 3]]) {
+      const [first, second] = [a.file("Default"), a.file("Fun/Games")];
+      const answer = await a.ask({ type: "place", ...what }, "placed");
+      assert.deepEqual([answer.ok, answer.index, answer.slot.index], [true, index, index], "a place that is free on both profiles");
+      assert.match(answer.note, /^"(Volume|Lamp)" does not run yet: it is on the profile "Default" .* and OpenDeck shows the profile "Fun\/Games" of that deck\./);
+      assert.deepEqual([a.od.profiles(a.dev()).sort(), a.od.shown(a.dev())], [["Default", "Fun/Games"], "Fun/Games"]);
+      const added = a.file("Default");
+      assert.equal(added.keys[index].action.uuid, answer.slot.action);
+      assert.deepEqual({ ...added, keys: added.keys.with(index, null) }, first, "the rest of the first profile as it was");
+      assert.deepEqual(a.file("Fun/Games"), second, "the second profile as it was");
+      assert.deepEqual([first.keys[0].states[0].image_override, second.keys[1].states[0].image, second.keys[1].settings], ["0-user.png", "0.png", { scene: 2 }]);
+      assert.deepEqual([picture("Default", "Keypad.0.0", "0-user.png"), picture("Fun/Games", "Keypad.1.0", "0.png")].map((f) => readFileSync(f, "base64")), [TINY_PNG, TINY_PNG], "their pictures too");
+    }
+    assert.deepEqual([a.dev(), readdirSync(join(a.config, "profiles")).filter((f) => f.startsWith("vd-")).sort()], ["vd-hubdeck-4", ["vd-hubdeck-3", "vd-hubdeck-3.json", "vd-hubdeck-4", "vd-hubdeck-4.json"]]);
+
+    // the key picked first is known though its profile is not the shown one
+    const again = await a.pick(0, LAMP);
+    assert.deepEqual([again.reused, again.index, again.slot.name, /does not run yet/.test(again.note)], [true, 0, "Lamp", true]);
+    const updated = await a.pick(0, LAMP, { again: { control: "key", index: 0 } });
+    assert.deepEqual([updated.ok, updated.index, a.file("Default").keys[0].settings, a.od.shown(a.dev())], [true, 0, { room: "desk" }, "Fun/Games"]);
+    // the owner puts an action on the second profile where the first has a copy, of the same kind: a
+    // control set to the copy does not run that one instead, and says why
+    a.od.place({ device: a.dev(), position: 0, name: "Lamp", settings: { room: "another" } });
+    a.od.place({ device: a.dev(), position: 2, name: "Scene" });
+    await sleep(700);
+    assert.deepEqual(a.last("slots").slots.filter((s) => s.elsewhere).map((s) => [s.index, s.name, s.made]), [[0, "Lamp", true], [2, "Volume", true], [3, "Lamp", true]]);
+    for (const index of [0, 2, 3]) {
+      const [events, answers] = [a.od.otherEvents.length, a.got.length];
+      for (const down of [true, false]) a.link.send({ type: "key", index, down });
+      await a.od.until(() => a.got.slice(answers).some((m) => m.type === "pressed"), "what became of the press");
+      assert.deepEqual([a.last("pressed").index, a.last("pressed").ok, / does not run now: it is on the profile "Default" /.test(a.last("pressed").why)], [index, false, true]);
+      await sleep(100);
+      assert.deepEqual(a.od.otherEvents.slice(events), [], "nothing ran");
+    }
+    a.link.send({ type: "key", index: 1, down: true });
+    a.link.send({ type: "key", index: 1, down: false });
+    await a.od.until(() => a.last("pressed").index === 1, "a press of the owner's own action there");
+    assert.equal(a.last("pressed").ok, true);
+    // the owner chooses Default: everything picked runs, each control its own copy, and a pick has nothing to add
+    a.od.selectProfile(a.dev(), "Default");
+    await a.od.until(() => a.last("slots").profile === "Default" && a.last("slots").slots.every((s) => !/^Runs once/.test(s.summary)), "the deck's list");
+    const seen = a.od.otherEvents.length;
+    for (const index of [0, 2, 3]) for (const down of [true, false]) a.link.send({ type: "key", index, down });
+    await a.od.until(() => a.od.otherEvents.slice(seen).filter((e) => e.event === "keyUp").length === 3, "three presses");
+    assert.deepEqual(a.od.otherEvents.slice(seen).filter((e) => e.event === "keyDown").map((e) => [e.where, e.name, e.settings]), [
+      [`${a.dev()}.Keypad.0`, "Lamp", { room: "desk" }],
+      [`${a.dev()}.Keypad.2`, "Volume", a.file("Default").keys[2].settings],
+      [`${a.dev()}.Keypad.3`, "Lamp", {}],
+    ]);
+    assert.equal((await a.pick(0, LAMP)).note, undefined);
+    assert.deepEqual(a.od.dropped, []);
+    await a.end();
+  });
+
+  await check("Deck Link's deck cannot be put back changed: it comes back as it was, with all its profiles, and the next pick goes through", async () => {
+    const a = await aloneWith("half-way");
+    await a.pick(0, LAMP);
+    a.od.selectProfile(a.dev(), "Games");
+    a.od.place({ device: a.dev(), position: 1, name: "Scene" });
+    const was = [a.dev(), JSON.stringify([a.file("Default"), a.file("Games")]), JSON.stringify(a.od.global)];
+    a.od.refusesNew = true;
+    const answer = await a.pick(3, VOLUME);
+    assert.deepEqual([answer.ok, answer.problem, answer.message], [false, "opendeck", "OpenDeck did not take Deck Link's changed deck; the deck is as it was."]);
+    await a.od.until(() => a.dev() === was[0], "the deck back");
+    assert.deepEqual([JSON.stringify([a.file("Default"), a.file("Games")]), JSON.stringify(a.od.global)], was.slice(1));
+    a.od.refusesNew = false;
+    assert.equal((await a.pick(0, LAMP)).reused, true, "the copy made before is still known");
+    // a second profile with more keys than the first: the deck is made for the larger one, and nothing is cut off
+    for (let i = 0; i < 24; i++) if (i !== 1) a.od.place({ device: a.dev(), position: i, name: `Scene ${i}` });
+    assert.deepEqual([(await a.pick(3, VOLUME)).index, a.od.devices.get(a.dev()).rows], [24, 4]);
+    assert.deepEqual([a.file("Games").keys.filter(Boolean).length, a.file("Default").keys.filter(Boolean).map((k) => k.action.name)], [24, ["Lamp", "Volume"]]);
+    await a.end();
+  });
+
+  await check("Deck Link's deck, its first profile renamed in OpenDeck's window: picks go on with the renamed one; an older deck with a profile that is only there is not thrown away", async () => {
+    const a = await aloneWith("renamed", (at) => {
+      // as 0.4.1 left it: the deck before the one in use had a profile that was not taken along
+      for (const [id, profiles] of [["vd-hubdeck-6", ["Default", "Lost"]], ["vd-hubdeck-7", ["Default"]]]) {
+        mkdirSync(join(at.config, "profiles", id), { recursive: true });
+        for (const p of profiles) writeFileSync(join(at.config, "profiles", id, `${p}.json`), JSON.stringify({ keys: [], sliders: [], infobars: [] }));
+      }
+      at.kept = { deck: { id: "vd-hubdeck-7", previous: "vd-hubdeck-6" }, made: {} };
+    });
+    await a.pick(0, LAMP);
+    assert.equal(a.dev(), "vd-hubdeck-8");
+    assert.ok(existsSync(join(a.config, "profiles", "vd-hubdeck-6", "Lost.json")), "kept: nothing else has that profile");
+    a.od.selectProfile(a.dev(), "Games");
+    renameSync(join(a.config, "profiles", a.dev(), "Default.json"), join(a.config, "profiles", a.dev(), "Main.json"));
+    a.od.selectProfile(a.dev(), "Main");
+    const answer = await a.pick(3, VOLUME);
+    assert.deepEqual([answer.ok, answer.index, answer.note], [true, 1, undefined]);
+    assert.deepEqual([a.od.profiles(a.dev()).sort(), a.file("Main").keys.filter(Boolean).map((k) => k.action.name)], [["Games", "Main"], ["Lamp", "Volume"]]);
+    a.od.selectProfile(a.dev(), "Games");
+    assert.equal((await a.pick(0, LAMP)).reused, true);
+    assert.equal((await a.ask({ type: "place", kind: "any", plugin: STANDIN_PLUGIN, action: LAMP }, "placed")).index, 2);
+    assert.equal(a.file("Main").keys.filter(Boolean).length, 3, "also while another one is shown");
+    await a.end();
+  });
+
+  await check("a key edited less than 30 s before it is picked: its copy has the settings OpenDeck has now, not those in the file; when OpenDeck's window holds them, the answer says what to do", async () => {
+    const a = await aloneWith("just-edited", ({ config: c }) => {
+      const file = join(c, "profiles", "sd-TEST", "Default.json");
+      const profile = json(file);
+      const child = (index) => ({ ...profile.keys[0], context: `Keypad.4.${index}`, settings: { step: index } });
+      profile.keys[4] = { ...profile.keys[3], context: "Keypad.4.0", action: { ...profile.keys[3].action, name: "Multi Action", uuid: "opendeck.multiaction", plugin: "opendeck" }, children: [child(1), child(3)] };
+      writeFileSync(file, JSON.stringify(profile));
+    });
+    const key = "sd-TEST.Default.Keypad.0.0";
+    a.od.unsaved.set(key, { room: "attic" });
+    const answer = await a.pick(0, LAMP);
+    assert.deepEqual([answer.ok, answer.note, a.file("Default").keys[0].settings], [true, undefined, { room: "attic" }]);
+    await a.od.until(() => !a.od.pageSockets.size, "the page's place left to OpenDeck's window");
+    // a multi action: the settings of the actions in it are their own
+    a.od.unsaved.set("sd-TEST.Default.Keypad.4.3", { step: "now" });
+    const multi = await a.pick(4, "opendeck.multiaction");
+    assert.deepEqual([multi.ok, a.file("Default").keys[multi.index].children.map((c) => c.settings)], [true, [{ step: 1 }, { step: "now" }]]);
+    // OpenDeck's window shows that key's profile, so it holds its settings page
+    a.od.windowShows = "sd-TEST";
+    a.od.unsaved.set(key, { room: "cellar" });
+    const again = { again: { control: "key", index: 0 } };
+    const held = await a.pick(0, LAMP, again);
+    assert.deepEqual([held.ok, a.file("Default").keys[0].settings], [true, { room: "desk" }], "as OpenDeck last saved them");
+    assert.equal(held.note, 'OpenDeck\'s own window has the settings of key 1 of Test deck open, so this copy has them as OpenDeck last saved them, which it does every 30 seconds. If you changed that key just now, wait half a minute and use "Update from the original".');
+    // half a minute later
+    const file = join(a.config, "profiles", "sd-TEST", "Default.json");
+    const profile = json(file);
+    profile.keys[0].settings = a.od.unsaved.get(key);
+    writeFileSync(file, JSON.stringify(profile));
+    await a.pick(0, LAMP, again);
+    assert.deepEqual(a.file("Default").keys[0].settings, { room: "cellar" });
+    // a deck that is not connected: OpenDeck saved it when it went, and has nothing to say
+    const asked = a.od.pagesAsked.length;
+    a.od.send({ event: "deviceDidDisconnect", device: "sd-TEST" });
+    assert.deepEqual([(await a.pick(1, LAMP, { source: { device: "sd-TEST", profile: "Games", controller: "Keypad", position: 1, action: LAMP } })).note, a.od.pagesAsked.length], [undefined, asked]);
+    await a.end();
+  });
+
+  await check("OpenDeck first sends a settings page what it kept for it, old settings among it: the last ones count, for a copy and for the action's own page", async () => {
+    const a = await aloneWith("kept-for-the-page");
+    const earlier = [{ room: "one" }, { room: "two" }];
+    a.od.pageQueues.set("sd-TEST.Default.Keypad.0.0", earlier);
+    assert.equal((await a.pick(0, LAMP)).ok, true);
+    assert.deepEqual(a.file("Default").keys[0].settings, { room: "desk" });
+    a.od.pageQueues.set(`${a.dev()}.Default.Keypad.0.0`, earlier);
+    const inspector = await a.ask({ type: "inspect", control: "key", index: 0 }, "inspector");
+    assert.deepEqual(inspector.actionInfo.payload.settings, { room: "desk" });
+    assert.deepEqual([a.od.pageSockets.size, a.od.pageQueues.size], [0, 0]);
+    await a.end();
+  });
+}
 
 try {
   host = new FakePluginHost({ folder: installed, quiet, restartMs: 600, env: hdEnv });
@@ -1022,13 +1255,16 @@ try {
     await od.until(() => /installed but not running/.test(od.pluginLog.slice(-6).join("\n")), "and waits for it", 3000);
   });
 
+  await openDeckHalfAlone();
+
   console.log(`\nAll ${step} deck checks passed.`);
 } catch (e) {
   console.error(`\nnot ok ${step}:`, e);
-  console.error("\nOpenDeck's plugin's log:\n" + (od?.pluginLog ?? []).map((l) => "  " + l).join("\n"));
+  console.error("\nOpenDeck's plugin's log:\n" + (alone?.od?.pluginLog ?? od?.pluginLog ?? []).map((l) => "  " + l).join("\n"));
   console.error("\nHubDeck's plugin's log:\n" + [...(host?.pluginLog ?? []), ...(host?.logs ?? [])].map((l) => "  " + l).join("\n"));
   process.exitCode = 1;
 } finally {
+  await alone?.end();
   await page?.close().catch(() => {});
   await od?.stop();
   await host?.stop();

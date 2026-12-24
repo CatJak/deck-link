@@ -9,12 +9,12 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { defaultFolders, HUBDECK_ID } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
+import { HubDeck, HUBDECK_ID, anotherUserListens, defaultFolders } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
 import { actionGroups, bindingGroups, choices, controlName, defaultsOf, inputsOf, lookOf, parseControl, pickOf, runBody, shortTitle } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck-lists.mjs";
 import { fieldOf, fieldsOf, nestedActions, paramsForLog, pickLists, shownNow, usedNames } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck-fields.mjs";
 import { keyPicture } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/key-picture.mjs";
 import { parseArgs } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/opendeck.mjs";
-import { DEVICE, HUBDECK_ACTION, HUBDECK_PLUGIN_FOLDER, HUBDECK_PLUGIN_UUID, OLD_HUBDECK_PLUGIN_ID, OWN_PLUGIN, findHubDeckPlugin, isDeckLinkAction } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/deck.mjs";
+import { DEVICE, HUBDECK_ACTION, HUBDECK_PLUGIN_FOLDER, HUBDECK_PLUGIN_UUID, OWN_PLUGIN, findHubDeckPlugin, isDeckLinkAction } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/deck.mjs";
 import { LINK_FILE, LinkClient, LinkServer, proof } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/link.mjs";
 import { OpenDeckFiles, checkedVersion, configFolders, isOwnDeck, nextDeckId, profileProblem, slotName, summary } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/opendeck-files.mjs";
 import { Apps } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/apps.mjs";
@@ -28,6 +28,7 @@ import { RUN_SWITCH, RUN_SWITCH_PLACE, RunSwitch, readRunSwitch, runSwitchLine }
 import { RUN_SWITCH as OD_RUN_SWITCH, RUN_SWITCH_PLACE as OD_RUN_SWITCH_PLACE } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
 import { FakeHubDeck, fixture, placeOf, safeDataUri } from "./fake-hubdeck.mjs";
 import { SettingsPage, listsOf, stateOf } from "./hubdeck-page.mjs";
+import { settingsPage } from "./opendeck-page.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sd = join(root, "for-opendeck", "io.github.catjak.decklink.sdPlugin");
@@ -182,6 +183,63 @@ await test("what the fields pick from: steps, modes, names already used, HubDeck
   assert.equal(paramsForLog({}), "no settings");
 });
 
+/** The lists as the plugin sends them to OpenDeck's settings page (action.mjs, `#listsNow`), from the fixtures. */
+function listsOfFixtures() {
+  const profiles = new Map([fixture.desk, fixture.stream].map((p) => [p.id, p]));
+  return { type: "lists", ok: true, run: "on", hasRun: true, folder: "/hubdeck", bindings: bindingGroups(fixture.profiles, profiles, fixture.catalog), actions: actionGroups(fixture.catalog), choices: choices(fixture.profiles, profiles, fixture.catalog) };
+}
+
+await test("OpenDeck's settings page asks for Spotify's playlists once a field for them is seen, not before", () => {
+  const asked = (page) => page.sent.filter((m) => m.type === "playlists").length;
+  const other = settingsPage({ settings: { action: "core.media", params: { command: "next" } } });
+  other.fromPlugin(listsOfFixtures());
+  other.see();
+  assert.equal(asked(other), 0, "an action without such a field");
+
+  const page = settingsPage({ settings: { action: "spotify.add", params: { playlist: "" } } });
+  page.$("form").parent.hidden = true; // OpenDeck loads the page of every key and shows one
+  page.fromPlugin(listsOfFixtures());
+  page.see();
+  assert.equal(asked(page), 0, "a page nobody sees");
+  page.$("form").parent.hidden = false;
+  page.see();
+  page.see();
+  assert.equal(asked(page), 1);
+  const pick = page.$("form").querySelector(".pick");
+  assert.equal(pick.hidden, true, "nothing to pick from yet");
+  page.fromPlugin({ type: "more", ...pickLists(null, null, { connected: true, playlists: [{ name: "Morning", playlist: "spotify:playlist:1" }] }) });
+  assert.deepEqual([pick.hidden, pick.options.map((o) => o.textContent)], [false, ["Pick…", "Morning"]]);
+});
+
+await test("OpenDeck's settings page: the list is one stop for Tab; arrow keys, Home and End in it; a pick keeps the focus", () => {
+  const page = settingsPage();
+  page.fromPlugin(listsOfFixtures());
+  const rows = () => page.$("list").querySelectorAll(".item");
+  // rows by their number: the page's own objects are far too much to print when a test fails
+  const stops = () => rows().flatMap((r, i) => (r.tabIndex === 0 ? [i] : []));
+  const at = () => rows().indexOf(page.active);
+  const press = (key) => page.active.fire("keydown", { key });
+  assert.ok(rows().length > 20);
+  assert.deepEqual(stops(), [0], "nothing picked: the first row");
+  rows()[0].focus();
+  const seen = ["ArrowUp", "ArrowDown", "ArrowDown", "ArrowUp", "End", "ArrowDown", "Home", "ArrowDown", "ArrowDown"].map((key) => (assert.ok(press(key).defaultPrevented), at()));
+  const last = rows().length - 1;
+  assert.deepEqual(seen, [0, 1, 2, 1, last, last, 0, 1, 2]);
+  assert.equal(press("a").defaultPrevented, false);
+  press("Enter");
+  assert.deepEqual([at(), stops(), rows()[2].getAttribute("aria-selected")], [2, [2], "true"], "picked, and the keyboard is still there");
+  assert.equal(page.messages.at(-1).event, "setSettings");
+  press("ArrowDown");
+  assert.equal(at(), 3);
+  // Tab comes back to the row it left, a list with other rows to the one picked, else to the first
+  page.$("search").focus();
+  assert.deepEqual(stops(), [3]);
+  page.$("tab-actions").click();
+  assert.deepEqual([stops(), page.active.id], [[0], "search"], "the focus is not taken from elsewhere");
+  page.$("tab-bindings").click();
+  assert.deepEqual(stops(), [2]);
+});
+
 await test("a pick and what it sends", () => {
   assert.equal(pickOf({}), null);
   assert.equal(pickOf({ control: "keys.1" }), null, "a binding needs its profile");
@@ -206,6 +264,11 @@ await test("short titles fit a key", () => {
   assert.equal(shortTitle("Tools page"), "Tools\npage");
   assert.equal(shortTitle("Switch to the stream profile"), "Switch\nto the\nstream…");
   assert.equal(shortTitle("abcdefghijklmnop"), "abcdefgh\nijklmnop");
+  // an emoji is one letter and stays whole: at the end of a line, where the title is cut, joined ones, flags
+  assert.equal(shortTitle("abcdefg😀hi"), "abcdefg😀\nhi");
+  assert.equal(shortTitle("one two three four 5678😀😀😀😀😀"), "one two\nthree\nfour…");
+  assert.equal(shortTitle("a b c d e f g h 123456😀😀 i"), "a b c d\ne f g h\n123456😀…");
+  assert.equal(shortTitle("👨‍👩‍👧‍👦👍🏽🇩🇪🇫🇷❤️1️⃣éxyz"), "👨‍👩‍👧‍👦👍🏽🇩🇪🇫🇷❤️1️⃣éx\nyz");
   assert.equal(shortTitle(""), "");
 });
 
@@ -215,6 +278,49 @@ await test("HubDeck's data folder on each system", () => {
   assert.deepEqual(defaultFolders({ env: { XDG_DATA_HOME: "/data" }, platform: "linux", home }), [join("/data", HUBDECK_ID), join(home, ".local/share", HUBDECK_ID)]);
   assert.deepEqual(defaultFolders({ env: {}, platform: "darwin", home }), [join(home, "Library/Application Support", HUBDECK_ID)]);
   assert.deepEqual(defaultFolders({ env: { APPDATA: "C:\\Users\\me\\AppData\\Roaming" }, platform: "win32", home }), [join("C:\\Users\\me\\AppData\\Roaming", HUBDECK_ID)]);
+});
+
+await test("HubDeck's token is not sent to another user's program on HubDeck's old port", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "decklink-port-"));
+  const hub = await new FakeHubDeck({ folder: join(scratch, "hubdeck") }).start();
+  try {
+    // Linux's lists of sockets (/proc/net/tcp, tcp6), `[address, state, uid]` on the port of the stand-in
+    const net = join(scratch, "net");
+    const listed = (tcp, tcp6 = []) => {
+      const line = ([address, state, uid], port = hub.port.toString(16).toUpperCase().padStart(4, "0")) =>
+        `   1: ${address}:${port} ${"0".repeat(address.length)}:0000 ${state} 00000000:00000000 00:00000000 00000000 ${String(uid).padStart(5)}        0 357645 1 0000000062011c3c 100 0 0 10 0`;
+      mkdirSync(net, { recursive: true });
+      for (const [name, rows] of [["tcp", tcp], ["tcp6", tcp6]]) {
+        writeFileSync(join(net, name), ["  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode", line(["0100007F", "0A", 0], "0016"), ...rows.map((r) => line(r)), ""].join("\n"));
+      }
+    };
+    const me = 1000;
+    const other = 1001;
+    const [local, every, elsewhere] = ["0100007F", "00000000", "0200007F"]; // as a little-endian computer lists them
+    const others = (...rows) => (listed(...rows), anotherUserListens(hub.port, net, me));
+    for (const address of [local, every]) assert.deepEqual([await others([[address, "0A", me]]), await others([[address, "0A", other]])], [false, true], address);
+    for (const address of [`0000000000000000FFFF0000${local}`, "0".repeat(32)]) assert.deepEqual([await others([], [[address, "0A", me]]), await others([], [[address, "0A", other]])], [false, true], address);
+    // nothing listens; a connection, not a listener; a listener that hears nothing from 127.0.0.1; both users
+    for (const rows of [[], [[local, "01", other], [elsewhere, "0A", other]], [[every, "0A", other], [local, "0A", me]]]) assert.equal(await others(rows), false);
+    assert.equal(await anotherUserListens(hub.port, join(scratch, "no such folder"), me), false);
+
+    const log = [];
+    const mine = process.getuid();
+    listed([[local, "0A", mine]]);
+    const hd = new HubDeck({ folder: hub.folder, log: (line) => log.push(line), sockets: net });
+    await hd.state();
+    const asked = hub.requests.length;
+    listed([[local, "0A", mine + 1]]);
+    for (let i = 0; i < 3; i++) await assert.rejects(hd.run({ action: "core.media", params: {}, kind: "down" }), { kind: "not-running" });
+    assert.equal(hub.requests.length, asked, "nothing reached the other user's program");
+    assert.deepEqual(log.slice(1), [`HubDeck is not running. Port ${hub.port}, where it was, belongs to another user of this computer: nothing is sent to it.`], "said once");
+    listed([[local, "0A", mine]]);
+    await hd.state();
+    assert.match(log.at(-1), /HubDeck answers again/);
+  } finally {
+    await hub.stop();
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });
 
 await test("OpenDeck's arguments", () => {
@@ -411,25 +517,21 @@ await test("the two halves: ids, folders and actions of their own, and each mani
   assert.ok(!forOpenDeck.Actions.some((a) => a.UUID === action.UUID));
   assert.ok(forOpenDeck.OS.some((o) => o.Platform === "linux"));
   assert.ok(isDeckLinkAction(HUBDECK_ACTION));
-  assert.ok(isDeckLinkAction(`${OLD_HUBDECK_PLUGIN_ID}/key`) && isDeckLinkAction(`${OLD_HUBDECK_PLUGIN_ID}/dial`), "0.2's actions press the deck too");
-  assert.ok(!isDeckLinkAction("core.media") && !isDeckLinkAction(`${OLD_HUBDECK_PLUGIN_ID}.other/key`) && !isDeckLinkAction(null));
+  assert.ok(!isDeckLinkAction("core.media") && !isDeckLinkAction(`${HUBDECK_PLUGIN_UUID}.other/key`) && !isDeckLinkAction(null));
   // each half tells which app started it by the devices in `-info`
   assert.ok(startedByHubDeck({ devices: [{ id: "hubdeck", name: "HubDeck" }] }));
   assert.ok(!startedByHubDeck({ devices: [{ id: "sd-ABC" }] }) && !startedByHubDeck({ devices: [] }) && !startedByHubDeck({}));
 });
 
-await test("HubDeck's Deck Link plugin is found in HubDeck's plugins folder by its manifest; 0.2's is named apart", async () => {
+await test("HubDeck's Deck Link plugin is found in HubDeck's plugins folder by its manifest", async () => {
   const data = mkdtempSync(join(tmpdir(), "decklink-unit-"));
   try {
-    assert.deepEqual(await findHubDeckPlugin([join(data, "none"), data]), { folder: null, data: null, old: null });
-    mkdirSync(join(data, "plugins", "deck-link"), { recursive: true });
-    writeFileSync(join(data, "plugins", "deck-link", "manifest.json"), JSON.stringify({ id: OLD_HUBDECK_PLUGIN_ID, command: "node plugin.mjs" }));
-    assert.deepEqual(await findHubDeckPlugin([data]), { folder: null, data: null, old: join(data, "plugins", "deck-link") });
-    mkdirSync(join(data, "plugins", "any-name.sdPlugin"));
+    assert.deepEqual(await findHubDeckPlugin([join(data, "none"), data]), { folder: null, data: null });
+    mkdirSync(join(data, "plugins", "any-name.sdPlugin"), { recursive: true });
     writeFileSync(join(data, "plugins", "any-name.sdPlugin", "manifest.json"), readFileSync(join(hd, "manifest.json")));
     mkdirSync(join(data, "plugins", "other.sdPlugin"));
     writeFileSync(join(data, "plugins", "other.sdPlugin", "manifest.json"), JSON.stringify({ Actions: [] }));
-    assert.deepEqual(await findHubDeckPlugin([data]), { folder: join(data, "plugins", "any-name.sdPlugin"), data, old: join(data, "plugins", "deck-link") });
+    assert.deepEqual(await findHubDeckPlugin([data]), { folder: join(data, "plugins", "any-name.sdPlugin"), data });
   } finally {
     rmSync(data, { recursive: true, force: true });
   }
@@ -979,7 +1081,7 @@ await test("OpenDeck's files: which versions Deck Link writes for, and what a pr
   assert.ok(!atLeast("0.2.9", "0.3.0") && !atLeast("", "0.3.0") && !atLeast(undefined, "0.3.0"));
 });
 
-await test("OpenDeck's files: only the profile of Deck Link's own deck is ever written or taken away", async () => {
+await test("OpenDeck's files: only those of Deck Link's own deck are ever written or taken away", async () => {
   const config = mkdtempSync(join(tmpdir(), "decklink-unit-"));
   try {
     mkdirSync(join(config, "plugins"));
@@ -993,6 +1095,7 @@ await test("OpenDeck's files: only the profile of Deck Link's own deck is ever w
     const good = { keys: [null], sliders: [] };
     for (const other of ["sd-TEST", "vd-other", "../vd-hubdeck", "vd-hubdeck/../sd-TEST"]) {
       await assert.rejects(files.writeOwnProfile(other, "Default", good), /is not Deck Link's deck; not written/, other);
+      await assert.rejects(files.writeOwnDeck(other, { from: "sd-TEST", profile: "Default", had: good, next: good }), /is not Deck Link's deck; not written/, other);
       await files.forgetOwnDeck(other);
     }
     assert.equal(readFileSync(join(config, "profiles", "sd-TEST", "Default.json"), "utf8"), '{"keys":[],"sliders":[]}');
@@ -1002,8 +1105,23 @@ await test("OpenDeck's files: only the profile of Deck Link's own deck is ever w
     await files.writeOwnProfile("vd-hubdeck-2", "Default", good);
     assert.deepEqual(json(join(config, "profiles", "vd-hubdeck-2", "Default.json")), { keys: [null], sliders: [], infobars: [] });
     assert.ok(await files.hasOwnDeck("vd-hubdeck-2"));
+    // the deck as a new one: pictures go along, except those of what is no longer on it
+    const state = { image: "0.png", text: "" };
+    const instance = (context, image) => ({ action: { name: "Lamp", uuid: "a.lamp", plugin: "a.sdPlugin", states: [state] }, context, states: [{ ...state, image }], current_state: 0, settings: {}, children: null });
+    const had = { keys: [instance("Keypad.0.0", "0.png"), instance("Keypad.1.0", "images/vd-hubdeck-2/Default/Keypad.7.0/0.png")], sliders: [] };
+    for (const context of ["Keypad.0.0", "Keypad.1.0", "Keypad.7.0"]) {
+      mkdirSync(join(config, "images", "vd-hubdeck-2", "Default", context), { recursive: true });
+      writeFileSync(join(config, "images", "vd-hubdeck-2", "Default", context, "0.png"), "x");
+    }
+    await files.writeOwnProfile("vd-hubdeck-2", "Default", had);
+    await files.writeOwnDeck("vd-hubdeck-3", { from: "vd-hubdeck-2", profile: "Default", had, next: { keys: [null, had.keys[1]], sliders: [null] } });
+    assert.deepEqual(json(join(config, "profiles", "vd-hubdeck-3", "Default.json")).keys.map((k) => k?.states[0].image ?? null), [null, "images/vd-hubdeck-3/Default/Keypad.7.0/0.png"]);
+    assert.deepEqual(["Keypad.0.0", "Keypad.1.0", "Keypad.7.0"].map((context) => existsSync(join(config, "images", "vd-hubdeck-3", "Default", context, "0.png"))), [false, true, true]);
+    assert.deepEqual(json(join(config, "profiles", "vd-hubdeck-3.json")), { selected_profile: "Default" });
+    assert.deepEqual(json(join(config, "profiles", "vd-hubdeck-2", "Default.json")).keys, had.keys, "the deck it was made from is left alone");
+    await files.forgetOwnDeck("vd-hubdeck-3");
     await files.forgetOwnDeck("vd-hubdeck-2");
-    assert.ok(!existsSync(join(config, "profiles", "vd-hubdeck-2")));
+    assert.ok(!existsSync(join(config, "profiles", "vd-hubdeck-2")) && !existsSync(join(config, "images", "vd-hubdeck-3")));
     // another OpenDeck: nothing is written
     writeFileSync(join(config, "settings.json"), '{"version":"3.1.0"}');
     const can = await files.canWrite();

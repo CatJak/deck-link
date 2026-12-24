@@ -24,6 +24,14 @@ const CATALOG_FOR_MS = 60000;
 const PROFILE_FOR_MS = 3000;
 /** How long HubDeck's lists of programs, games and playlists are reused. */
 const PICK_LISTS_FOR_MS = 60000;
+/**
+ * How a dial shows HubDeck's picture: as large as fits, with a title typed in OpenDeck's window over
+ * it, as on a key. The title in the file is a space, because OpenDeck writes the action's name where
+ * a layout has an empty one (OpenDeck: src-tauri/src/encoder_layouts.rs, `get_encoder_image`).
+ */
+const PICTURE_LAYOUT = "layouts/dial.json";
+/** How it shows anything else: OpenDeck's own layout, as in the manifest, a title above 48 x 48. */
+const PLAIN_LAYOUT = "$X1";
 /** The largest picture the settings page may send through OpenDeck to give to HubDeck. */
 const MAX_PICTURE_FROM_PAGE = 8 * 1024 * 1024;
 
@@ -50,7 +58,7 @@ export class HubDeckKeys {
   #debugCheckedAt = 0;
   #debugOn = false;
   #debugAlways = false;
-  /** context -> { settings, controller, seq, chain, down } */
+  /** context -> { settings, controller, seq, chain, down, said, layout } */
   #keys = new Map();
   #catalog = null;
   #catalogAt = 0;
@@ -67,9 +75,14 @@ export class HubDeckKeys {
   #refused = new Set();
   /** why HubDeck takes no run at all ("run-off", "no-run"), said once until a run goes through again */
   #noRuns = null;
+  /** HubDeck's programs and games, as it gave them: `[apps, games]` */
   #pickLists = null;
   #pickListsAt = 0;
   #pickListsLoading = null;
+  /** Spotify's playlists, once a settings page showed a field for them */
+  #playlists = null;
+  #playlistsAt = 0;
+  #playlistsLoading = null;
 
   /**
    * `opendeck`: an OpenDeck (lib/opendeck.mjs); `hubdeck`: a HubDeck (lib/hubdeck.mjs);
@@ -122,7 +135,7 @@ export class HubDeckKeys {
   #key(m) {
     let key = this.#keys.get(m.context);
     if (!key) {
-      key = { settings: {}, controller: "Keypad", seq: 0, chain: Promise.resolve(), down: null };
+      key = { settings: {}, controller: "Keypad", seq: 0, chain: Promise.resolve(), down: null, said: new Set() };
       this.#keys.set(m.context, key);
     }
     const payload = m.payload ?? {};
@@ -132,7 +145,7 @@ export class HubDeckKeys {
   }
 
   #willAppear(m) {
-    this.#key(m);
+    this.#key(m).layout = null; // OpenDeck may have read its profile anew, with the manifest's layout
     this.#debug(`willAppear ${keyName(m.context)}: ${describe(pickOf(this.#keys.get(m.context).settings))}`);
     return this.#picture(m.context);
   }
@@ -171,7 +184,7 @@ export class HubDeckKeys {
       const pick = pickOf(key.settings);
       if (!pick) {
         this.#od.showAlert(context);
-        this.#log(`${keyName(context)}: nothing picked yet; pick what it runs in its settings.`);
+        if (this.#sayNow(context, "nothing")) this.#log(`${keyName(context)}: nothing picked yet; pick what it runs in its settings.`);
         return;
       }
       key.down = { pick, taken: false };
@@ -265,10 +278,18 @@ export class HubDeckKeys {
     this.#od.logMessage(line);
   }
 
+  /** Whether `what` went wrong with a press of this key is news for the log: true once per key. */
+  #sayNow(context, what) {
+    const said = this.#keys.get(context)?.said;
+    if (said?.has(what)) return false;
+    said?.add(what);
+    return true;
+  }
+
   /**
    * One run; true when HubDeck took it, or may have: it runs a request that waited too long all the
    * same, once its turn comes (HubDeck: plugins.rs `serve_http`, one request after the other). A
-   * failure shows the alert on the key and is logged.
+   * failure shows the alert on the key and is logged once (until a run of the key goes through).
    */
   async #run(context, pick, kind, value) {
     const body = runBody(pick, kind, value);
@@ -277,6 +298,8 @@ export class HubDeckKeys {
     try {
       await this.#hd.run(body);
       this.#runsStand(null);
+      const said = this.#keys.get(context)?.said;
+      for (const what of said ?? []) if (what.startsWith("failed ")) said.delete(what);
       return true;
     } catch (e) {
       this.#od.showAlert(context);
@@ -293,7 +316,7 @@ export class HubDeckKeys {
         // an open settings page of this key asks for the lists again, and says so
         this.#lists = null;
         this.#od.sendToPropertyInspector(context, { type: "away" });
-      } else {
+      } else if (this.#sayNow(context, `failed ${describe(pick)} ${e?.message ?? e}`)) {
         const line = `${keyName(context)}: ${describe(pick)} (${kind}) failed: ${e?.message ?? e}`;
         this.#log(line);
         this.#od.logMessage(line);
@@ -349,22 +372,31 @@ export class HubDeckKeys {
     const pick = pickOf(key.settings);
     const label = typeof key.settings.label === "string" ? key.settings.label : "";
     if (!pick) {
+      this.#dialLayout(context, key, PLAIN_LAYOUT);
       this.#od.setImage(context, "");
       this.#od.setTitle(context, "");
       return;
     }
     try {
-      const picture = keyPicture(await this.#preview(pick));
+      const picture = keyPicture(await this.#preview(pick), key.controller);
       if (!current()) return;
+      this.#dialLayout(context, key, PICTURE_LAYOUT);
       this.#od.setImage(context, picture);
       this.#od.setTitle(context, "");
     } catch (e) {
       if (!current()) return;
+      this.#dialLayout(context, key, PLAIN_LAYOUT);
       this.#od.setImage(context, "");
       this.#od.setTitle(context, shortTitle(label || (pick.type === "binding" ? pick.control : pick.action)));
       this.#debug(`no picture for ${keyName(context)} (${describe(pick)}): ${e?.message ?? e}`);
       if (UNREACHABLE.has(e?.kind)) this.#watchForHubDeck();
     }
+  }
+
+  #dialLayout(context, key, layout) {
+    if (key.controller !== "Encoder" || key.layout === layout) return;
+    key.layout = layout;
+    this.#od.setFeedbackLayout(context, layout);
   }
 
   /** Ask now and then whether HubDeck answers; when it does, `onBack` draws every key again. */
@@ -420,22 +452,45 @@ export class HubDeckKeys {
   }
 
   /**
-   * HubDeck's programs, games and playlists for the fields that pick from them; each list that
-   * cannot be read is left empty (its field is typed then). Asked after the lists, so that a slow
-   * one (Spotify) never holds the page up.
+   * HubDeck's programs and games for the fields that pick from them; each list that cannot be read
+   * is left empty (its field is typed then). Asked after the lists, so that a slow one never holds
+   * the page up.
    */
   #pickListsNow(fresh) {
     if (this.#pickListsLoading) return this.#pickListsLoading;
-    if (!fresh && this.#pickLists && Date.now() - this.#pickListsAt < PICK_LISTS_FOR_MS) return Promise.resolve(this.#pickLists);
+    if (!fresh && this.#pickLists && Date.now() - this.#pickListsAt < PICK_LISTS_FOR_MS) return Promise.resolve();
     const none = () => null;
-    this.#pickListsLoading = Promise.all([this.#hd.apps().catch(none), this.#hd.games().catch(none), this.#hd.playlists().catch(none)])
-      .then(([apps, games, playlists]) => {
-        this.#pickLists = { type: "more", ...pickLists(apps, games, playlists) };
+    this.#pickListsLoading = Promise.all([this.#hd.apps().catch(none), this.#hd.games().catch(none)])
+      .then((lists) => {
+        this.#pickLists = lists;
         this.#pickListsAt = Date.now();
-        return this.#pickLists;
       })
       .finally(() => (this.#pickListsLoading = null));
     return this.#pickListsLoading;
+  }
+
+  /**
+   * Spotify's playlists, for a field that a settings page shows, and only then: HubDeck asks
+   * Spotify each time and waits up to 6 s for it (HubDeck: api.rs, `/api/spotify/playlists`), and
+   * its local API answers nothing else meanwhile, a press neither (plugins.rs, `serve_http`).
+   */
+  #playlistsNow() {
+    if (this.#playlistsLoading) return this.#playlistsLoading;
+    if (Date.now() - this.#playlistsAt < PICK_LISTS_FOR_MS) return Promise.resolve();
+    this.#playlistsLoading = this.#hd
+      .playlists()
+      .then((playlists) => {
+        this.#playlists = playlists;
+        this.#playlistsAt = Date.now();
+      }, () => {})
+      .finally(() => (this.#playlistsLoading = null));
+    return this.#playlistsLoading;
+  }
+
+  /** What the settings page's fields pick from, as far as it was asked for. */
+  #more() {
+    const [apps, games] = this.#pickLists ?? [];
+    return { type: "more", ...pickLists(apps, games, this.#playlists) };
   }
 
   /** A picture chosen in the settings page, given to HubDeck; the page gets its name there, or why not. */
@@ -469,7 +524,11 @@ export class HubDeckKeys {
       this.#od.sendToPropertyInspector(m.context, { type: "run", run });
     } else if (payload.type === "picture") {
       await this.#pictureFromPage(m);
+    } else if (payload.type === "playlists") {
+      await this.#playlistsNow();
+      this.#od.sendToPropertyInspector(m.context, this.#more());
     } else if (payload.type === "lists") {
+      if (payload.fresh) this.#playlistsAt = 0;
       let answer;
       try {
         answer = await this.#listsNow(Boolean(payload.fresh));
@@ -481,7 +540,10 @@ export class HubDeckKeys {
       this.#debug(`lists sent to the settings page of ${keyName(m.context)} (${answer.ok ? "ok" : answer.problem})`);
       // Refresh on the page: the key's picture too, for a binding changed in HubDeck since
       if (payload.fresh) await this.#picture(m.context);
-      if (answer.ok) this.#od.sendToPropertyInspector(m.context, await this.#pickListsNow(Boolean(payload.fresh)));
+      if (answer.ok) {
+        await this.#pickListsNow(Boolean(payload.fresh));
+        this.#od.sendToPropertyInspector(m.context, this.#more());
+      }
     } else if (payload.type === "pageError") {
       this.#log(`settings page error: ${String(payload.message).slice(0, 500)}`);
     } else if (payload.type === "pageShown") {
@@ -491,10 +553,13 @@ export class HubDeckKeys {
 
   #globalSettings(m) {
     const folder = m.payload?.settings?.hubdeckFolder;
-    this.#hd.setFolder(typeof folder === "string" ? folder.trim() : "");
+    // they come at each start (plugin.mjs asks for them), when the keys are being drawn already
+    if (!this.#hd.setFolder(typeof folder === "string" ? folder.trim() : "")) return;
     this.#lists = null;
     this.#catalog = null;
     this.#pickLists = null;
+    this.#playlists = null;
+    this.#playlistsAt = 0;
     return this.#allPictures();
   }
 }

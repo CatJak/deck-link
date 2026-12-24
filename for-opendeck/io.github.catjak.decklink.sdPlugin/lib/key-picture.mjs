@@ -3,6 +3,9 @@
 // `preview`, render.rs `key_svg`). OpenDeck's window draws a key on a canvas of 144 x 144, 192 x 192
 // on a Stream Deck XL (DeviceView.svelte, src/lib/rendererHelper.ts), and takes an SVG as well as a
 // PNG, so it gets the drawing.
+// A dial is not drawn by the window but by OpenDeck itself (src-tauri/src/encoder_layouts.rs, with
+// the crate streamdeck-strip-render), whose SVG renderer has three fonts of its own, takes none
+// from the drawing and leaves out the pictures in it. A dial gets the PNG.
 
 import { readFileSync } from "node:fs";
 
@@ -73,11 +76,12 @@ export function sharpKey(drawing) {
 /**
  * What a key shows for HubDeck's answer `{screen, svg, png}`, as a `data:` URI: a key's drawing, or
  * HubDeck's PNG (the dial's, 240 x 240, is larger than any key; a drawing that is too long or moves).
+ * `controller`: OpenDeck's word for where it is shown, "Keypad" or "Encoder" (a dial: always the PNG).
  */
-export function keyPicture({ screen, svg, png }) {
+export function keyPicture({ screen, svg, png }, controller = "Keypad") {
   let sharp = null;
   try {
-    if (screen === "key") sharp = sharpKey(svg);
+    if (screen === "key" && controller !== "Encoder") sharp = sharpKey(svg);
   } catch {
     // the font's file is gone: the PNG it is
   }
