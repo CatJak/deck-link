@@ -296,10 +296,15 @@ control in HubDeck's own window, which has all the lists, and then pick that con
 - **Timers, clocks and pomodoros** only work on HubDeck's own controls, so they aren't offered
   under **Any HubDeck action**. A control set to one is listed with a warning: it only runs while
   its profile is on HubDeck's deck; otherwise the key shows an alert and the log says why.
+- **System monitor** opens the system's monitor with a press. Turning it, or a press set to **Shows
+  the next value**, only changes what HubDeck's own control shows, so HubDeck refuses it, with an
+  alert and a line in the log. It works for a control picked under **Already set in HubDeck** while
+  its profile is on HubDeck's deck.
 - **A hold or double-press gesture runs as a normal press.** The key runs the action HubDeck has
   bound to that gesture; the Stream Deck key itself doesn't do holds or double presses.
 - **Page keys change HubDeck's own pages.** Pages belong to a profile, so every hub showing that
-  profile follows.
+  profile follows. HubDeck only goes to a page of the profile it shows: while it shows another one,
+  the key shows an alert and the log says why. Going to the main page always works.
 - **Actions from Any HubDeck action run on hub 1.** For hub 2, pick one of its controls under
   **Already set in HubDeck**.
 - **On a dial**, OpenDeck shows the action's name above a small (48 x 48) copy of HubDeck's
