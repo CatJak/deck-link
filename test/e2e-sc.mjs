@@ -165,9 +165,9 @@ async function pageOf(context) {
   return pages.get(context);
 }
 const controller = (context) => (/^(dial|knobs|faders|rollers)/.test(context.split("/").pop()) ? "Encoder" : "Keypad");
-async function state(context, app = SC) {
+async function state(context, app = SC, ms = undefined) {
   const p = await pageOf(context);
-  return answerOf(p, { type: "state", fresh: true, settings: host.visible.get(context)?.settings ?? {}, controller: controller(context) }, "state", app);
+  return answerOf(p, { type: "state", fresh: true, settings: host.visible.get(context)?.settings ?? {}, controller: controller(context) }, "state", app, ms);
 }
 async function pick(context, what) {
   const p = await pageOf(context);
@@ -175,10 +175,25 @@ async function pick(context, what) {
   if (answer.ok) stored(context);
   return answer;
 }
+/**
+ * HubDeck's plugin knows what is on StreamController's deck. It runs nothing there before, though
+ * its controls show their names already. Asked again until it is answered, as the page does: HubDeck
+ * drops what a page sends before a plugin that was just started has connected.
+ */
+async function deckKnown() {
+  const end = Date.now() + 10000;
+  for (let known = false; !known; ) {
+    if (Date.now() > end) throw new Error("timed out waiting for the deck's list on HubDeck's side");
+    const s = await state("keys.0", SC, 500).catch(() => null);
+    known = s?.slotsKnown;
+    if (s && !known) await sleep(20);
+  }
+}
 async function linked() {
   await sc.until(() => /linked to HubDeck's Deck Link plugin/.test(sc.logs.slice(-8).join("\n")), "the link, from StreamController's side");
   await host.until(() => /StreamController's Deck Link plugin linked\./.test(host.logs.slice(-8).join("\n")), "the link, from HubDeck's side", 6000);
   readLink();
+  await deckKnown();
 }
 
 try {
@@ -376,6 +391,7 @@ try {
     await host.until(() => host.child, "HubDeck starts its plugin again", 5000);
     await sc.until(() => count(sc.logs, /linked to HubDeck's Deck Link plugin/) >= 3, "linked again", 8000);
     readLink();
+    await deckKnown();
     await host.until(() => host.looks.get("keys.0")?.title === "Run\nCommand", "the control shows its action again");
   });
 
@@ -388,7 +404,7 @@ try {
     host.resume();
     await sc.until(() => count(sc.logs, /linked to HubDeck's Deck Link plugin/) >= 4, "linked again", 8000);
     readLink();
-    await host.until(() => host.looks.get("keys.8")?.title === "HubDeck\naction", "the deck's list again");
+    await deckKnown();
     const runs = api.runs.length;
     await host.press("keys.8", 60);
     await sc.until(() => api.runs.length >= runs + 2, "HubDeck's keys.1 run on HubDeck's new port");
