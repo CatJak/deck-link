@@ -22,11 +22,6 @@ off, and then no OpenDeck or StreamController key runs anything in HubDeck.
 Steps 8 and 13 need a Stream Deck + (a deck with dials). With a Stream Deck XL or MK.2, skip step
 8, and for step 13 use HubDeck's dial or a knob as its item 3 describes.
 
-Coming from 0.4.0: the plugins are in new folders of the repository (`for-opendeck`,
-`for-hubdeck`, `for-streamcontroller`), so step 2's copy commands changed. The installed folders
-keep their names and are copied over the existing ones; nothing has to be deleted and no key has
-to be set up again.
-
 The commands are for StreamController's Flatpak (`com.core447.StreamController`). When run from
 source, StreamController keeps its data in the same folder,
 `~/.var/app/com.core447.StreamController/data/`, unless it was started with `--data`; quit and
@@ -340,8 +335,8 @@ If the microphone stays on, press the key once to switch it off, and collect the
 
 ## 10. HubDeck's settings page with StreamController
 
-1. In HubDeck, click a key (press **Change** if it already has an action) and pick **OpenDeck or StreamController action** in
-   the group **Deck Link** (it was called **OpenDeck action** in 0.3.0).
+1. In HubDeck, click a key (press **Change** if it already has an action) and pick **OpenDeck or
+   StreamController action** in the group **Deck Link**.
 2. At the top, **App** shows **OpenDeck** and **StreamController**, each with how its link stands.
    **StreamController** should say **linked**. Click it.
 3. The top should say `Linked to StreamController 1.5.0-beta.16.`, in green.
@@ -514,8 +509,7 @@ head -n 5 ~/.local/share/opendeck/logs/plugins/io.github.catjak.decklink.sdPlugi
 
 The first line should be `Deck Link 0.4.1 starting (Node v22...`. In OpenDeck, the list on the
 right should have a group **Deck Link** with **HubDeck action**. While HubDeck's Deck Link plugin
-is not installed (step 2 and step 31 install it), the log also says so once (or that HubDeck
-still has Deck Link 0.2's plugin): that is expected.
+is not installed (step 2 and step 31 install it), the log also says so once: that is expected.
 
 Keep the log open in a second terminal for the next steps:
 
@@ -625,12 +619,6 @@ label.
 From here on, HubDeck's controls run OpenDeck's actions. OpenDeck's Deck Link plugin must be the
 one of this version (step 19 copied it; its log's first line says `Deck Link 0.4.1 starting`).
 
-If Deck Link 0.2's HubDeck plugin is installed, delete it first. This version does not use it:
-
-```bash
-rm -r ~/.local/share/dev.hubdeck.app/plugins/io.github.catjak.decklink.hubdeckPlugin
-```
-
 Copy Deck Link's HubDeck plugin into HubDeck's plugins folder, and turn on its debug lines too:
 
 ```bash
@@ -654,8 +642,7 @@ grep "io.github.catjak.decklink" ~/.local/share/dev.hubdeck.app/logs/hubdeck.log
 It should show `Stream Deck plugin io.github.catjak.decklink.for-hubdeck 0.4.1 started`,
 `plugin io.github.catjak.decklink.for-hubdeck connected`, then
 `plugin io.github.catjak.decklink.for-hubdeck: Deck Link 0.4.1 started (Node v22...)`, and, as
-OpenDeck is running, `OpenDeck's Deck Link plugin linked.` a few seconds later. A line about
-`Deck Link 0.2's HubDeck plugin is still installed` means the old folder is still there.
+OpenDeck is running, `OpenDeck's Deck Link plugin linked.` a few seconds later.
 
 OpenDeck needs no restart if it runs the 0.4.1 plugin already. Its Deck Link log (the terminal of
 step 20) should say, within a few seconds: `HubDeck's Deck Link plugin found in ...`,
@@ -664,9 +651,8 @@ step 20) should say, within a few seconds: `HubDeck's Deck Link plugin found in 
 
 ## 32. The settings page in HubDeck
 
-1. In HubDeck, click a key (press **Change** if it already has an action) and pick **OpenDeck or StreamController action** in
-   the group **Deck Link**. If the old plugin was installed, the group must no longer have
-   **OpenDeck key** and **OpenDeck dial**.
+1. In HubDeck, click a key (press **Change** if it already has an action) and pick **OpenDeck or
+   StreamController action** in the group **Deck Link**.
 2. The key's settings show in HubDeck's panel on the right. Under **App**, click **OpenDeck**.
    The top should say `Linked to OpenDeck` with OpenDeck's version, in green.
 3. **Already set in OpenDeck** should list the keys and dials of your Stream Deck's profiles, by

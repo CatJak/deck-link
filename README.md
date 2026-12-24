@@ -111,11 +111,6 @@ lets Stream Deck keys run HubDeck; the HubDeck plugin is needed only for the oth
 plugin ends up in the wrong app, it says so in that app's log and on its keys (**For OpenDeck** or
 **For HubDeck**).
 
-**Upgrading from 0.4.0 or earlier:** the plugins moved into the `for-...` folders of this
-repository, so the copy commands changed. The installed folder names are the same as before, so
-nothing needs to be deleted and no keys need to be set up again: pull, copy from the new location,
-and restart the app.
-
 Get the code:
 
 ```bash
@@ -204,23 +199,11 @@ cp -r ~/deck-link/for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin ~/.
 Then quit HubDeck and start it again. HubDeck starts the plugin with `node`, so Node 22 or later
 must be somewhere HubDeck finds it. The action, **OpenDeck or StreamController action**, is in the
 **Deck Link** group (click a control, press **Change** if it already has an action, then
-**Deck Link**). It was called **OpenDeck action**
-up to 0.3.0; the id is the same, so controls set up with it keep working.
+**Deck Link**).
 
 The OpenDeck and StreamController plugins must be 0.4.0 or later for the HubDeck plugin to link
 with them. It's simplest to keep all three at the same version. To update, pull, copy the folders
 again over the installed ones, and restart the apps.
-
-If you had Deck Link 0.2 installed, remove its old HubDeck plugin, which was a different kind of
-plugin in a folder of its own:
-
-```bash
-rm -r ~/.local/share/dev.hubdeck.app/plugins/io.github.catjak.decklink.hubdeckPlugin
-```
-
-While that folder is still there, both plugins mention it in their logs and HubDeck's settings
-page shows it in a red box. Controls set to its **OpenDeck key** or **OpenDeck dial** actions no
-longer do anything; set them to **OpenDeck or StreamController action** and pick again.
 
 ### StreamController
 
