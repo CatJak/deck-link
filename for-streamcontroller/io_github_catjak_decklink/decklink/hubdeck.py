@@ -370,7 +370,3 @@ class HubDeck:
         """
         status, _ = self.request("POST", "/api/run", {}, timeout=4.0)
         return "none" if status == 202 else "off" if status == 403 else "on"
-
-    def has_run(self):
-        """Whether this HubDeck has `run`, switched on or not."""
-        return self.run_state() != "none"

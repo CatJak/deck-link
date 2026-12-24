@@ -87,15 +87,6 @@ def inputs_of(definition, params):
     return inputs
 
 
-def defaults_of(definition):
-    """Each param's default, as the action's settings when it is picked."""
-    params = {}
-    for p in (definition or {}).get("params") or []:
-        if isinstance(p, dict) and isinstance(p.get("key"), str):
-            params[p["key"]] = p.get("default", "")
-    return params
-
-
 def _sort_key(c):
     kind = KIND_ORDER.index(c["kind"]) if c["kind"] in KIND_ORDER else 99
     gesture = 0 if c["gesture"] is None else 1 if c["gesture"] == "hold" else 2

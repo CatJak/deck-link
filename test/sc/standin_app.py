@@ -288,4 +288,3 @@ def plugin_modules():
             inside = "io_github_catjak_decklink.decklink."
             _loaded = types.SimpleNamespace(main=main, **{name[len(inside):]: module for name, module in sys.modules.items() if name.startswith(inside)})
     return _loaded
-

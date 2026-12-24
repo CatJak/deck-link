@@ -316,7 +316,7 @@ class HubDeckClientTest(unittest.TestCase):
 
     def test_catalog_lists_and_runs(self):
         self.assertEqual(len(self.hd.catalog()["actions"]), len(fixture("catalog.json")["actions"]))
-        self.assertTrue(self.hd.has_run())
+        self.assertEqual(self.hd.run_state(), "on")
         self.hd.run({"profile": DESK["id"], "control": "keys.1", "kind": "down"})
         with self.assertRaises(HubDeckError) as e:
             self.hd.run({"profile": DESK["id"], "control": "keys.99", "kind": "down"})
@@ -394,7 +394,7 @@ class HubDeckClientTest(unittest.TestCase):
         self.api.write_files()
         self.hd.state()
         self.api.mode = "no-run"
-        self.assertFalse(self.hd.has_run())
+        self.assertEqual(self.hd.run_state(), "none")
         with self.assertRaises(HubDeckError) as e:
             self.hd.run({"action": "core.media", "params": {}, "kind": "down"})
         self.assertEqual(e.exception.kind, "no-run")
@@ -406,7 +406,6 @@ class HubDeckClientTest(unittest.TestCase):
         self.assertEqual(self.hd.run_state(), "on")
         self.api.mode = "off"
         self.assertEqual(self.hd.run_state(), "off")
-        self.assertTrue(self.hd.has_run())
         with self.assertRaises(HubDeckError) as e:
             self.hd.run({"profile": DESK["id"], "control": "keys.1", "kind": "down"})
         self.assertEqual(e.exception.kind, "run-off")

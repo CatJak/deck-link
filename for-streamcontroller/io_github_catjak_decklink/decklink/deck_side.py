@@ -37,8 +37,6 @@ APP = "streamcontroller"
 
 # A key put on the deck for HubDeck is not taken away again within this time (its HubDeck control may not be saved yet).
 YOUNG_S = 60.0
-# The pictures of one answer with the lists together stay under this (a line of the link holds 8,000,000 characters).
-MAX_PICTURES = 5_000_000
 # How often the status file says this plugin is still running (HubDeck's plugin cannot see a
 # process inside StreamController's Flatpak by its pid, only that the file is fresh).
 STATUS_EVERY_S = 5.0
