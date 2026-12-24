@@ -50,7 +50,7 @@ export class HubDeckKeys {
   #debugCheckedAt = 0;
   #debugOn = false;
   #debugAlways = false;
-  /** context -> { settings, controller, seq, chain, down } */
+  /** context -> { settings, controller, seq, chain, down, said } */
   #keys = new Map();
   #catalog = null;
   #catalogAt = 0;
@@ -127,7 +127,7 @@ export class HubDeckKeys {
   #key(m) {
     let key = this.#keys.get(m.context);
     if (!key) {
-      key = { settings: {}, controller: "Keypad", seq: 0, chain: Promise.resolve(), down: null };
+      key = { settings: {}, controller: "Keypad", seq: 0, chain: Promise.resolve(), down: null, said: new Set() };
       this.#keys.set(m.context, key);
     }
     const payload = m.payload ?? {};
@@ -176,7 +176,7 @@ export class HubDeckKeys {
       const pick = pickOf(key.settings);
       if (!pick) {
         this.#od.showAlert(context);
-        this.#log(`${keyName(context)}: nothing picked yet; pick what it runs in its settings.`);
+        if (this.#sayNow(context, "nothing")) this.#log(`${keyName(context)}: nothing picked yet; pick what it runs in its settings.`);
         return;
       }
       key.down = { pick, taken: false };
@@ -270,10 +270,18 @@ export class HubDeckKeys {
     this.#od.logMessage(line);
   }
 
+  /** Whether `what` went wrong with a press of this key is news for the log: true once per key. */
+  #sayNow(context, what) {
+    const said = this.#keys.get(context)?.said;
+    if (said?.has(what)) return false;
+    said?.add(what);
+    return true;
+  }
+
   /**
    * One run; true when HubDeck took it, or may have: it runs a request that waited too long all the
    * same, once its turn comes (HubDeck: plugins.rs `serve_http`, one request after the other). A
-   * failure shows the alert on the key and is logged.
+   * failure shows the alert on the key and is logged once (until a run of the key goes through).
    */
   async #run(context, pick, kind, value) {
     const body = runBody(pick, kind, value);
@@ -282,6 +290,8 @@ export class HubDeckKeys {
     try {
       await this.#hd.run(body);
       this.#runsStand(null);
+      const said = this.#keys.get(context)?.said;
+      for (const what of said ?? []) if (what.startsWith("failed ")) said.delete(what);
       return true;
     } catch (e) {
       this.#od.showAlert(context);
@@ -298,7 +308,7 @@ export class HubDeckKeys {
         // an open settings page of this key asks for the lists again, and says so
         this.#lists = null;
         this.#od.sendToPropertyInspector(context, { type: "away" });
-      } else {
+      } else if (this.#sayNow(context, `failed ${describe(pick)} ${e?.message ?? e}`)) {
         const line = `${keyName(context)}: ${describe(pick)} (${kind}) failed: ${e?.message ?? e}`;
         this.#log(line);
         this.#od.logMessage(line);

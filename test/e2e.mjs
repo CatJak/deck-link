@@ -286,20 +286,39 @@ try {
     await od.until(() => od.alerts[timer] === 1, "the alert");
     await sleep(200);
     assert.equal(runsSince(n).length, 1, "no release after a push HubDeck refused");
+    const said = () => od.pluginLog.slice(logged).filter((l) => /key 6 .*failed/.test(l)).length;
     assert.match(logSince(logged), /core\.timer shows on its own control/);
     assert.ok(od.logMessages.some((m) => m.includes("core.timer shows on its own control")), "also in OpenDeck's log");
     hub.nextRun = { status: 404, answer: { error: "keys.13 runs nothing in profile \"Everyday desk\"" } };
     await od.press(binding);
     await od.until(() => od.alerts[binding] === 1, "the alert for a 404");
     assert.match(logSince(logged), /keys\.13 runs nothing/);
+    // said once, not at every press; another reason is news, and so is the same one after a run went through
+    const refuse = async (answer, alerts) => {
+      if (answer) hub.nextRun = answer;
+      await od.press(timer);
+      await od.until(() => od.alerts[timer] === alerts, "the alert");
+      await sleep(100);
+      return said();
+    };
+    assert.deepEqual([await refuse(null, 2), await refuse(null, 3)], [1, 1]);
+    assert.equal(await refuse({ status: 400, answer: { error: "another reason" } }, 4), 2);
+    const runs = hub.runs.length;
+    hub.nextRun = { status: 200, answer: { ok: true } };
+    await od.press(timer);
+    await od.until(() => hub.runs.length >= runs + 2, "a push that HubDeck took, and its release");
+    assert.equal(await refuse(null, 6), 3, "the release was refused and said again, the next push not");
   });
 
   await check("nothing picked: a press shows the alert and runs nothing", async () => {
     const blank = od.addKey({ position: 6, settings: {} });
     const n = hub.runs.length;
-    await od.press(blank);
-    await od.until(() => od.alerts[blank] === 1, "the alert");
+    const logged = od.pluginLog.length;
+    for (let i = 0; i < 3; i++) await od.press(blank);
+    await od.until(() => od.alerts[blank] === 3, "the alerts");
+    await sleep(100);
     assert.equal(hub.runs.length, n);
+    assert.equal(od.pluginLog.slice(logged).filter((l) => /key 7 .*nothing picked yet/.test(l)).length, 1, "said once");
   });
 
   await check("a dial: turns as `turn` with the ticks, pushes as down and up", async () => {
