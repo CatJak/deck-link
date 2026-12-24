@@ -382,8 +382,7 @@ class DeckSide:
             self._debug(f"from HubDeck: key {index + 1} {'down' if down else 'up'}")
             if down:
                 self._down.add(f"key:{index}")
-                self.deck.press_key(index, True)
-                self._pressed("key", index)
+                self._pressed("key", index, self.deck.press_key(index, True))
             else:
                 self._down.discard(f"key:{index}")
                 self.deck.press_key(index, False)
@@ -393,8 +392,7 @@ class DeckSide:
             event = m.get("event")
             if event == "down":
                 self._down.add(f"dial:{index}")
-                self.deck.dial(index, "down", 0)
-                self._pressed("dial", index)
+                self._pressed("dial", index, self.deck.dial(index, "down", 0))
             elif event == "up":
                 self._down.discard(f"dial:{index}")
                 self.deck.dial(index, "up", 0)
@@ -406,13 +404,15 @@ class DeckSide:
                 if ticks:
                     self.deck.dial(index, "turn", ticks)
 
-    def _pressed(self, control, index):
-        """Tell HubDeck's side what became of a press: StreamController itself says nothing about a press of a key with nothing on it."""
+    def _pressed(self, control, index, taken):
+        """Tell HubDeck's side what became of a press (`taken`: the deck has that key or dial): StreamController itself says nothing about a press of a key with nothing on it."""
         with self._lock:
             slot = next((s for s in self._slots if s["control"] == control and s["index"] == index), None)
         if self._link:
-            self._link.send({"type": "pressed", "control": control, "index": index, "ok": bool(slot), "name": slot["name"] if slot else None})
-        if not slot:
+            self._link.send({"type": "pressed", "control": control, "index": index, "ok": bool(slot and taken), "name": slot["name"] if slot else None})
+        if not taken:
+            self._log(f"from HubDeck: a press of {control} {index + 1} did nothing: the deck in StreamController has no such {control} now.")
+        elif not slot:
             self._debug(f"from HubDeck: {control} {index + 1} has no action in StreamController; the press does nothing")
 
     def released(self, why="HubDeck went away while they were held"):

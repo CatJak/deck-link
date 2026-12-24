@@ -176,6 +176,17 @@ class HubDeckController(DeckController):
         self._decklink_owner = owner
         super().__init__(deck_manager, deck)
 
+    # StreamController turns a deck by numbering its keys anew, 8 rows of 4 for a deck of 4 rows of 8
+    # (`_apply_rotation`): HubDeck's controls would press other keys than the ones picked, or none.
+    # The setting is in StreamController's window and kept with the deck's settings, so it is ignored
+    # there (`set_rotation`) and when the deck is made (`__init__` reads it with `get_deck_settings`).
+
+    def get_deck_settings(self):
+        return {**super().get_deck_settings(), "rotation": 0}
+
+    def set_rotation(self, value):
+        self._decklink_owner.refused_rotation()
+
     def load_default_page(self):
         if not self.get_alive():
             return
@@ -206,6 +217,7 @@ class ScDeck:
         self._pictures_lock = threading.Lock()
         self._strip = None
         self._refused = set()
+        self._said_rotation = False
         self._docs = {}
         self._page_stamp = None
         threading.Thread(target=self._send_pictures, name="DeckLinkPictures", daemon=True).start()
@@ -263,6 +275,12 @@ class ScDeck:
             return
         self._refused.add(path)
         self._log(f"the deck \"{DECK_NAME}\" shows Deck Link's own page only; StreamController was asked to show the page \"{page.get_name()}\" on it (in its window, or by an action such as Change Page on a key HubDeck runs: set that action's deck to your own Stream Deck). It stays on Deck Link's page.")
+
+    def refused_rotation(self):
+        if self._said_rotation:
+            return
+        self._said_rotation = True
+        self._log(f"the deck \"{DECK_NAME}\" stays as it is: StreamController's rotation setting does nothing on it, because HubDeck's controls know its keys by their number.")
 
     def page(self):
         if not self.ready():
@@ -387,13 +405,18 @@ class ScDeck:
     def press_key(self, index, down):
         if not self.ready() or index < 0 or index >= ROWS * COLUMNS:
             return False
-        self.controller.event_callback(Input.Key(key_coords(index)), bool(down))
+        identifier = Input.Key(key_coords(index))
+        if self.controller.get_input(identifier) is None:
+            return False  # `event_callback` would drop it without a word
+        self.controller.event_callback(identifier, bool(down))
         return True
 
     def dial(self, index, event, ticks):
         if not self.ready() or index < 0 or index >= DIALS:
             return False
         identifier = Input.Dial(str(index))
+        if self.controller.get_input(identifier) is None:
+            return False
         if event == "down":
             self.controller.event_callback(identifier, DialEventType.PUSH, True)
         elif event == "up":

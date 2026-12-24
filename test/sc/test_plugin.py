@@ -912,6 +912,49 @@ class InStreamControllerTest(unittest.TestCase):
             may_answer.set()
             idle()
 
+    def own_deck(self):
+        """Deck Link's own deck in StreamController (sc_deck.py)."""
+        scratch = tempfile.mkdtemp(prefix="decklink-own-")
+        self.addCleanup(shutil.rmtree, scratch, True)
+        plugin = types.SimpleNamespace(settings_path=os.path.join(scratch, "settings.json"))
+        with mock.patch.object(self.app.sc_deck.ScDeck, "_send_pictures", lambda deck: None):
+            deck = self.app.sc_deck.ScDeck(plugin, self.log, lambda line: None)
+        deck.add()
+        return deck
+
+    def test_streamcontroller_s_rotation_does_not_turn_deck_link_s_deck(self):
+        # in its settings from an earlier start, and changed in StreamController's window
+        self.gl.settings_manager.decks["decklink-hubdeck"] = {"rotation": 90, "brightness": {"value": 40}}
+        deck = self.own_deck()
+        for rotation in (0, 90, 180, 270):
+            deck.controller.set_rotation(rotation)
+            self.assertEqual(deck.controller.deck.key_layout(), (4, 8))
+        self.assertEqual(deck.controller.get_deck_settings()["brightness"], {"value": 40})
+        self.assertEqual(self.log.count("rotation setting does nothing"), 1, self.log.lines)
+        # every key and dial is where HubDeck's controls have it
+        side = self.app.deck_side.DeckSide(deck, None, "0.4.0", self.log)
+        side._link = link = FakeLink()
+        side._slots = [{"control": "key", "index": index, "name": f"Action {index}"} for index in range(32)]
+        for index in range(32):
+            side._input({"type": "key", "index": index, "down": True})
+            self.assertTrue(link.last("pressed")["ok"], index)
+        pressed = [(i.identifier.json_identifier, i.events) for i in deck.controller.inputs if i.events]
+        self.assertEqual(pressed, [(f"{index % 8}x{index // 8}", [(True,)]) for index in range(32)])
+
+    def test_a_press_that_finds_no_key_is_told_to_hubdeck(self):
+        deck = self.own_deck()
+        side = self.app.deck_side.DeckSide(deck, None, "0.4.0", self.log)
+        side._link = link = FakeLink()
+        side._slots = [{"control": "key", "index": 7, "name": "Run Command"}, {"control": "dial", "index": 1, "name": "Volume"}]
+        press = lambda: (side._input({"type": "key", "index": 7, "down": True}), side._input({"type": "dial", "index": 1, "event": "down"}), [m["ok"] for m in link.sent[-2:]])[-1]  # noqa: E731
+        self.assertEqual(press(), [True, True])
+        # StreamController has other keys on the deck than Deck Link gave it
+        deck.controller.inputs = [i for i in deck.controller.inputs if i.identifier.json_identifier not in ("7x0", "1")]
+        self.assertEqual(press(), [False, False])
+        self.assertFalse(deck.press_key(7, True))
+        self.assertFalse(deck.dial(1, "turn", 1))
+        self.assertEqual(self.log.count("a press of key 8 did nothing"), 1, self.log.lines)
+
     def test_a_drawing_is_tried_when_streamcontroller_starts(self):
         plugin = self.plugin()
         plugin.side = mock.Mock()
