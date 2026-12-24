@@ -7,6 +7,7 @@
 # Python has librsvg (python3-gi, python3-cairo and Rsvg's typelib), as StreamController does.
 
 import base64
+import gc
 import json
 import os
 import re
@@ -19,10 +20,12 @@ import threading
 import time
 import types
 import unittest
+import weakref
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import standin_app  # noqa: E402
 from standin import CHANGE_PAGE, DESK, OWN_ACTION, ROOT, RUN_COMMAND, TINY_PNG, VOLUME, FakeHubDeck, StandInDeck, fixture  # noqa: E402
 
 from decklink import flatpak  # noqa: E402
@@ -478,6 +481,32 @@ class KeyRunsTest(unittest.TestCase):
         until(lambda: len(self.api.runs) == 2, "the release")
         self.assertEqual([r["kind"] for r in self.api.runs], ["down", "up"])
 
+    def test_a_key_has_a_thread_only_while_there_is_something_to_do(self):
+        # StreamController never tells an action that its deck was unplugged: a thread that waited for
+        # ever kept every action of every time the deck was plugged in
+        self.settings = {"profile": DESK["id"], "control": "keys.1"}
+        working = lambda: [t for t in threading.enumerate() if t.name == "DeckLinkRuns"]  # noqa: E731
+        with mock.patch.object(hubdeck_keys, "IDLE_S", 0.05), mock.patch.object(hubdeck_keys, "HELD_CHECK_S", 0.05):
+            until(lambda: not working(), "threads of earlier tests", timeout=10)
+            held = [True]
+            runs = KeyRuns(self.service, "Key 6", lambda: self.settings, lambda: None, log=self.log, held=lambda: held[0])
+            self.assertEqual(working(), [])
+            runs.down()
+            time.sleep(0.3)
+            self.assertEqual(len(working()), 1, "it is there as long as the key is held")
+            runs.up()
+            until(lambda: not working(), "the end of the thread")
+            # and the next press goes out as the first did
+            runs.down()
+            held[0] = False
+            until(lambda: len(self.api.runs) == 4, "the second press and its release")
+            self.assertEqual([r["kind"] for r in self.api.runs], ["down", "up", "down", "up"])
+            until(lambda: not working(), "the end of the second thread")
+            gone = weakref.ref(runs)
+            del runs
+            gc.collect()
+            self.assertIsNone(gone())
+
     def test_a_push_hubdeck_answers_too_late_is_released(self):
         # HubDeck runs it all the same, once its turn comes
         self.settings = {"profile": DESK["id"], "control": "keys.1"}
@@ -748,6 +777,46 @@ class KeyPicturesTest(unittest.TestCase):
         self.assertNotEqual(without, self.KEY["svg"])
         self.assertEqual(pictures.png_of({**self.KEY, "svg": without}), self.PNG)
         self.assertIn("differently", debug.lines[0])
+
+
+class InStreamControllerTest(unittest.TestCase):
+    """The plugin's files that need StreamController, with stand-ins for it (standin_app.py)."""
+
+    def setUp(self):
+        self.app = standin_app.plugin_modules()
+        self.gl = standin_app.fresh_globals()
+        self.log = Lines()
+
+    def deck(self):
+        controller = standin_app.DeckController(self.gl.deck_manager, types.SimpleNamespace(serial_number="xl", key_layout=lambda: (4, 8)))
+        self.gl.deck_manager.deck_controller.append(controller)
+        return controller
+
+    def plugin(self):
+        """The plugin's own object, without what it starts when StreamController makes it."""
+        plugin = self.app.main.DeckLink.__new__(self.app.main.DeckLink)
+        plugin.actions = weakref.WeakSet()
+        plugin.log = self.log
+        plugin.debug = lambda line: None
+        plugin.service = mock.Mock()
+        return plugin
+
+    def action(self, plugin, controller, key="0x0", settings=None):
+        """A HubDeck action on a key of a deck, ready as StreamController makes it (Page.py `initialize_actions`)."""
+        page = types.SimpleNamespace(settings=settings or {}, get_name=lambda: "Main")
+        action = self.app.hubdeck_action.HubDeckAction(deck_controller=controller, page=page, plugin_base=plugin, input_ident=standin_app.Input.Key(key))
+        action.on_ready_called = True
+        return action
+
+    def test_only_keys_of_a_connected_deck_are_drawn_again(self):
+        plugin = self.plugin()
+        unplugged, there = self.deck(), self.deck()
+        actions = [self.action(plugin, unplugged), self.action(plugin, there)]
+        self.gl.deck_manager.deck_controller.remove(unplugged)
+        drawn = []
+        with mock.patch.object(self.app.hubdeck_action.HubDeckAction, "draw", lambda action: drawn.append(action)):
+            plugin.redraw_all()
+        self.assertEqual(drawn, [actions[1]])
 
 
 class LinkTest(unittest.TestCase):

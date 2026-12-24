@@ -117,6 +117,17 @@ class HubDeckAction(ActionCore):
         except Exception:  # noqa: BLE001
             return False
 
+    def on_connected_deck(self):
+        """
+        Whether StreamController still has the action's deck. It keeps the pages of an unplugged
+        deck, with their actions, and makes new ones when the deck comes back
+        (PageManagerBackend.pages, by DeckController).
+        """
+        try:
+            return self.deck_controller in gl.deck_manager.deck_controller
+        except Exception:  # noqa: BLE001 - it cannot be told
+            return True
+
     def _held(self):
         """
         Whether the key or dial is down now, as StreamController has it (DeckController.py: a key's
@@ -126,7 +137,7 @@ class HubDeckAction(ActionCore):
         """
         try:
             controller = self.deck_controller
-            if not controller.allow_interaction or controller not in gl.deck_manager.deck_controller:
+            if not controller.allow_interaction or not self.on_connected_deck():
                 return False
             of = controller.get_input(self.input_ident)
             if of is None:

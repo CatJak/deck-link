@@ -224,7 +224,8 @@ class DeckLink(PluginBase):
     def redraw_all(self):
         for action in list(self.actions):
             try:
-                action.draw()
+                if action.on_connected_deck():
+                    action.draw()
             except Exception as e:  # noqa: BLE001
                 self.debug(f"drawing a key again: {e!r}")
 

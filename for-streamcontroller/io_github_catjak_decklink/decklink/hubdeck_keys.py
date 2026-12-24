@@ -24,6 +24,8 @@ PICTURES_FOR_S = 60.0
 PICK_LISTS_FOR_S = 60.0
 # While a push is out, how often it is asked whether the key is still down.
 HELD_CHECK_S = 0.5
+# How long a key's thread waits for more to do before it ends; the next press starts another one.
+IDLE_S = 5.0
 
 
 def describe(pick):
@@ -235,7 +237,9 @@ class KeyRuns:
     work at the push and HubDeck ignores the release (HubDeck: run.rs, `check`). Runs of one key go
     out one after the other, on a thread of their own, so the release never overtakes its push and
     StreamController's thread is never kept waiting. A release follows only a push HubDeck took or
-    may have taken, with the push's pick.
+    may have taken, with the push's pick. The thread is there only while there is something to do:
+    StreamController tells no action that its deck was unplugged (DeckManager.remove_controller),
+    and a thread that waits for ever would keep the action, its page and its deck with it.
 
     StreamController does not tell every release: not after it changed pages, locked the deck or
     showed its screensaver while the key was held, and on a key with several actions, whose events
@@ -260,29 +264,37 @@ class KeyRuns:
         self._debug = debug or (lambda line: None)
         # the push that is out; whoever takes it sends its release, once
         self._down = None
-        self._down_lock = threading.Lock()
+        # also held while the thread is started and while it ends
+        self._down_lock = threading.RLock()
         self._queue = queue.Queue()
         self._said = set()
-        self._thread = threading.Thread(target=self._work, name="DeckLinkRuns", daemon=True)
-        self._thread.start()
+        self._thread = None
+
+    def _put(self, job):
+        with self._down_lock:
+            self._queue.put(job)
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._work, name="DeckLinkRuns", daemon=True)
+                self._thread.start()
 
     def _work(self):
         while True:
             try:
-                job = self._queue.get(timeout=HELD_CHECK_S if self._down else None)
+                job = self._queue.get(timeout=HELD_CHECK_S if self._down else IDLE_S)
             except queue.Empty:
+                with self._down_lock:
+                    if not self._down and self._queue.empty():
+                        self._thread = None
+                        return
                 job = self._up_if_let_go
-            if job is None:
-                return
             try:
                 job()
             except Exception as e:  # noqa: BLE001
                 self._log(f"{self.name}: {e!r}")
 
     def stop(self):
-        """The key is gone: what it holds is let go of first."""
+        """The key is gone: what it holds is let go of."""
         self.up()
-        self._queue.put(None)
 
     def _up_if_let_go(self):
         if self._down and not self._held():
@@ -292,7 +304,7 @@ class KeyRuns:
     def wait(self, timeout=5.0):
         """For tests: until what was queued so far is done."""
         done = threading.Event()
-        self._queue.put(done.set)
+        self._put(done.set)
         return done.wait(timeout)
 
     def _once(self, key, line):
@@ -317,7 +329,7 @@ class KeyRuns:
 
         with self._down_lock:
             self._down = state
-            self._queue.put(job)
+            self._put(job)
         self._up_if_let_go()
 
     def up(self):
@@ -330,7 +342,7 @@ class KeyRuns:
             if state["taken"]:
                 self._run(state["pick"], "up")
 
-        self._queue.put(job)
+        self._put(job)
 
     def turn(self, ticks):
         settings = self._settings()
@@ -347,7 +359,7 @@ class KeyRuns:
             if not self._echoes(pick):
                 self._run(pick, "turn", ticks)
 
-        self._queue.put(job)
+        self._put(job)
 
     def _echoes(self, pick):
         """
