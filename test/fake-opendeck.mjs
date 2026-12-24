@@ -50,7 +50,7 @@
 //   `unsaved`, for a device that is not the plugin's own.
 
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { deflateSync } from "node:zlib";
 import { WebSocketServer } from "ws";
@@ -59,6 +59,12 @@ export const PLUGIN_UUID = "io.github.catjak.decklink.sdPlugin";
 export const ACTION_UUID = "io.github.catjak.decklink.hubdeck";
 /** Another plugin installed in the stand-in's config folder: its actions are the "other" actions. */
 export const STANDIN_PLUGIN = "com.example.standin.sdPlugin";
+
+/** store/mod.rs `save`: into another file first, then put in place, so that the plugin never reads half a file. */
+function writeWhole(file, text) {
+  writeFileSync(`${file}.temp`, text);
+  renameSync(`${file}.temp`, file);
+}
 
 /**
  * Deck Link's plugin copied from the repository's folder into another one, where it can write its
@@ -637,7 +643,7 @@ export class FakeOpenDeck {
       }
     }
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(written, null, 2));
+    writeWhole(file, JSON.stringify(written, null, 2));
   }
 
   /** An instance as OpenDeck keeps it in a profile file, for a slot made with `place`. */
@@ -685,7 +691,7 @@ export class FakeOpenDeck {
       (controller === "Encoder" ? sliders : keys)[Number(position)] = json;
     }
     this.#write(device, this.shown(device), { keys, sliders });
-    writeFileSync(join(this.config, "profiles", `${device}.json`), JSON.stringify({ selected_profile: this.shown(device) }));
+    writeWhole(join(this.config, "profiles", `${device}.json`), JSON.stringify({ selected_profile: this.shown(device) }));
   }
 
   /** What is on the device now: the profile it shows, as its file has it. */
