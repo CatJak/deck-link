@@ -289,6 +289,8 @@ export class FakePluginHost {
     this.received = [];
     /** what HubDeck drops, with why (the `late` rule) */
     this.dropped = [];
+    /** controls that left the screen, until the plugin has heard of it (see `hide`) */
+    this.leaving = new Set();
     /** showOk and showAlert: HubDeck only writes them to its debug log */
     this.flashes = [];
     /** words of controls without a screen, as HubDeck's dial showed them: { context, words } (engine/mod.rs `sdFeedback`) */
@@ -418,8 +420,11 @@ export class FakePluginHost {
       this.received.push(m);
       this.#take(m);
     });
+    ws.on("pong", (context) => this.leaving.delete(context.toString()));
     ws.on("close", () => {
-      if (this.socket === ws) this.socket = null;
+      if (this.socket !== ws) return;
+      this.socket = null;
+      this.leaving.clear();
     });
   }
 
@@ -437,7 +442,7 @@ export class FakePluginHost {
     const mine = shown && shown.action.split("/")[0] === this.uuid;
     const p = m.payload;
     if (["setTitle", "setImage", "setState", "setFeedback", "setFeedbackLayout", "showOk", "showAlert"].includes(m.event) && !mine) {
-      this.dropped.push({ why: `${m.event} for a control that does not show this plugin's action (late)`, m });
+      if (!this.leaving.has(context)) this.dropped.push({ why: `${m.event} for a control that does not show this plugin's action (late)`, m });
       return;
     }
     const look = { ...(this.looks.get(context) ?? {}) };
@@ -578,6 +583,12 @@ export class FakePluginHost {
     const was = this.visible.get(context);
     if (!was) return;
     this.send(this.#words("willDisappear", context));
+    // what was on its way when the control left is dropped too, but is no mistake of the plugin: all
+    // it sent before it heard of this comes before its answer to a ping
+    if (this.socket?.readyState === 1) {
+      this.leaving.add(context);
+      this.socket.ping(context);
+    }
     this.visible.delete(context);
     this.looks.delete(context);
     this.toldLabels.delete(context);

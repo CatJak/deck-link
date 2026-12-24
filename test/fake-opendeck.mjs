@@ -225,6 +225,8 @@ export class FakeOpenDeck {
     this.received = [];
     /** messages OpenDeck would drop (wrong context, unknown event, bad payload), with why */
     this.dropped = [];
+    /** instances that went away, until the plugin has heard of it (see `removeKey`) */
+    this.leaving = new Set();
     this.images = {};
     this.titles = {};
     /** context -> the layout a dial has: the name of one of OpenDeck's own, or what is in the plugin's file */
@@ -267,6 +269,7 @@ export class FakeOpenDeck {
     this.port = this.server.address().port;
     this.server.on("connection", (ws) => {
       let first = true;
+      ws.on("pong", (context) => this.leaving.delete(context.toString()));
       ws.on("message", (raw) => {
         let m;
         try {
@@ -328,7 +331,7 @@ export class FakeOpenDeck {
     if (["registerDevice", "deregisterDevice", "keyDown", "keyUp", "encoderChange", "encoderDown", "encoderUp"].includes(m.event)) return this.#fromDeck(m);
     const needsInstance = ["setSettings", "getSettings", "setTitle", "setImage", "setState", "showAlert", "showOk", "sendToPropertyInspector"];
     if (needsInstance.includes(m.event) && !this.#instance(m.context)) {
-      this.dropped.push({ why: `${m.event} for a context that is not an instance of this plugin`, m });
+      if (!this.leaving.has(m.context)) this.dropped.push({ why: `${m.event} for a context that is not an instance of this plugin`, m });
       return;
     }
     switch (m.event) {
@@ -421,6 +424,10 @@ export class FakeOpenDeck {
 
   removeKey(context) {
     this.#event("willDisappear", context);
+    // what was on its way when the key went is dropped too, but is no mistake of the plugin: all it
+    // sent before it heard of this comes before its answer to a ping
+    this.leaving.add(context);
+    this.socket.ping(context);
     this.instances.delete(context);
   }
 
