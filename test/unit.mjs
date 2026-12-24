@@ -27,7 +27,7 @@ import { APPS, TITLES, chainOf, pluginLog, pressLine, standingOf, statusOf } fro
 import { RUN_SWITCH, RUN_SWITCH_PLACE, RunSwitch, readRunSwitch, runSwitchLine } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/run-switch.mjs";
 import { RUN_SWITCH as OD_RUN_SWITCH, RUN_SWITCH_PLACE as OD_RUN_SWITCH_PLACE } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
 import { FakeHubDeck, fixture, placeOf, safeDataUri } from "./fake-hubdeck.mjs";
-import { SettingsPage, stateOf } from "./hubdeck-page.mjs";
+import { SettingsPage, listsOf, stateOf } from "./hubdeck-page.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sd = join(root, "for-opendeck", "io.github.catjak.decklink.sdPlugin");
@@ -745,6 +745,71 @@ await test("HubDeck's settings page: Refresh pressed twice shows the picked acti
   page.give(answer(page.asked("inspect").at(-1).n));
   await page.pass(50);
   assert.equal(frames().length, 1);
+});
+
+await test("HubDeck's settings page: a plugin that comes late, or dies while it is asked something, does not leave the page stuck", async () => {
+  const status = (page) => page.$("status").textContent;
+  // opened before the plugin has connected: HubDeck drops what it asks
+  const page = new SettingsPage();
+  assert.match(status(page), /^Asking Deck Link's plugin/);
+  await page.pass(3000);
+  assert.match(status(page), /HubDeck has not started Deck Link's plugin/);
+  let from = page.sent.length;
+  await page.pass(4000);
+  assert.deepEqual(page.asked("state", from).map((p) => p.app).sort(), ["opendeck", "streamcontroller"], "asked again");
+  const { apps } = stateOf();
+  page.give(stateOf());
+  page.give(stateOf({ app: "streamcontroller", linked: false, apps }));
+  assert.equal(status(page), "Linked to OpenDeck.");
+  page.$("app-streamcontroller").click();
+  assert.match(status(page), /^StreamController is not running/);
+  page.$("app-opendeck").click();
+  from = page.sent.length;
+  await page.pass(30_000);
+  assert.deepEqual(page.asked("state", from), [], "answered: not asked again");
+  assert.equal(page.asked("run", from).at(-1).controller, "Keypad", "what the page sends by itself says which control it is for");
+
+  // the plugin dies during a pick
+  page.give(listsOf({ set: ["Lamp", "Fan"] }));
+  const waits = () => page.$("list").contentDocument.body.classList.contains("waits");
+  page.rows()[0].click();
+  assert.match(page.$("picked").textContent, /^Putting "Lamp" on Deck Link's deck/);
+  await page.pass(15_000);
+  assert.ok(waits(), "the plugin's own question to OpenDeck may take this long");
+  from = page.sent.length;
+  await page.pass(6000);
+  assert.ok(!waits());
+  assert.match(page.$("picked").textContent, /Deck Link's plugin did not answer\. Pick it again\.$/);
+  assert.equal(page.asked("state", from).length > 0, true, "it may have been picked all the same");
+  // picked again, and answered: the first pick's time does not end the second
+  page.rows()[0].click();
+  await page.pass(10_000);
+  page.give({ type: "picked", app: "opendeck", ok: true });
+  page.give(listsOf({ set: ["Lamp", "Fan"] }));
+  page.rows()[1].click();
+  await page.pass(15_000);
+  assert.ok(waits());
+  // Refresh ends the waiting at once, and says so when nothing answers it
+  page.$("refresh").click();
+  assert.ok(!page.$("picked").textContent.includes("Putting"));
+  await page.pass(3000);
+  assert.match(status(page), /HubDeck has not started Deck Link's plugin/);
+  page.give(stateOf());
+  assert.equal(status(page), "Linked to OpenDeck.");
+
+  // the plugin dies while it is asked for the picked action's settings
+  const slot = { control: "key", index: 4, action: "a.lamp", name: "Lamp", settings: true };
+  page.give(stateOf({ slot }));
+  from = page.sent.length;
+  await page.pass(16_000);
+  assert.equal(page.asked("inspect", from).length, 0);
+  await page.pass(9000);
+  assert.equal(page.asked("inspect", from).length, 1, "asked again");
+  page.give({ type: "inspector", app: "opendeck", ok: true, none: true, control: "key", index: 4, n: page.asked("inspect", from)[0].n });
+  assert.match(page.$("form").textContent, /This action has no settings/);
+  from = page.sent.length;
+  await page.pass(60_000);
+  assert.equal(page.asked("inspect", from).length, 0);
 });
 
 await test("OpenDeck's files: which versions Deck Link writes for, and what a profile file must look like", () => {

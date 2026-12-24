@@ -21,6 +21,9 @@
   const APPS = ["opendeck", "streamcontroller"];
   const NAMES = { opendeck: "OpenDeck", streamcontroller: "StreamController" };
 
+  /** After this long the plugin has not answered: its own questions to an app end sooner (lib/controls.mjs `ANSWER_MS`). */
+  const GIVE_UP_MS = 20000;
+
   const page = {
     socket: null,
     uuid: "",
@@ -39,12 +42,18 @@
     pictures: { opendeck: {}, streamcontroller: {} },
     tab: "set",
     query: "",
+    /** the apps whose state was asked for and has not come */
+    waiting: new Set(),
     busy: "",
+    /** counts the picks, so that only the last one is given up */
+    picks: 0,
     problem: "",
     drawn: {},
     formKey: "",
     /** counts the times the picked action's settings were asked for: an answer to an earlier time, or a page still loading for it, is not shown */
     formAsked: 0,
+    /** when they were asked for, while no answer has come (0: nothing is waited for) */
+    formSince: 0,
     reported: false,
     answered: false,
   };
@@ -58,6 +67,18 @@
   function toPlugin(payload, app = page.app) {
     send({ event: "sendToPlugin", action: page.action, context: page.uuid, payload: { ...payload, app } });
   }
+
+  /**
+   * Ask how an app's side stands. HubDeck drops what a page sends while the plugin is not connected
+   * (HubDeck: engine/plugins.rs), so it is asked again until it is answered (`watch`).
+   */
+  function askState(app, fresh = false) {
+    page.waiting.add(app);
+    toPlugin({ type: "state", fresh, settings: page.settings, controller: page.controller }, app);
+  }
+
+  /** How HubDeck's `run` switch stands. A plugin that started again while the page was open hears of the page by this. */
+  const askRun = () => toPlugin({ type: "run", settings: page.settings, controller: page.controller });
 
   const appName = (app = page.app) => NAMES[app] || NAMES.opendeck;
   /** The app the control's settings name (none: OpenDeck). */
@@ -161,9 +182,13 @@
     box.replaceChildren();
     box.className = "status";
     showApps();
+    if (page.silent) {
+      box.classList.add("bad");
+      box.append(page.silent);
+      return;
+    }
     if (!state) {
-      box.append(page.answered ? `Asking Deck Link's plugin about ${appName()}…` : page.silent || "Asking Deck Link's plugin…");
-      if (page.silent) box.classList.add("bad");
+      box.append(page.answered ? `Asking Deck Link's plugin about ${appName()}…` : "Asking Deck Link's plugin…");
       return;
     }
     const status = state.status;
@@ -187,11 +212,19 @@
     box.append(el("div", { class: "note", text: "What this control runs does not need the switch. Nothing has to be restarted: this note goes by itself." }));
   }
 
-  /** Ask how the switch stands: often while it is off, so that the note goes by itself; now and then otherwise. */
-  function watchRun() {
+  /**
+   * Every few seconds: what was not answered is asked again. And how the switch stands: often while
+   * it is off, so that the note goes by itself; now and then otherwise.
+   */
+  function watch() {
     if (document.hidden) return;
+    for (const app of page.waiting) askState(app);
+    if (page.formSince && Date.now() - page.formSince > GIVE_UP_MS) {
+      page.formKey = "";
+      showForm();
+    }
     page.runTicks = (page.runTicks || 0) + 1;
-    if (page.run === "off" || page.runTicks % 5 === 0) toPlugin({ type: "run" });
+    if (page.run === "off" || page.runTicks % 5 === 0) askRun();
   }
 
   function showPicked() {
@@ -220,8 +253,7 @@
             text: "Update from the original",
             title: `Copy that key again, as it is set in ${appName(app)} now`,
             onclick: () => {
-              page.busy = app === "streamcontroller" ? `Copying ${slot.from.where || "the key"} of the page ${slot.from.profile} again…` : `Copying ${slot.from.where || "the key"} of ${slot.from.deviceName || slot.from.device} again…`;
-              page.problem = "";
+              working(app === "streamcontroller" ? `Copying ${slot.from.where || "the key"} of the page ${slot.from.profile} again…` : `Copying ${slot.from.where || "the key"} of ${slot.from.deviceName || slot.from.device} again…`);
               toPlugin({ type: "update" }, app);
               render();
             },
@@ -472,12 +504,26 @@
 
   // ---------- picking ----------
 
+  /** A pick is under way: the page takes no other until it is answered, or has waited long enough. */
+  function working(text) {
+    page.busy = text;
+    page.problem = "";
+    const pick = ++page.picks;
+    setTimeout(() => {
+      if (!page.busy || pick !== page.picks) return;
+      page.busy = "";
+      page.problem = "Deck Link's plugin did not answer. Pick it again.";
+      // it may have been picked all the same
+      for (const app of APPS) askState(app);
+      render();
+    }, GIVE_UP_MS);
+  }
+
   function pick(what, label) {
     if (page.busy) return;
     const state = current();
     if (what.kind !== "deck" && !(state && state.place)) return;
-    page.busy = what.kind === "deck" ? `Setting it to "${label}"…` : `Putting "${label}" on Deck Link's deck in ${appName()}…`;
-    page.problem = "";
+    working(what.kind === "deck" ? `Setting it to "${label}"…` : `Putting "${label}" on Deck Link's deck in ${appName()}…`);
     toPlugin({ type: "pick", controller: page.controller, ...what });
     render();
   }
@@ -547,6 +593,7 @@
         form.replaceChildren();
         page.formKey = "";
         page.formAsked++;
+        page.formSince = 0;
       }
       return;
     }
@@ -554,6 +601,7 @@
     if (page.formKey === key) return;
     page.formKey = key;
     page.formAsked++;
+    page.formSince = 0;
     form.replaceChildren(el("h2", { text: `${slot.name}: its settings` }));
     form.hidden = false;
     if (!slot.settings) {
@@ -561,6 +609,7 @@
       return;
     }
     form.append(el("div", { id: "form-note", class: "note", text: `Asking ${appName(app)}…` }));
+    page.formSince = Date.now();
     toPlugin({ type: "inspect", n: page.formAsked }, app);
   }
 
@@ -657,6 +706,7 @@
     // `n` as asked; the answer to a save ("configure") has none
     if (a.n != null && a.n !== page.formAsked) return;
     if (!slot || !note || a.app !== settingsApp() || a.control !== slot.control || a.index !== slot.index) return;
+    page.formSince = 0;
     if (a.app === "streamcontroller") {
       if (!a.ok) {
         note.className = "gone";
@@ -726,13 +776,15 @@
     page.problem = "";
     const state = current();
     if (state && state.linked) askLists(false);
-    else if (!state) toPlugin({ type: "state", settings: page.settings, controller: page.controller });
+    else if (!state) askState(app);
   }
 
   function onState(state) {
     const app = state.app === "streamcontroller" ? "streamcontroller" : "opendeck";
     const was = page.states[app];
     page.answered = true;
+    page.silent = "";
+    page.waiting.delete(app);
     page.states[app] = state;
     if (state.apps) page.apps = state.apps;
     if (state.control) page.settings = state.control.settings || {};
@@ -838,12 +890,15 @@
     });
     $("refresh").addEventListener("click", () => {
       page.lists = null;
+      page.busy = "";
       page.problem = "";
       page.formKey = "";
+      page.answered = false;
       render();
-      for (const app of APPS) toPlugin({ type: "state", fresh: app === page.app, settings: page.settings, controller: page.controller }, app);
-      toPlugin({ type: "run" });
+      for (const app of APPS) askState(app, app === page.app);
+      askRun();
       if (current() && current().linked) askLists(true);
+      setTimeout(silent, 2500);
     });
     for (const app of APPS) {
       $(`app-${app}`).addEventListener("click", () => {
@@ -874,9 +929,9 @@
     page.socket = socket;
     socket.addEventListener("open", () => {
       socket.send(JSON.stringify({ event: registerEvent, uuid }));
-      for (const app of APPS) toPlugin({ type: "state", settings: page.settings, controller: page.controller }, app);
-      toPlugin({ type: "run" });
-      setInterval(watchRun, 4000);
+      for (const app of APPS) askState(app);
+      askRun();
+      setInterval(watch, 4000);
       setTimeout(silent, 2500);
     });
     socket.addEventListener("message", onMessage);

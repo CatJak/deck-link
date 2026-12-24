@@ -736,13 +736,22 @@ try {
     await od.until(() => count(od.pluginLog, /linked to HubDeck's Deck Link plugin/) > linkedBefore, "linked again", 8000);
     assert.notEqual(readLink().port, oldPort, "a new port (and token) after the restart");
     assert.equal(host.starts, 2);
+    // the page that stayed open is not announced again: all it sends by itself is how the `run` switch stands
+    const from = page.received.length;
+    const told = (app) => page.received.slice(from).findLast((p) => p.type === "state" && p.app === app);
+    // (sent again until the new process has connected, as the page does: HubDeck drops it before that)
+    await host.until(() => {
+      if (!page.received.slice(from).some((p) => p.type === "run")) page.toPlugin({ type: "run", settings: page.settings, controller: "Keypad" });
+      return page.received.length > from;
+    }, "the switch, asked by the open page");
+    await host.until(() => told("opendeck")?.status.code === "linked" && told("opendeck").control.standing.code === "ok" && told("streamcontroller"), () => `the open page is told how both apps stand: ${JSON.stringify(page.received.slice(from)).slice(0, 300)}`);
     await host.until(() => host.looks.get("keys.0")?.image === od.deviceImage(dev(), 0) && host.looks.get("keys.0")?.title === null, "keys.0's picture again");
     await host.until(() => inner(host.looks.get("dial")?.image) === od.deviceImage(dev(), 0, "Encoder"), () => `the dial too: ${JSON.stringify(host.looks.get("dial"))?.slice(0, 300)} / ${said(od.deviceImage(dev(), 0, "Encoder"))} / ${JSON.stringify(host.visible.get("dial"))}`);
     // the released key stays up: HubDeck's later release goes nowhere
     host.up("keys.0");
     await sleep(300);
     assert.deepEqual(events(n, where).map((e) => e.event), ["keyDown", "keyUp"]);
-    // the page that stayed open is answered by the new process
+    // and what it asks is answered by the new process
     const state = await page.ask({ type: "state", settings: page.settings, controller: "Keypad" }, "state");
     assert.deepEqual([state.status.code, state.control.standing.code], ["linked", "ok"]);
     await host.until(() => page.received.findLast((p) => p.type === "pictures")?.images["key:0"] === od.deviceImage(dev(), 0), "the pictures for the page");

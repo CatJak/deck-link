@@ -13,7 +13,9 @@
 //   of the app chosen in it. What the page sends names the app (`app`); what goes back to the page
 //   is marked with the app it comes from, and each `state` carries how both links stand (`apps`).
 //   A page's question how HubDeck's `run` switch stands (lib/run-switch.mjs) is answered here: it
-//   is about HubDeck, not about one of the apps.
+//   is about HubDeck, not about one of the apps. An open page asks it now and then; when the
+//   plugin has not heard of the page (HubDeck does not announce an open page again to a plugin that
+//   started again), both Controls answer as if the page had asked how things stand.
 
 import { EventEmitter } from "node:events";
 
@@ -37,6 +39,8 @@ export class Apps {
   #controllers = new Map();
   /** app id -> () => summary of where its link stands */
   #summaries = new Map();
+  /** contexts whose settings page is open */
+  #pages = new Set();
   /** how HubDeck's `run` switch stands (lib/run-switch.mjs `RunSwitch`), if given */
   #run;
 
@@ -48,6 +52,8 @@ export class Apps {
     for (const id of ids) this.#parts.set(id, new EventEmitter());
     for (const event of OWN) host.on(event, (m) => this.#own(event, m));
     for (const event of BOTH) host.on(event, (m) => this.#both(event, m));
+    host.on("propertyInspectorDidAppear", (m) => this.#pages.add(m?.context));
+    host.on("propertyInspectorDidDisappear", (m) => this.#pages.delete(m?.context));
     host.on("sendToPlugin", (m) => this.#fromPage(m));
   }
 
@@ -139,6 +145,9 @@ export class Apps {
         (run) => this.#host.sendToPropertyInspector(context, { type: "run", run }),
         () => {},
       );
+      if (this.#pages.has(context)) return;
+      this.#pages.add(context);
+      for (const app of this.#parts.keys()) this.#fromPage({ ...m, payload: { ...m.payload, type: "state", app } });
       return;
     }
     const wanted = m?.payload?.app;
