@@ -459,38 +459,15 @@ what's new. The paths are for OpenDeck installed natively. With OpenDeck from Fl
 `~/.var/app/me.amankhanna.opendeck/config/opendeck/` for `~/.config/opendeck/` and
 `~/.var/app/me.amankhanna.opendeck/data/opendeck/` for `~/.local/share/opendeck/`.
 
-Node must be 22 or later:
-
-```bash
-node --version
-```
-
-HubDeck must be running and be a build with `run`. This asks it to run nothing:
-
-```bash
-curl -s -X POST -H "Authorization: Bearer $(cat ~/.local/share/dev.hubdeck.app/api-token)" -d '{}' "http://127.0.0.1:$(cat ~/.local/share/dev.hubdeck.app/api-http-port)/api/run"
-```
-
-It should answer `{"error":"give a control (a binding stored in a profile) or an action"}`. If it
-answers that `run` is switched off, switch it on as in step 1 (HubDeck's **Settings > Plugins**,
-under **Advanced**, **"Let other programs run your controls and actions"**). If it answers
-`{"ok":true}`, this HubDeck has no `run`: install HubDeck 0.2.9 or later first.
+The README's [Requirements](../README.md#requirements) must be met: Node 22 or later, and a HubDeck
+with `run`, switched on. Step 1 has the commands that check both.
 
 Note OpenDeck's version: **Settings** in OpenDeck shows it.
 
 ## 19. OpenDeck: install the plugin
 
-Get Deck Link (or pull, if you have it already):
-
-```bash
-git clone https://github.com/CatJak/deck-link ~/deck-link
-```
-
-Copy the plugin into OpenDeck's plugins folder:
-
-```bash
-cp -r ~/deck-link/for-opendeck/io.github.catjak.decklink.sdPlugin ~/.config/opendeck/plugins/
-```
+Install or update the plugin as in the README's
+[OpenDeck (rpm, deb or AppImage)](../README.md#opendeck-rpm-deb-or-appimage).
 
 Turn on the plugin's debug lines for this test (an empty file named `debug.txt` in its folder):
 
@@ -619,21 +596,9 @@ label.
 From here on, HubDeck's controls run OpenDeck's actions. OpenDeck's Deck Link plugin must be the
 one of this version (step 19 copied it; its log's first line says `Deck Link 0.4.1 starting`).
 
-Copy Deck Link's HubDeck plugin into HubDeck's plugins folder, and turn on its debug lines too:
-
-```bash
-mkdir -p ~/.local/share/dev.hubdeck.app/plugins
-```
-
-```bash
-cp -r ~/deck-link/for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin ~/.local/share/dev.hubdeck.app/plugins/
-```
-
-```bash
-touch ~/.local/share/dev.hubdeck.app/plugins/io.github.catjak.decklink.for-hubdeck.sdPlugin/debug.txt
-```
-
-Quit HubDeck and start it again. Then:
+Step 2 installed Deck Link's HubDeck plugin and turned on its debug lines. If you skipped it, install
+the plugin as in the README's [HubDeck](../README.md#hubdeck); the command for the debug lines is in
+step 2. Then:
 
 ```bash
 grep "io.github.catjak.decklink" ~/.local/share/dev.hubdeck.app/logs/hubdeck.log | tail -n 8
