@@ -48,7 +48,13 @@ const folderFromPage = async (settings) => {
   od.globalFromPage(settings);
   await od.until(() => od.received.slice(sent).filter((m) => m.event === "setImage").length >= od.instances.size, "every key drawn again");
 };
-const listsFor = (context, payload = { type: "lists" }) => answerFor(context, payload, "lists");
+const listsFor = async (context, payload = { type: "lists" }) => {
+  const before = od.toPI[context]?.length ?? 0;
+  const lists = await answerFor(context, payload, "lists");
+  // what the fields pick from follows by itself: not to be taken for the answer to what is asked next
+  if (lists.ok) await od.until(() => od.toPI[context].slice(before).some((m) => m.type === "more"), `more for ${context}`);
+  return lists;
+};
 
 try {
   await check("registers as OpenDeck expects and asks for its global settings", async () => {
@@ -265,7 +271,8 @@ try {
     od.keyUp(ptt);
     await od.until(() => hub.runs.length >= n + 2, "the release", 6000);
     assert.deepEqual(runsSince(n).map((r) => r.kind), ["down", "up"]);
-    assert.equal(od.alerts[ptt], 1, "the push that got no answer shows the alert");
+    await od.until(() => od.alerts[ptt], "the alert for the push that got no answer");
+    assert.equal(od.alerts[ptt], 1);
   });
 
   await check("settings changed on the page: a new picture, and the next press runs the new pick", async () => {

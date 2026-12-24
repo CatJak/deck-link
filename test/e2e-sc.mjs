@@ -241,7 +241,9 @@ try {
     s = await state("keys.0");
     assert.equal(s.status.code, "not-started");
     assert.match(s.status.text, /Started at login, StreamController runs without its window and loads only the plugins its pages use: open its window once/);
-    assert.equal(count(host.logs, /StreamController is running, but it has not loaded Deck Link's plugin/), 1);
+    const noted = () => count(host.logs, /StreamController is running, but it has not loaded Deck Link's plugin/);
+    await host.until(noted, "the line in HubDeck's log");
+    assert.equal(noted(), 1);
   });
 
   await check("StreamController's plugin starts: the two link, each says so once; the page says linked and which app is which", async () => {
@@ -302,8 +304,7 @@ try {
     const picture = "data:image/jpeg;base64," + readFileSync(join(here, "..", "for-streamcontroller", "io_github_catjak_decklink", "assets", "action.png")).toString("base64");
     sc.order({ do: "image", control: "key", index: 0, image: picture });
     // a key's picture on a key goes as it is (lib/pictures.mjs `fitted`); on a dial it is framed
-    await host.until(() => host.looks.get("keys.0")?.image === picture, "the picture on the control");
-    assert.equal(host.looks.get("keys.0").title, null);
+    await host.until(() => host.looks.get("keys.0")?.image === picture && host.looks.get("keys.0").title === null, "the picture on the control, without a title");
   });
 
   await check('"Any StreamController action" on HubDeck\'s dial: put on a dial of the deck; turns and pushes pass through', async () => {
@@ -366,8 +367,10 @@ try {
     await host.until(() => host.looks.get("keys.0")?.title === "Not\nlinked", "the control says it");
     await host.press("keys.0");
     await host.press("keys.0");
+    const notRun = () => count(host.logs, /keys\.0: not run: StreamController's Deck Link plugin is not linked/);
+    await host.until(notRun, "the line in HubDeck's log");
     await sleep(100);
-    assert.equal(count(host.logs, /keys\.0: not run: StreamController's Deck Link plugin is not linked/), 1);
+    assert.equal(notRun(), 1);
     rmSync(join(proc, "4243"), { recursive: true });
     const s = await state("keys.0");
     assert.equal(s.status.code, "not-running");

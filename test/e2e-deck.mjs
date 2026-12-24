@@ -95,6 +95,8 @@ async function startOpenDeck(env = {}) {
 async function stopOpenDeck() {
   kept = od.global;
   await od.stop();
+  // so that `linked` does not take what the page was told before for what it is told next
+  await host.until(() => !page.last("state").linked, "the page told that OpenDeck went away");
 }
 async function linked() {
   await od.until(() => /linked to HubDeck's Deck Link plugin/.test(odLog()), "the link, from OpenDeck's side", 6000);
@@ -367,7 +369,8 @@ async function openDeckHalfAlone() {
     a.od.pageQueues.set(`${a.dev()}.Default.Keypad.0.0`, earlier);
     const inspector = await a.ask({ type: "inspect", control: "key", index: 0 }, "inspector");
     assert.deepEqual(inspector.actionInfo.payload.settings, { room: "desk" });
-    assert.deepEqual([a.od.pageSockets.size, a.od.pageQueues.size], [0, 0]);
+    await a.od.until(() => !a.od.pageSockets.size, "the page's place left to OpenDeck's window");
+    assert.equal(a.od.pageQueues.size, 0);
     await a.end();
   });
 }
@@ -504,7 +507,7 @@ try {
     assert.deepEqual(host.onDial, [{ context: "knobs.3", words: "Pick an action" }, { context: "keys.7:hold", words: "Lamp Pick an action" }]);
     await sleep(100);
     assert.deepEqual(host.dropped, []);
-    assert.ok(host.logs.some((l) => l === "run.other/knobs.3: not run: Nothing picked yet."), "in the log all the same");
+    await host.until(() => host.logs.includes("run.other/knobs.3: not run: Nothing picked yet."), "the other deck's press in the log all the same");
     for (const context of ["knobs.3", "keys.7:hold"]) host.hide(context);
   });
 
@@ -1005,7 +1008,7 @@ try {
     await stopOpenDeck();
     await host.until(() => host.logs.some((l) => /^OpenDeck's Deck Link plugin went away; HubDeck's OpenDeck actions wait for it\.$/.test(l)), "the line");
     await host.until(() => host.looks.get("keys.0").title === "No\nOpenDeck" && host.looks.get("keys.0").image === null, "keys.0 without OpenDeck");
-    assert.equal(host.looks.get("dial").title, "No\nOpenDeck");
+    await host.until(() => host.looks.get("dial").title === "No\nOpenDeck", "the dial without OpenDeck");
     await host.until(() => page.last("state").status.code === "not-running", "the page: OpenDeck is not running", 4000);
     assert.equal(page.last("state").control.standing.text, 'OpenDeck is not linked, so "Desk lamp" cannot run.');
     assert.deepEqual(page.received.findLast((p) => p.type === "pictures").images, {}, "the page's pictures are taken away");
@@ -1029,8 +1032,7 @@ try {
     assert.equal(dev(), id);
     assert.equal(od.devices.get(id).rows, 4, "at the size it had grown to");
     await linked();
-    await host.until(() => host.looks.get("keys.0")?.image === od.deviceImage(dev(), 0) && od.deviceImage(dev(), 0) !== null, "keys.0's picture");
-    assert.equal(host.looks.get("keys.0").title, null);
+    await host.until(() => host.looks.get("keys.0")?.image === od.deviceImage(dev(), 0) && od.deviceImage(dev(), 0) !== null && host.looks.get("keys.0").title === null, "keys.0's picture, without a title");
     await host.until(() => page.last("state").control.slot?.from?.where === "Key 1", "the page still knows where the copy is from");
     const n = od.otherEvents.length;
     await host.press("keys.0");
@@ -1126,7 +1128,9 @@ try {
     await sleep(800);
     assert.equal(count(od.pluginLog, /refused the link/), 1, "said once, though it tries again");
     assert.ok(!/linked to HubDeck's/.test(odLog()));
-    assert.equal(count(host.logs.slice(hostLogged), /refused a link to OpenDeck: it did not prove/), 1, "once on HubDeck's side too");
+    const refused = () => count(host.logs.slice(hostLogged), /refused a link to OpenDeck: it did not prove/);
+    await host.until(refused, "the line on HubDeck's side too");
+    assert.equal(refused(), 1, "once there too");
     // the page meanwhile: OpenDeck's plugin runs and found this one, but is not linked
     const state = await refreshed("not-linked");
     assert.equal(state.status.code, "not-linked");
@@ -1175,7 +1179,7 @@ try {
       s.on("error", () => resolve(text));
     });
     assert.match(answer, /"refused"/);
-    assert.ok(host.logs.slice(hostLogged).some((l) => /refused a link to OpenDeck/.test(l)));
+    await host.until(() => host.logs.slice(hostLogged).some((l) => /refused a link to OpenDeck/.test(l)), "the line in HubDeck's log");
     const n = od.otherEvents.length;
     await host.press("keys.0");
     await od.until(() => events(n, `${dev()}.Keypad.0`).length === 2, "the real link still works");
