@@ -924,6 +924,60 @@ await test("HubDeck's settings page: the picked action's own settings page opens
   assert.equal(frames().length, 1);
 });
 
+await test("HubDeck's settings page: it keeps its height after Refresh, so a second click lands on Refresh too", async () => {
+  // HubDeck makes its frame as high as the lowest thing drawn (sdplugins.rs `drawnEdges`): a page that
+  // shrinks slides down under the pointer. Nothing is laid out here, so the heights are given.
+  const slot = { control: "key", index: 4, action: "a.lamp", name: "Lamp", settings: true };
+  const inspector = (n) => ({ type: "inspector", app: "opendeck", ok: true, none: true, name: "Lamp", control: "key", index: 4, n });
+  const page = new SettingsPage({ settings: { control: "key", index: 4, action: "a.lamp", name: "Lamp" } });
+  const body = page.document.body;
+  // HubDeck's own `min-height: 0 !important` for the body gives way only to another `!important`
+  const ofBody = () => (body.style.getPropertyPriority("min-height") === "important" ? body.style.minHeight : "");
+  const heights = () => [page.$("hold").style.height, ofBody(), page.$("status").style.minHeight, page.$("picked").style.minHeight].map((h) => h || "");
+  const NONE = ["", "", "", ""];
+  page.give(stateOf({ slot }));
+  page.give(listsOf());
+  page.give(inspector(page.asked("inspect").at(-1).n));
+  await page.pass(50);
+  assert.deepEqual(heights(), NONE);
+  page.$("checks").offsetTop = 900;
+  page.$("picked").offsetHeight = 94;
+  page.$("refresh").click();
+  assert.deepEqual(heights(), ["920px", "920px", "20px", "94px"]);
+  // pressed again while the page is short
+  page.$("checks").offsetTop = 300;
+  await page.pass(200);
+  page.$("refresh").click();
+  assert.deepEqual(heights(), ["920px", "920px", "20px", "94px"]);
+  // until both answers are there and laid out
+  page.give(stateOf({ slot }));
+  page.give(listsOf());
+  await page.pass(5000);
+  assert.equal(heights()[0], "920px", "the action's settings are still waited for");
+  page.give(inspector(page.asked("inspect").at(-1).n));
+  await page.pass(500);
+  assert.equal(heights()[0], "920px");
+  await page.pass(1000);
+  assert.deepEqual(heights(), NONE);
+  // an answer that never comes does not keep it for good
+  page.$("refresh").click();
+  assert.equal(heights()[0], "320px");
+  await page.pass(21000);
+  assert.deepEqual(heights(), NONE);
+  // nor is it kept for the other app, or for a pick
+  page.$("refresh").click();
+  page.$("app-streamcontroller").click();
+  assert.deepEqual(heights(), NONE);
+  page.$("app-opendeck").click();
+  page.give(listsOf({ any: ["Lamp"] }));
+  page.$("tab-any").click();
+  page.$("refresh").click();
+  page.give(listsOf({ any: ["Lamp"] }));
+  assert.equal(heights()[0], "320px");
+  page.rows()[0].click();
+  assert.deepEqual(heights(), NONE);
+});
+
 await test("HubDeck's settings page: a plugin that comes late, or dies while it is asked something, does not leave the page stuck", async () => {
   const status = (page) => page.$("status").textContent;
   // opened before the plugin has connected: HubDeck drops what it asks
