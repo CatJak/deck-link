@@ -775,17 +775,20 @@ export class LinkedDeck {
       if (!fresh.controllers.includes(controller)) throw new DeckError("gone", `${fresh.name} is for neither keys nor dials.`);
     } else throw new DeckError("error", `unknown kind of pick ${m.kind}`);
 
+    let original = null;
+    let unsure = "";
+    if (source) {
+      const profile = await this.#files.profile(source.device, source.profile);
+      original = (source.controller === "Encoder" ? profile?.sliders : profile?.keys)?.[source.position];
+      if (!original || original.action.uuid !== source.action) throw new DeckError("gone", `${slotName(source.controller, source.position)} of ${this.#deviceName(source.device)} (profile ${source.profile}) no longer has that action in OpenDeck.`);
+      unsure = await this.#asNow(source, original);
+    }
+
     const used = await this.#used();
     const result = await this.#change(async (next, others) => {
       const list = controller === "Encoder" ? next.sliders : next.keys;
       const control = controller === "Encoder" ? "dial" : "key";
-      let instance;
-      if (source) {
-        const profile = await this.#files.profile(source.device, source.profile);
-        const original = (source.controller === "Encoder" ? profile?.sliders : profile?.keys)?.[source.position];
-        if (!original || original.action.uuid !== source.action) throw new DeckError("gone", `${slotName(source.controller, source.position)} of ${this.#deviceName(source.device)} (profile ${source.profile}) no longer has that action in OpenDeck.`);
-        instance = (position) => this.#files.copyOf(source.device, source.profile, original, controller, position);
-      } else instance = (position) => OpenDeckFiles.newInstance(fresh, controller, position);
+      const instance = (position) => (original ? this.#files.copyOf(source.device, source.profile, original, controller, position) : OpenDeckFiles.newInstance(fresh, controller, position));
 
       // keys this file made that no HubDeck control uses any more are taken off (only when HubDeck said which are used)
       if (used) {
@@ -821,7 +824,25 @@ export class LinkedDeck {
       throw new DeckError("dropped", `OpenDeck did not keep ${result.name} on Deck Link's deck (is its plugin still installed in OpenDeck?).`);
     }
     this.#log(`put ${result.name} on ${result.control} ${result.index + 1} of the deck "${this.#device.name}" (${source ? `a copy of ${slotName(source.controller, source.position).toLowerCase()} of ${this.#deviceName(source.device)}, profile ${source.profile}` : "a new one"}).`);
-    return { control: result.control, index: result.index, reused: false, ...(await this.#placed(result.control, result.index)) };
+    if (unsure) this.#log(unsure);
+    const { slot, note } = await this.#placed(result.control, result.index);
+    return { control: result.control, index: result.index, reused: false, slot, ...(note || unsure ? { note: [note, unsure].filter(Boolean).join(" ") } : {}) };
+  }
+
+  /**
+   * Give `instance`, read from the profile file, the settings the key and the actions in it have
+   * now: OpenDeck writes changed settings into the file up to 30 s later (src-tauri/src/main.rs
+   * `SAVE_PROBE`). Returns what to tell the owner when OpenDeck does not say them, else "".
+   */
+  async #asNow(source, instance) {
+    // a deck that is not there: OpenDeck saved its profile when it went
+    if (!this.#devices.has(source.device)) return "";
+    const all = [instance, ...(instance.children ?? [])];
+    const live = await Promise.all(all.map((i) => this.#settingsNow(`${source.device}.${source.profile}.${i.context}`)));
+    for (const [i, { settings }] of live.entries()) if (settings !== undefined) all[i].settings = settings;
+    if (live.every((now) => "settings" in now)) return "";
+    const key = `${slotName(source.controller, source.position).toLowerCase()} of ${this.#deviceName(source.device)}`;
+    return `${live.some((now) => now.held) ? `OpenDeck's own window has the settings of ${key} open` : `OpenDeck did not say the settings of ${key}`}, so this copy has them as OpenDeck last saved them, which it does every 30 seconds. If you changed that key just now, wait half a minute and use "Update from the original".`;
   }
 
   /** A key made here, for the answer to its pick: `{slot}`, and a `note` when OpenDeck shows another profile of the deck. */

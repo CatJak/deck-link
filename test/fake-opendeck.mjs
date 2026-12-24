@@ -44,8 +44,10 @@
 //   away gets no picture under the same id: `windowSeen`;
 // - a settings page registers with `registerPropertyInspector` and its instance's context; a second
 //   one for the same context is closed at once (events/mod.rs `register_plugin`), and the window
-//   holds the pages of every action of the device it shows (PropertyInspectorView.svelte):
-//   `windowShows`.
+//   holds the pages of every action, of those that have one, of the profile that the device it
+//   shows has chosen (PropertyInspectorView.svelte): `windowShows`;
+// - what a settings page saved is in the profile's file up to 30 s later (main.rs `SAVE_PROBE`):
+//   `unsaved`, for a device that is not the plugin's own.
 
 import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -188,6 +190,10 @@ export class FakeOpenDeck {
     this.pageSockets = new Map();
     /** what settings pages saved: { context, settings } */
     this.pageSets = [];
+    /** context -> its settings now, where the profile's file does not have them yet */
+    this.unsaved = new Map();
+    /** every context a settings page registered for, in order */
+    this.pagesAsked = [];
     /** while true, a deregisterDevice is not answered (an OpenDeck that is busy, or stuck) */
     this.deaf = false;
     /** while true, a registerDevice of a deck it does not know is not taken */
@@ -675,13 +681,29 @@ export class FakeOpenDeck {
     }
   }
 
-  /** A settings page registered for an instance (`device.profile.Controller.position.index`). */
+  /** An instance as OpenDeck has it now, by its context (`device.profile.Controller.position.index`), of the plugin's deck or any other. */
+  #instanceNow(context) {
+    const [device, profile, controller, position, index] = context.split(".");
+    let json = null;
+    if (this.devices.has(device)) {
+      const slot = profile === this.shown(device) ? this.slots.get(`${device}.${controller}.${position}`) : null;
+      json = slot ? this.#jsonOf(slot, controller, Number(position)) : null;
+    } else if (this.config && existsSync(this.#profileFile(device, profile))) {
+      const file = JSON.parse(readFileSync(this.#profileFile(device, profile), "utf8"));
+      json = (controller === "Encoder" ? file.sliders : file.keys)[Number(position)] ?? null;
+      if (Number(index)) json = json?.children?.find((c) => c.context === `${controller}.${position}.${index}`) ?? null;
+    }
+    return json && this.unsaved.has(context) ? { ...json, settings: this.unsaved.get(context) } : json;
+  }
+
+  /** A settings page registered for an instance. */
   #page(ws, context) {
-    const [device, , controller, position] = context.split(".");
+    const [device, profile, controller, position] = context.split(".");
+    this.pagesAsked.push(context);
     ws.removeAllListeners("message");
-    if (this.pageSockets.has(context) || this.windowShows === device) return ws.close();
+    const window = this.windowShows === device && this.shown(device) === profile && Boolean(this.#instanceNow(context)?.action.property_inspector);
+    if (this.pageSockets.has(context) || window) return ws.close();
     this.pageSockets.set(context, ws);
-    const slot = () => this.slots.get(`${device}.${controller}.${position}`);
     ws.on("message", (raw) => {
       let m;
       try {
@@ -689,11 +711,13 @@ export class FakeOpenDeck {
       } catch {
         return;
       }
-      if (m.context !== context || !slot()) return;
-      const json = this.#jsonOf(slot(), controller, Number(position));
+      const json = this.#instanceNow(context);
+      if (m.context !== context || !json) return;
       if (m.event === "getSettings") ws.send(JSON.stringify({ event: "didReceiveSettings", action: json.action.uuid, context, device, payload: { settings: json.settings, coordinates: { row: 0, column: 0 }, controller, state: 0, isInMultiAction: false } }));
       else if (m.event === "setSettings") {
-        slot().json = { ...json, settings: m.payload };
+        const slot = this.devices.has(device) ? this.slots.get(`${device}.${controller}.${position}`) : null;
+        if (slot) slot.json = { ...json, settings: m.payload };
+        else this.unsaved.set(context, m.payload);
         this.pageSets.push({ context, settings: m.payload });
       }
     });

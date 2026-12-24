@@ -291,6 +291,44 @@ async function openDeckHalfAlone() {
     assert.equal(a.file("Main").keys.filter(Boolean).length, 3, "also while another one is shown");
     await a.end();
   });
+
+  await check("a key edited less than 30 s before it is picked: its copy has the settings OpenDeck has now, not those in the file; when OpenDeck's window holds them, the answer says what to do", async () => {
+    const a = await aloneWith("just-edited", ({ config: c }) => {
+      const file = join(c, "profiles", "sd-TEST", "Default.json");
+      const profile = json(file);
+      const child = (index) => ({ ...profile.keys[0], context: `Keypad.4.${index}`, settings: { step: index } });
+      profile.keys[4] = { ...profile.keys[3], context: "Keypad.4.0", action: { ...profile.keys[3].action, name: "Multi Action", uuid: "opendeck.multiaction", plugin: "opendeck" }, children: [child(1), child(3)] };
+      writeFileSync(file, JSON.stringify(profile));
+    });
+    const key = "sd-TEST.Default.Keypad.0.0";
+    a.od.unsaved.set(key, { room: "attic" });
+    const answer = await a.pick(0, LAMP);
+    assert.deepEqual([answer.ok, answer.note, a.file("Default").keys[0].settings], [true, undefined, { room: "attic" }]);
+    await a.od.until(() => !a.od.pageSockets.size, "the page's place left to OpenDeck's window");
+    // a multi action: the settings of the actions in it are their own
+    a.od.unsaved.set("sd-TEST.Default.Keypad.4.3", { step: "now" });
+    const multi = await a.pick(4, "opendeck.multiaction");
+    assert.deepEqual([multi.ok, a.file("Default").keys[multi.index].children.map((c) => c.settings)], [true, [{ step: 1 }, { step: "now" }]]);
+    // OpenDeck's window shows that key's profile, so it holds its settings page
+    a.od.windowShows = "sd-TEST";
+    a.od.unsaved.set(key, { room: "cellar" });
+    const again = { again: { control: "key", index: 0 } };
+    const held = await a.pick(0, LAMP, again);
+    assert.deepEqual([held.ok, a.file("Default").keys[0].settings], [true, { room: "desk" }], "as OpenDeck last saved them");
+    assert.equal(held.note, 'OpenDeck\'s own window has the settings of key 1 of Test deck open, so this copy has them as OpenDeck last saved them, which it does every 30 seconds. If you changed that key just now, wait half a minute and use "Update from the original".');
+    // half a minute later
+    const file = join(a.config, "profiles", "sd-TEST", "Default.json");
+    const profile = json(file);
+    profile.keys[0].settings = a.od.unsaved.get(key);
+    writeFileSync(file, JSON.stringify(profile));
+    await a.pick(0, LAMP, again);
+    assert.deepEqual(a.file("Default").keys[0].settings, { room: "cellar" });
+    // a deck that is not connected: OpenDeck saved it when it went, and has nothing to say
+    const asked = a.od.pagesAsked.length;
+    a.od.send({ event: "deviceDidDisconnect", device: "sd-TEST" });
+    assert.deepEqual([(await a.pick(1, LAMP, { source: { device: "sd-TEST", profile: "Games", controller: "Keypad", position: 1, action: LAMP } })).note, a.od.pagesAsked.length], [undefined, asked]);
+    await a.end();
+  });
 }
 
 try {
