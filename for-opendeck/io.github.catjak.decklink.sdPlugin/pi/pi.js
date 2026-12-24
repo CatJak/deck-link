@@ -377,6 +377,19 @@
     return select;
   }
 
+  /**
+   * Spotify's playlists come only once a field for them is seen (not in the page of a key that is
+   * not shown, which OpenDeck loads as well): asking for them holds HubDeck up (lib/action.mjs).
+   */
+  function askPlaylistsOnceSeen(node) {
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      observer.disconnect();
+      toPlugin({ type: "playlists" });
+    });
+    observer.observe(node);
+  }
+
   function textField(id, field, value, set) {
     const input = el("input", { id, type: "text", spellcheck: "false", autocomplete: "off" });
     input.value = value == null ? "" : String(value);
@@ -394,6 +407,7 @@
       line.append(color);
     }
     if (field.from) line.append(pickFor(input, field.from, (v) => set(v), "Pick…"));
+    if (field.from === "playlists") askPlaylistsOnceSeen(input);
     return line;
   }
 

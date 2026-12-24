@@ -67,9 +67,14 @@ export class HubDeckKeys {
   #refused = new Set();
   /** why HubDeck takes no run at all ("run-off", "no-run"), said once until a run goes through again */
   #noRuns = null;
+  /** HubDeck's programs and games, as it gave them: `[apps, games]` */
   #pickLists = null;
   #pickListsAt = 0;
   #pickListsLoading = null;
+  /** Spotify's playlists, once a settings page showed a field for them */
+  #playlists = null;
+  #playlistsAt = 0;
+  #playlistsLoading = null;
 
   /**
    * `opendeck`: an OpenDeck (lib/opendeck.mjs); `hubdeck`: a HubDeck (lib/hubdeck.mjs);
@@ -420,22 +425,45 @@ export class HubDeckKeys {
   }
 
   /**
-   * HubDeck's programs, games and playlists for the fields that pick from them; each list that
-   * cannot be read is left empty (its field is typed then). Asked after the lists, so that a slow
-   * one (Spotify) never holds the page up.
+   * HubDeck's programs and games for the fields that pick from them; each list that cannot be read
+   * is left empty (its field is typed then). Asked after the lists, so that a slow one never holds
+   * the page up.
    */
   #pickListsNow(fresh) {
     if (this.#pickListsLoading) return this.#pickListsLoading;
-    if (!fresh && this.#pickLists && Date.now() - this.#pickListsAt < PICK_LISTS_FOR_MS) return Promise.resolve(this.#pickLists);
+    if (!fresh && this.#pickLists && Date.now() - this.#pickListsAt < PICK_LISTS_FOR_MS) return Promise.resolve();
     const none = () => null;
-    this.#pickListsLoading = Promise.all([this.#hd.apps().catch(none), this.#hd.games().catch(none), this.#hd.playlists().catch(none)])
-      .then(([apps, games, playlists]) => {
-        this.#pickLists = { type: "more", ...pickLists(apps, games, playlists) };
+    this.#pickListsLoading = Promise.all([this.#hd.apps().catch(none), this.#hd.games().catch(none)])
+      .then((lists) => {
+        this.#pickLists = lists;
         this.#pickListsAt = Date.now();
-        return this.#pickLists;
       })
       .finally(() => (this.#pickListsLoading = null));
     return this.#pickListsLoading;
+  }
+
+  /**
+   * Spotify's playlists, for a field that a settings page shows, and only then: HubDeck asks
+   * Spotify each time and waits up to 6 s for it (HubDeck: api.rs, `/api/spotify/playlists`), and
+   * its local API answers nothing else meanwhile, a press neither (plugins.rs, `serve_http`).
+   */
+  #playlistsNow() {
+    if (this.#playlistsLoading) return this.#playlistsLoading;
+    if (Date.now() - this.#playlistsAt < PICK_LISTS_FOR_MS) return Promise.resolve();
+    this.#playlistsLoading = this.#hd
+      .playlists()
+      .then((playlists) => {
+        this.#playlists = playlists;
+        this.#playlistsAt = Date.now();
+      }, () => {})
+      .finally(() => (this.#playlistsLoading = null));
+    return this.#playlistsLoading;
+  }
+
+  /** What the settings page's fields pick from, as far as it was asked for. */
+  #more() {
+    const [apps, games] = this.#pickLists ?? [];
+    return { type: "more", ...pickLists(apps, games, this.#playlists) };
   }
 
   /** A picture chosen in the settings page, given to HubDeck; the page gets its name there, or why not. */
@@ -469,7 +497,11 @@ export class HubDeckKeys {
       this.#od.sendToPropertyInspector(m.context, { type: "run", run });
     } else if (payload.type === "picture") {
       await this.#pictureFromPage(m);
+    } else if (payload.type === "playlists") {
+      await this.#playlistsNow();
+      this.#od.sendToPropertyInspector(m.context, this.#more());
     } else if (payload.type === "lists") {
+      if (payload.fresh) this.#playlistsAt = 0;
       let answer;
       try {
         answer = await this.#listsNow(Boolean(payload.fresh));
@@ -481,7 +513,10 @@ export class HubDeckKeys {
       this.#debug(`lists sent to the settings page of ${keyName(m.context)} (${answer.ok ? "ok" : answer.problem})`);
       // Refresh on the page: the key's picture too, for a binding changed in HubDeck since
       if (payload.fresh) await this.#picture(m.context);
-      if (answer.ok) this.#od.sendToPropertyInspector(m.context, await this.#pickListsNow(Boolean(payload.fresh)));
+      if (answer.ok) {
+        await this.#pickListsNow(Boolean(payload.fresh));
+        this.#od.sendToPropertyInspector(m.context, this.#more());
+      }
     } else if (payload.type === "pageError") {
       this.#log(`settings page error: ${String(payload.message).slice(0, 500)}`);
     } else if (payload.type === "pageShown") {
@@ -495,6 +530,8 @@ export class HubDeckKeys {
     this.#lists = null;
     this.#catalog = null;
     this.#pickLists = null;
+    this.#playlists = null;
+    this.#playlistsAt = 0;
     return this.#allPictures();
   }
 }

@@ -141,6 +141,24 @@ try {
     assert.equal(more.playlistsConnected, false);
   });
 
+  await check("Spotify's playlists are asked for only when a page shows a field for them, once for many", async () => {
+    const asked = () => hub.requests.filter((r) => r.path === "/api/spotify/playlists").length;
+    await answerFor(binding, { type: "lists", fresh: true }, "more");
+    assert.equal(asked(), 0, "HubDeck waits for Spotify with them, and with every press meanwhile");
+    hub.playlists = { connected: true, playlists: [{ name: "Morning", playlist: "spotify:playlist:1" }] };
+    const [more] = await Promise.all([answerFor(binding, { type: "playlists" }, "more"), answerFor(action, { type: "playlists" }, "more")]);
+    assert.deepEqual(more.playlists, [{ value: "spotify:playlist:1", label: "Morning" }]);
+    assert.equal(more.games.length, 1, "the other lists stay");
+    assert.equal(asked(), 1);
+    assert.equal((await answerFor(binding, { type: "lists" }, "more")).playlists.length, 1, "known from now on, for a while");
+    assert.equal(asked(), 1);
+    // Refresh: asked again, once the field is seen again
+    hub.playlists.playlists = [];
+    await answerFor(binding, { type: "lists", fresh: true }, "more");
+    assert.deepEqual((await answerFor(binding, { type: "playlists" }, "more")).playlists, []);
+    assert.equal(asked(), 2);
+  });
+
   await check("a picture chosen in the settings page is given to HubDeck; one HubDeck does not take is said", async () => {
     const given = await answerFor(action, { type: "picture", id: "p1", base64: TINY_PNG });
     assert.deepEqual(given, { type: "picture", id: "p1", ok: true, name: "given-1.png" });

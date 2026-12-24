@@ -25,6 +25,7 @@ import { TITLES, chainOf, pluginLog, pressLine, standingOf, statusOf } from "../
 import { RUN_SWITCH, RUN_SWITCH_PLACE, RunSwitch, readRunSwitch, runSwitchLine } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/run-switch.mjs";
 import { RUN_SWITCH as OD_RUN_SWITCH, RUN_SWITCH_PLACE as OD_RUN_SWITCH_PLACE } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
 import { FakeHubDeck, fixture, placeOf, safeDataUri } from "./fake-hubdeck.mjs";
+import { settingsPage } from "./opendeck-page.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sd = join(root, "for-opendeck", "io.github.catjak.decklink.sdPlugin");
@@ -177,6 +178,34 @@ await test("what the fields pick from: steps, modes, names already used, HubDeck
   // a log line says which settings are set, never what they are
   assert.equal(paramsForLog({ secret: "tok-1", source: "url" }), "settings secret, source");
   assert.equal(paramsForLog({}), "no settings");
+});
+
+/** The lists as the plugin sends them to OpenDeck's settings page (action.mjs, `#listsNow`), from the fixtures. */
+function listsOfFixtures() {
+  const profiles = new Map([fixture.desk, fixture.stream].map((p) => [p.id, p]));
+  return { type: "lists", ok: true, run: "on", hasRun: true, folder: "/hubdeck", bindings: bindingGroups(fixture.profiles, profiles, fixture.catalog), actions: actionGroups(fixture.catalog), choices: choices(fixture.profiles, profiles, fixture.catalog) };
+}
+
+await test("OpenDeck's settings page asks for Spotify's playlists once a field for them is seen, not before", () => {
+  const asked = (page) => page.sent.filter((m) => m.type === "playlists").length;
+  const other = settingsPage({ settings: { action: "core.media", params: { command: "next" } } });
+  other.fromPlugin(listsOfFixtures());
+  other.see();
+  assert.equal(asked(other), 0, "an action without such a field");
+
+  const page = settingsPage({ settings: { action: "spotify.add", params: { playlist: "" } } });
+  page.$("form").parent.hidden = true; // OpenDeck loads the page of every key and shows one
+  page.fromPlugin(listsOfFixtures());
+  page.see();
+  assert.equal(asked(page), 0, "a page nobody sees");
+  page.$("form").parent.hidden = false;
+  page.see();
+  page.see();
+  assert.equal(asked(page), 1);
+  const pick = page.$("form").querySelector(".pick");
+  assert.equal(pick.hidden, true, "nothing to pick from yet");
+  page.fromPlugin({ type: "more", ...pickLists(null, null, { connected: true, playlists: [{ name: "Morning", playlist: "spotify:playlist:1" }] }) });
+  assert.deepEqual([pick.hidden, pick.options.map((o) => o.textContent)], [false, ["Pick…", "Morning"]]);
 });
 
 await test("a pick and what it sends", () => {
