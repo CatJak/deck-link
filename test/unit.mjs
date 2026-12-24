@@ -564,7 +564,12 @@ await test("the message at the top of HubDeck's settings page, for every state",
   assert.equal(code({ side: side({ half: "missing" }) }), "half-missing");
   assert.equal(code({ side: side({ half: "old", halfVersion: "0.2.0" }) }), "half-old");
   assert.equal(code({ side: side({ running: "no" }) }), "not-running");
-  assert.equal(code({ side: side({ running: "unknown" }) }), "not-running");
+  // macOS and Windows: what cannot be known is not said, and the hint about Node is there as on Linux
+  const unknown = statusOf({ version: "0.3.0", linked: false, hello: null, side: side({ running: "unknown" }) });
+  assert.equal(unknown.code, "not-known");
+  assert.doesNotMatch(unknown.text, /OpenDeck is not running/);
+  assert.match(unknown.text, /cannot see whether OpenDeck is\. Start OpenDeck\. .* needs Node 22 or later where OpenDeck finds it/);
+  assert.match(unknown.more[0], /^OpenDeck's log of the plugin: /);
   assert.equal(code({ side: side({ running: "app" }) }), "not-started");
   assert.equal(code({ side: side({ running: "plugin" }) }), "not-linked");
   // OpenDeck seen starting a moment ago: no alarm yet
@@ -574,7 +579,7 @@ await test("the message at the top of HubDeck's settings page, for every state",
   assert.equal(code({ linked: true, hello: { version: "0.3.0", opendeck: "2.14.3", place: true } }), "linked");
   assert.equal(code({ linked: true, hello: { version: "0.3.0", opendeck: "3.0.0", place: false, why: "x" } }), "linked-manual");
   // every message that is not "linked" says what to do
-  for (const s of [side({ config: null, half: "missing" }), side({ half: "missing" }), side({ half: "old" }), side({ running: "no" }), side({ running: "app" })]) {
+  for (const s of [side({ config: null, half: "missing" }), side({ half: "missing" }), side({ half: "old" }), side({ running: "no" }), side({ running: "app" }), side({ running: "unknown" })]) {
     const status = statusOf({ version: "0.3.0", linked: false, hello: null, side: s });
     assert.equal(status.level, "bad");
     assert.match(status.text, /then press Refresh\.$/, status.code);

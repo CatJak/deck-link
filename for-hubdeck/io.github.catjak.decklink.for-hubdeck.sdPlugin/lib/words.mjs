@@ -98,6 +98,15 @@ export function statusOf({ version, linked, hello, side }) {
       more: [`OpenDeck's log of the plugin: ${pluginLog(side.config)}`],
     };
   }
+  // only Linux says which programs run (lib/opendeck-side.mjs `appRuns`)
+  if (side.running === "unknown") {
+    return {
+      code: "not-known",
+      level: "bad",
+      text: "OpenDeck's Deck Link plugin is not running, and on this system Deck Link cannot see whether OpenDeck is. Start OpenDeck. If it runs already, its plugin needs Node 22 or later where OpenDeck finds it: restart OpenDeck, then press Refresh.",
+      more: [`OpenDeck's log of the plugin: ${pluginLog(side.config)}`],
+    };
+  }
   return { code: "not-running", level: "bad", text: "OpenDeck is not running. Start it, then press Refresh.", more: [] };
 }
 
