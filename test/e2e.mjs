@@ -8,13 +8,13 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { FakeOpenDeck, PLUGIN_UUID } from "./fake-opendeck.mjs";
+import { FakeOpenDeck, PLUGIN_UUID, copyPlugin } from "./fake-opendeck.mjs";
 import { FakeHubDeck, TINY_PNG, fixture } from "./fake-hubdeck.mjs";
 import { keyPicture } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/key-picture.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const pluginFolder = join(here, "..", "for-opendeck", "io.github.catjak.decklink.sdPlugin");
 const scratch = mkdtempSync(join(tmpdir(), "decklink-"));
+const pluginFolder = copyPlugin(join(here, "..", "for-opendeck", PLUGIN_UUID), join(scratch, PLUGIN_UUID));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // what keys show for HubDeck's two answers (unit.mjs checks what keyPicture makes of them)
 const PICTURE = keyPicture(fixture.answers.previewBinding.answer);

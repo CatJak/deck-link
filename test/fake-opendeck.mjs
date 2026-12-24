@@ -61,6 +61,16 @@ export const ACTION_UUID = "io.github.catjak.decklink.hubdeck";
 export const STANDIN_PLUGIN = "com.example.standin.sdPlugin";
 
 /**
+ * Deck Link's plugin copied from the repository's folder into another one, where it can write its
+ * `status.json` without another test, running beside this one, seeing it. What a plugin that was
+ * run in the repository's folder left there is not copied.
+ */
+export function copyPlugin(source, folder) {
+  cpSync(source, folder, { recursive: true, filter: (src) => !/(link\.json|debug\.txt|status\.json)$/.test(src) });
+  return folder;
+}
+
+/**
  * An OpenDeck config folder for the stand-in: `settings.json` with OpenDeck's version, Deck Link's
  * OpenDeck plugin copied into `plugins` as an owner installs it, another plugin with three actions
  * (one with a settings page, one for keys and dials, one hidden from the list), and a Stream Deck
@@ -71,7 +81,7 @@ export function furnishConfig(config, { source, version = "2.14.3" }) {
   mkdirSync(join(config, "plugins", STANDIN_PLUGIN, "icons"), { recursive: true });
   mkdirSync(join(config, "plugins", STANDIN_PLUGIN, "pi"), { recursive: true });
   writeFileSync(join(config, "settings.json"), JSON.stringify({ version, language: "en" }));
-  cpSync(source, join(config, "plugins", PLUGIN_UUID), { recursive: true });
+  copyPlugin(source, join(config, "plugins", PLUGIN_UUID));
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#48c"/></svg>';
   writeFileSync(join(config, "plugins", STANDIN_PLUGIN, "icons", "lamp.svg"), svg);
   writeFileSync(join(config, "plugins", STANDIN_PLUGIN, "pi", "lamp.html"), "<!doctype html><title>Lamp</title>");

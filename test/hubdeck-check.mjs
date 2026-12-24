@@ -10,16 +10,16 @@
 // say so. The example counter plugin (HubDeck's plugins/example-counter) is expected in the test
 // copy's plugins folder.
 
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { FakeOpenDeck } from "./fake-opendeck.mjs";
+import { FakeOpenDeck, PLUGIN_UUID, copyPlugin } from "./fake-opendeck.mjs";
 import { api, isTestCopy, runSwitchProblem, setUpWorld, DESK, STREAM } from "./hubdeck-world.mjs";
 import { keyPicture } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/key-picture.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const pluginFolder = join(here, "..", "for-opendeck", "io.github.catjak.decklink.sdPlugin");
 const folder = process.argv[2] ? resolve(process.argv[2]) : "";
 if (!folder) {
   console.error("usage: node test/hubdeck-check.mjs <HubDeck test copy's data folder>");
@@ -63,8 +63,9 @@ await hub.post("profiles/" + ids.desk + "/activate");
 await hub.post("run", { action: "core.page", params: { page: "" } });
 await sleep(300);
 
+const scratch = mkdtempSync(join(tmpdir(), "decklink-check-"));
 const od = await new FakeOpenDeck({ quiet: true }).start();
-od.spawnPlugin({ folder: pluginFolder, env: { DECKLINK_HUBDECK_FOLDER: folder, DECKLINK_OPENDECK_FOLDER: join(folder, "no-opendeck-here"), DECKLINK_DEBUG: "1" } });
+od.spawnPlugin({ folder: copyPlugin(join(here, "..", "for-opendeck", PLUGIN_UUID), join(scratch, PLUGIN_UUID)), env: { DECKLINK_HUBDECK_FOLDER: folder, DECKLINK_OPENDECK_FOLDER: join(folder, "no-opendeck-here"), DECKLINK_DEBUG: "1" } });
 await od.until(() => od.registered, "the plugin to register");
 
 try {
@@ -193,6 +194,7 @@ try {
   report(false, "the check itself", e?.stack ?? String(e));
 } finally {
   await od.stop();
+  rmSync(scratch, { recursive: true, force: true });
 }
 console.log(`\n${passed} passed, ${failed} failed, ${skipped} skipped`);
 console.log(failed ? `${failed} FAILED` : "all passed");
