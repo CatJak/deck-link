@@ -162,6 +162,9 @@ class DeckLink(PluginBase):
         # once its main loop runs (DeckManager.add_newly_connected_deck: GTK work goes to idle_add)
         while getattr(gl, "deck_manager", None) is None:
             time.sleep(0.5)
+        # from this thread and not from StreamController's: the thread that draws takes from the one
+        # that starts it whether StreamController waits for it when it quits (src/app.py `on_quit`)
+        self.service.try_drawing()
 
         def start():
             try:

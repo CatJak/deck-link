@@ -42,6 +42,16 @@ WORDS = re.compile(r"<text\b[^>]*>[^<]*</text>")
 # which Unicode has some (clocks, media signs, weather, hands, check marks, stars).
 COLOURED = re.compile("[\u231a\u231b\u23e9-\u23fa\u25b6\u25c0\u2600-\u27bf\u2b00-\u2bff\u3030\u303d\u3297\u3299\u20e3\ufe0f\U0001f000-\U0001faff]")
 
+# A drawing to try librsvg with.
+TRIAL = f'<svg xmlns="http://www.w3.org/2000/svg" width="{KEY}" height="{KEY}" viewBox="0 0 {KEY} {KEY}"><rect width="{KEY}" height="{KEY}" fill="#000"/><text x="36" y="40" font-family="IBM Plex Sans" font-weight="600" font-size="12" fill="#fff" text-anchor="middle">Key</text></svg>'
+# What is missing when librsvg cannot be used, by a word of the error: what it is, and its packages.
+MISSING = (
+    # PyGObject says so only when something is drawn, not when it is loaded
+    ("foreign", "PyGObject's part for cairo is missing (the package python3-gi-cairo, on Fedora python3-gobject)"),
+    ("Rsvg", "librsvg is missing (the package gir1.2-rsvg-2.0, on Fedora librsvg2)"),
+    ("cairo", "pycairo is missing (the package python3-cairo)"),
+)
+
 
 def emoji_in_words(svg):
     """Whether a drawing's label or badge holds an emoji: librsvg fills letters with one colour, an emoji's too."""
@@ -226,14 +236,27 @@ class KeyPictures:
             self._kept.put(name, drawn)
         return drawn
 
-    def _draw(self, svg, png):
+    def try_drawing(self):
+        """One drawing before any key needs one, so that the log says it when keys cannot be drawn here. Returns at once."""
+        self._thread.submit(self._ready)
+
+    def _ready(self):
+        """Makes the drawer and draws one picture with it, the first time; says once what is missing."""
+        if self._cannot:
+            raise RuntimeError(self._cannot)
         if self._drawer is None:
             try:
-                self._drawer = _Drawer()
+                drawer = _Drawer()
+                drawer.draw(TRIAL, KEY)
+                self._drawer = drawer
             except Exception as e:  # noqa: BLE001
-                self._cannot = str(e) or repr(e)
-                self._log(f"Keys show HubDeck's pictures at 72 x 72, a little soft on large keys: librsvg cannot be used here ({self._cannot}).")
+                error = repr(e)
+                self._cannot = next((what for word, what in MISSING if word in error), "librsvg cannot be used here")
+                self._log(f"Keys show HubDeck's own pictures, 72 x 72 and a little soft on large keys, because they cannot be drawn sharp here: {self._cannot}. Python says: {error}")
                 raise
+
+    def _draw(self, svg, png):
+        self._ready()
         # drawn small it must be HubDeck's own picture: librsvg leaves out what it cannot draw (a kind
         # of picture) without a word
         small = self._drawer.draw(svg, KEY)

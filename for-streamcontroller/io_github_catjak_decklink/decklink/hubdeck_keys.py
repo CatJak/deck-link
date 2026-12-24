@@ -188,6 +188,10 @@ class HubDeckService:
             self._profiles[profile_id] = (time.time(), profile)
         return profile
 
+    def try_drawing(self):
+        """Say in the log when keys cannot be drawn sharp here. Returns at once."""
+        self._key_pictures.try_drawing()
+
     def key_png(self, pick):
         """What a key shows for a pick: HubDeck's picture drawn sharp, as a PNG's bytes."""
         png = b""

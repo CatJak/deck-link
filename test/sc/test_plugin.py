@@ -684,6 +684,32 @@ class KeyPicturesTest(unittest.TestCase):
         self.assertEqual(drawer.call_count, 1)
         self.assertEqual(len(log.lines), 1, log.lines)
         self.assertIn("Namespace Rsvg not available", log.lines[0])
+        self.assertIn("librsvg is missing", log.lines[0])
+
+    def test_what_is_missing_is_said_at_the_start_and_once(self):
+        # without python3-gi-cairo everything loads, and only drawing fails
+        for error, missing in (
+            (KeyError("could not find foreign type Context"), "python3-gi-cairo"),
+            (TypeError("Couldn't find foreign struct converter for 'cairo.Context'"), "python3-gi-cairo"),
+            (ModuleNotFoundError("No module named 'cairo'"), "(the package python3-cairo)"),
+            (OSError("libfontconfig.so.1: cannot open shared object file"), "libfontconfig.so.1"),
+        ):
+            log = Lines()
+            pictures = KeyPictures(log)
+            with mock.patch.object(key_picture, "_Drawer") as drawer:
+                drawer.return_value.draw.side_effect = error
+                pictures.try_drawing()
+                until(lambda: log.lines, "a line in the log before any key is drawn")
+                # the keys of a page all at once
+                keys = [threading.Thread(target=pictures.png_of, args=(self.KEY,)) for _ in range(8)]
+                for key in keys:
+                    key.start()
+                for key in keys:
+                    key.join()
+                self.assertEqual(pictures.png_of(self.KEY), self.PNG)
+            self.assertEqual(len(log.lines), 1, log.lines)
+            self.assertIn("Keys show HubDeck's own pictures, 72 x 72", log.lines[0])
+            self.assertIn(missing, log.lines[0])
 
     def test_what_is_drawn_and_what_is_not(self):
         drawn = []
@@ -711,7 +737,7 @@ class KeyPicturesTest(unittest.TestCase):
         sharp = f"drawn at {key_picture.SIZE}"
         with mock.patch.object(key_picture, "_Drawer", Drawer), mock.patch.object(key_picture, "png_bytes", lambda surface: surface):
             self.assertEqual(pictures.png_of(self.KEY), sharp)
-            self.assertEqual(drawn, [(self.KEY["svg"], key_picture.KEY), (self.KEY["svg"], key_picture.SIZE)])
+            self.assertEqual(drawn, [(key_picture.TRIAL, key_picture.KEY), (self.KEY["svg"], key_picture.KEY), (self.KEY["svg"], key_picture.SIZE)])
             # a drawing librsvg cannot read; the next key is drawn all the same
             self.assertEqual(pictures.png_of({**self.KEY, "svg": "<svg broken"}), self.PNG)
             self.assertIn("XML parse error", debug.lines[-1])
@@ -885,6 +911,13 @@ class InStreamControllerTest(unittest.TestCase):
             self.assertEqual(shown(), ["key.png"])
             may_answer.set()
             idle()
+
+    def test_a_drawing_is_tried_when_streamcontroller_starts(self):
+        plugin = self.plugin()
+        plugin.side = mock.Mock()
+        plugin._start_when_ready()
+        plugin.service.try_drawing.assert_called_once_with()
+        plugin.side.start.assert_called_once_with()
 
     def test_only_keys_of_a_connected_deck_are_drawn_again(self):
         plugin = self.plugin()
