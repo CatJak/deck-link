@@ -60,10 +60,11 @@ export class Controls {
   #look;
   #version;
   #node;
-  #old;
   #deck = { ...DECK };
   /** context -> { action, controller, settings, target, shown, last, saidFirst } */
   #controls = new Map();
+  /** context -> the label the user gave the control in HubDeck ("": none). HubDeck tells it when it changes only, so it is kept when the control goes. */
+  #labels = new Map();
   /** contexts whose settings page is open */
   #pages = new Set();
   /** "key:3" -> what OpenDeck's plugin says is there */
@@ -100,10 +101,9 @@ export class Controls {
    * `host`: the connection to HubDeck (lib/host.mjs, or its part for one app from lib/apps.mjs);
    * `link`: the LinkServer the app's plugin connects to; `app`: which app (`APPS` of
    * lib/words.mjs); `look()`: what lib/opendeck-side.mjs or lib/streamcontroller-side.mjs sees;
-   * `old`: the folder of Deck Link 0.2's HubDeck plugin if it is still installed; `log(line)`;
-   * `debug(line)`: more, while debugging is on.
+   * `log(line)`; `debug(line)`: more, while debugging is on.
    */
-  constructor({ host, link, look, version, app = APPS.opendeck, node = process.version, old = null, settleMs = SETTLE_MS, log, debug = () => {} }) {
+  constructor({ host, link, look, version, app = APPS.opendeck, node = process.version, settleMs = SETTLE_MS, log, debug = () => {} }) {
     this.#settleMs = settleMs;
     this.#host = host;
     this.#link = link;
@@ -111,7 +111,6 @@ export class Controls {
     this.#look = look;
     this.#version = version;
     this.#node = node;
-    this.#old = old;
     this.#log = log;
     this.#debug = debug;
     link.on("up", () => this.#linked());
@@ -147,6 +146,10 @@ export class Controls {
       this.#known(context, m);
       this.#draw(context);
       this.#tell(context);
+    });
+    on("titleParametersDidChange", (context, m) => {
+      this.#labels.set(context, String(m.payload?.title ?? "").trim());
+      this.#draw(context);
     });
     on("keyDown", this.#down);
     on("dialDown", this.#down);
@@ -272,18 +275,22 @@ export class Controls {
   #reachable(context, c) {
     const standing = this.#standing(c);
     if (standing.code === "ok") return true;
-    this.#failed(context, c, standing.code === "waiting" ? `${this.#app.name}'s list of its deck is not here yet.` : standing.text);
+    this.#failed(context, c, standing.code === "waiting" ? `${this.#app.name}'s list of its deck is not here yet.` : standing.text, this.#app.titles[standing.code]);
     if (standing.code === "away") this.#once("away", `${context}: not run: ${this.#app.name}'s Deck Link plugin is not linked. Presses go nowhere until it is; the settings page of the control says what is missing.`);
     else this.#once(`pick ${context}`, `${context}: not run: ${standing.text}`);
     return false;
   }
 
-  /** A press that went nowhere: a sign on the control for a moment, and a line for the settings page. */
-  #failed(context, c, text) {
+  /** A press that went nowhere: a sign on the control for a moment (`words` on HubDeck's dial for one without a screen), and a line for the settings page. */
+  #failed(context, c, text, words = "Not run") {
     c.last = { at: Date.now(), ok: false, text: `not run: ${text}` };
     this.#tell(context);
     const screen = screenOf(context);
-    if (!screen) return;
+    if (!screen) {
+      // a control another deck runs (`run.…`) is on no control of HubDeck's: HubDeck drops what is set for it
+      if (!context.startsWith("run.")) this.#host.setFeedback(context, words.replace("\n", " "));
+      return;
+    }
     clearTimeout(this.#alerts.get(context));
     this.#host.setImage(context, alertPicture(screen));
     this.#host.setTitle(context, "");
@@ -385,7 +392,7 @@ export class Controls {
     }
   }
 
-  /** What became of a press in the app's plugin: `{control, index, ok, why}`. */
+  /** What became of a press in the app's plugin: `{control, index, ok, why}`; `why`, if given, is a sentence for the user. */
   #pressed(m) {
     const name = `${m.control === "dial" ? "dial" : "key"}:${Number(m.index)}`;
     for (const [context, c] of this.#controls) {
@@ -399,8 +406,9 @@ export class Controls {
         }
         this.#tell(context);
       } else {
-        this.#once(`pick ${context}`, `${context}: pressed, but ${this.#app.name} has no action on ${place} of its deck any more: pick it again in the control's settings.`);
-        this.#failed(context, c, `${this.#app.name} has no action on ${place} of its deck any more.`);
+        const why = typeof m.why === "string" ? m.why.trim() : "";
+        this.#once(`pick ${context}`, why ? `${context}: not run: ${why}` : `${context}: pressed, but ${this.#app.name} has no action on ${place} of its deck any more: pick it again in the control's settings.`);
+        this.#failed(context, c, why || `${this.#app.name} has no action on ${place} of its deck any more.`, why ? undefined : this.#app.titles.empty);
       }
     }
   }
@@ -485,7 +493,9 @@ export class Controls {
       const fit = picture ? fitted(picture, c.target.control, screen) : null;
       if (fit) {
         image = fit;
-        title = "";
+        // none, so that the label the user gave the control in HubDeck stays. Without one, HubDeck
+        // writes the profile's name on a dial (HubDeck: engine/mod.rs, "look.label.is_none()").
+        title = screen === "dial" && !this.#labels.get(context) ? "" : null;
       } else title = shortTitle(this.#slots.get(slotKey(c.target)).name);
     }
     const was = c.shown;
@@ -510,7 +520,7 @@ export class Controls {
     const c = this.#controls.get(context);
     const linked = this.#link.connected;
     const standing = c ? this.#standing(c) : null;
-    const facts = { version: this.#version, node: this.#node, linked, since: this.#since, hello: this.#hello, side: this.#side, standing, last: c?.last ?? null, old: this.#old };
+    const facts = { version: this.#version, node: this.#node, linked, since: this.#since, hello: this.#hello, side: this.#side, standing, last: c?.last ?? null };
     return {
       type: "state",
       app: this.#app.id,
@@ -522,7 +532,6 @@ export class Controls {
       deck: { ...this.#deck },
       slots: [...this.#slots.values()],
       slotsKnown: this.#slotsKnown,
-      old: this.#old,
       control: c ? { context, controller: c.controller, settings: c.settings, target: c.target, standing, slot: c.target ? (this.#slots.get(slotKey(c.target)) ?? null) : null, last: c.last } : null,
     };
   }
@@ -565,9 +574,10 @@ export class Controls {
         break;
       }
       case "inspect": {
+        // `n`: which of the page's questions this answers, for one that asked again meanwhile
         const c = this.#controls.get(context);
-        if (!c?.target) return answer({ type: "inspector", ok: false, problem: "nothing", message: "Nothing picked yet." });
-        this.#ask({ type: "inspect", control: c.target.control, index: c.target.index }).then((a) => answer({ ...a, type: "inspector", id: undefined, control: c.target.control, index: c.target.index }));
+        if (!c?.target) return answer({ type: "inspector", ok: false, problem: "nothing", message: "Nothing picked yet.", n: p.n });
+        this.#ask({ type: "inspect", control: c.target.control, index: c.target.index }).then((a) => answer({ ...a, type: "inspector", id: undefined, n: p.n, control: c.target.control, index: c.target.index }));
         break;
       }
       case "configure": {
@@ -609,6 +619,8 @@ export class Controls {
     // a control first met here (it was the other app's until now): its place as HubDeck said it (lib/apps.mjs)
     const c = this.#controls.get(context) ?? this.#known(context, { payload: { controller: p.controller } });
     let slot;
+    // what the app's plugin has to say about a pick that went well
+    let note;
     if (p.kind === "deck") {
       const target = targetOf(p);
       slot = target ? this.#slots.get(slotKey(target)) : null;
@@ -617,6 +629,7 @@ export class Controls {
       const ask = p.kind === "set" ? { type: "place", kind: "set", source: p.source, again: p.again } : { type: "place", kind: "any", plugin: p.plugin, action: p.action, prefer: c.controller === "Encoder" ? "dial" : "key" };
       const placed = await this.#ask(ask);
       if (!placed.ok) return { type: "picked", ok: false, problem: placed.problem ?? "error", message: placed.message ?? `${this.#app.name}'s plugin could not put it on its deck.` };
+      if (typeof placed.note === "string" && placed.note) note = placed.note;
       slot = placed.slot ?? this.#slots.get(`${placed.control}:${placed.index}`);
       if (!slot) return { type: "picked", ok: false, problem: "dropped", message: `${this.#app.name} did not keep the action on Deck Link's deck.` };
       // the deck's list as it is now, before the control is drawn with its new settings
@@ -633,6 +646,6 @@ export class Controls {
     this.#draw(context);
     this.#tell(context);
     this.#log(`${context}: set to "${slot.name}"${slot.plugin ? ` (${slot.plugin})` : ""}, ${placeName(slot.control, slot.index)} of the deck "${this.#deck.name}" in ${this.#app.name}.`);
-    return { type: "picked", ok: true, control: slot.control, index: slot.index };
+    return { type: "picked", ok: true, control: slot.control, index: slot.index, ...(note ? { note } : {}) };
   }
 }

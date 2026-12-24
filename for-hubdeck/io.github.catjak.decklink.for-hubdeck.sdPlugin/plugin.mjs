@@ -4,7 +4,7 @@
 // and "io_github_catjak_decklink", go into OpenDeck and StreamController.
 // HubDeck starts this file with Node (see lib/host.mjs); everything it needs is in this folder.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -76,7 +76,7 @@ async function asHubDeckPlugin() {
   const { LinkServer } = await import("./lib/link.mjs");
   const { Controls } = await import("./lib/controls.mjs");
   const { Apps } = await import("./lib/apps.mjs");
-  const { APPS, ACTION_NAME } = await import("./lib/words.mjs");
+  const { APPS } = await import("./lib/words.mjs");
   const { lookAtOpenDeck } = await import("./lib/opendeck-side.mjs");
   const { lookAtStreamController } = await import("./lib/streamcontroller-side.mjs");
   const { RunSwitch } = await import("./lib/run-switch.mjs");
@@ -101,16 +101,6 @@ async function asHubDeckPlugin() {
   if (basename(plugins) !== "plugins") stop("not-installed", `Deck Link's HubDeck plugin runs from HubDeck's plugins folder; this is ${here}. Install it in HubDeck, see Deck Link's README.`);
   const linkFolder = join(dirname(plugins), "deck-link");
   const scLinkFolder = join(linkFolder, "streamcontroller");
-
-  // Deck Link 0.2's HubDeck plugin (HubDeck's own format), if it is still installed
-  let old = null;
-  try {
-    for (const entry of readdirSync(plugins)) {
-      try {
-        if (JSON.parse(readFileSync(join(plugins, entry, "manifest.json"), "utf8"))?.id === "io.github.catjak.decklink") old = join(plugins, entry);
-      } catch {}
-    }
-  } catch {}
 
   let link;
   let scLink;
@@ -141,8 +131,8 @@ async function asHubDeckPlugin() {
   // HubDeck's data folder is the one its plugins folder is in
   const run = new RunSwitch({ folder: dirname(plugins), log, forMs: process.env.DECKLINK_RUN_SWITCH_MS ? Number(process.env.DECKLINK_RUN_SWITCH_MS) : undefined });
   const apps = new Apps({ host, ids: ["opendeck", "streamcontroller"], run, log });
-  const controls = new Controls({ host: apps.hostFor("opendeck"), link, app: APPS.opendeck, look: () => lookAtOpenDeck(), version, old, settleMs, log, debug });
-  const scControls = new Controls({ host: apps.hostFor("streamcontroller"), link: scLink, app: APPS.streamcontroller, look: () => lookAtStreamController(), version, old, settleMs, log, debug });
+  const controls = new Controls({ host: apps.hostFor("opendeck"), link, app: APPS.opendeck, look: () => lookAtOpenDeck(), version, settleMs, log, debug });
+  const scControls = new Controls({ host: apps.hostFor("streamcontroller"), link: scLink, app: APPS.streamcontroller, look: () => lookAtStreamController(), version, settleMs, log, debug });
   apps.summarize("opendeck", () => controls.summary());
   apps.summarize("streamcontroller", () => scControls.summary());
 
@@ -162,7 +152,6 @@ async function asHubDeckPlugin() {
   toHost = (line) => host.logMessage(line);
   status();
   log(`Deck Link ${version} started (Node ${process.version}); OpenDeck's Deck Link plugin links on port ${link.port}, StreamController's on port ${scLink.port}.`);
-  if (old) log(`Deck Link 0.2's HubDeck plugin is still installed in ${old}: delete that folder and restart HubDeck. Controls set to its "OpenDeck key" or "OpenDeck dial" do nothing with this version: set them to "${ACTION_NAME}".`);
   controls.start();
   scControls.start();
   // said once in HubDeck's log while the switch is off (and once more when it is on again)

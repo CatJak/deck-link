@@ -4,7 +4,6 @@
 // words for OpenDeck and for StreamController are apart (`statusOf` and `scStatusOf`, ...); `APPS`
 // says which go with which app.
 
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { NEEDS, OPENDECK_HALF } from "./opendeck-side.mjs";
@@ -12,15 +11,6 @@ import { SC_APP_NEEDS, SC_FLATPAK, SC_NEEDS, STREAMCONTROLLER_HALF, appAtLeast }
 
 /** The name of the deck Deck Link's OpenDeck plugin adds to OpenDeck (and its StreamController plugin to StreamController). */
 export const DECK_NAME = "HubDeck (Deck Link)";
-
-/** HubDeck's name of Deck Link's action: the one in manifest.json, the only place to change it. */
-export const ACTION_NAME = (() => {
-  try {
-    return String(JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")).Actions[0].Name);
-  } catch {
-    return "Deck Link's action";
-  }
-})();
 
 const clock = (at) => new Date(at).toTimeString().slice(0, 8);
 
@@ -108,6 +98,15 @@ export function statusOf({ version, linked, hello, side }) {
       more: [`OpenDeck's log of the plugin: ${pluginLog(side.config)}`],
     };
   }
+  // only Linux says which programs run (lib/opendeck-side.mjs `appRuns`)
+  if (side.running === "unknown") {
+    return {
+      code: "not-known",
+      level: "bad",
+      text: "OpenDeck's Deck Link plugin is not running, and on this system Deck Link cannot see whether OpenDeck is. Start OpenDeck. If it runs already, its plugin needs Node 22 or later where OpenDeck finds it: restart OpenDeck, then press Refresh.",
+      more: [`OpenDeck's log of the plugin: ${pluginLog(side.config)}`],
+    };
+  }
   return { code: "not-running", level: "bad", text: "OpenDeck is not running. Start it, then press Refresh.", more: [] };
 }
 
@@ -143,10 +142,10 @@ export function pressLine(last) {
 
 /**
  * What Deck Link checks, in order: `[{ok: true | false | null, text}]` (null: not reached, or not
- * known). `facts` as for `statusOf`, plus `node`, `since` (when the link came up), `standing`,
- * `last` and `old` (the folder of Deck Link 0.2's HubDeck plugin, if it is still installed).
+ * known). `facts` as for `statusOf`, plus `node`, `since` (when the link came up), `standing`
+ * and `last`.
  */
-export function chainOf({ version, node, linked, since, hello, side, standing, last, old }) {
+export function chainOf({ version, node, linked, since, hello, side, standing, last }) {
   const chain = [{ ok: true, text: `HubDeck started Deck Link's plugin (${version}, Node ${node}).` }];
   if (linked) {
     chain.push({ ok: true, text: `Deck Link's OpenDeck plugin is installed in OpenDeck${hello?.version ? ` (${hello.version})` : ""}.` });
@@ -173,7 +172,6 @@ export function chainOf({ version, node, linked, since, hello, side, standing, l
   }
   if (standing) chain.push({ ok: standing.code === "ok" ? true : standing.code === "waiting" || (standing.code === "away" && !linked) ? null : false, text: `This control: ${standing.text}` });
   chain.push({ ok: last ? last.ok : null, text: `Last press: ${pressLine(last)}` });
-  if (old) chain.push({ ok: false, text: `Deck Link 0.2's HubDeck plugin is still installed (${old}): delete that folder and restart HubDeck. Controls set to its "OpenDeck key" or "OpenDeck dial" do nothing with this version: set them to "${ACTION_NAME}".` });
   return chain;
 }
 
@@ -284,7 +282,7 @@ export function scStatusOf({ version, linked, hello, side }) {
 }
 
 /** What Deck Link checks for StreamController; as `chainOf`. */
-export function scChainOf({ version, node, linked, since, hello, side, standing, last, old }) {
+export function scChainOf({ version, node, linked, since, hello, side, standing, last }) {
   const chain = [{ ok: true, text: `HubDeck started Deck Link's plugin (${version}, Node ${node}).` }];
   if (linked) {
     chain.push({ ok: true, text: `Deck Link's StreamController plugin is installed in StreamController${hello?.version ? ` (${hello.version})` : ""}.` });
@@ -319,7 +317,6 @@ export function scChainOf({ version, node, linked, since, hello, side, standing,
   }
   if (standing) chain.push({ ok: standing.code === "ok" ? true : standing.code === "waiting" || (standing.code === "away" && !linked) ? null : false, text: `This control: ${standing.text}` });
   chain.push({ ok: last ? last.ok : null, text: `Last press: ${pressLine(last)}` });
-  if (old) chain.push({ ok: false, text: `Deck Link 0.2's HubDeck plugin is still installed (${old}): delete that folder and restart HubDeck. Controls set to its "OpenDeck key" or "OpenDeck dial" do nothing with this version: set them to "${ACTION_NAME}".` });
   chain.push({ ok: null, text: 'After a login, StreamController runs without its window and loads Deck Link\'s plugin only once its window has been opened, or if one of its pages has a "HubDeck action" (only a deck\'s default page counts, where one is set). Until then HubDeck\'s controls cannot reach it.' });
   return chain;
 }

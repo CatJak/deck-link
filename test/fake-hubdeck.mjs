@@ -248,7 +248,8 @@ export function placeOf(context) {
  *   token, else `{"event": "error"}` and the connection closes; then `deviceDidConnect` and
  *   `willAppear` for its controls on screen), sdplugins.rs `outgoing` (willAppear, willDisappear,
  *   keyDown and keyUp for a key, dialDown, dialUp and dialRotate for anything else, with
- *   `{settings, coordinates, controller}`);
+ *   `{settings, coordinates, controller}`), plugins.rs `set_titles` (`titleParametersDidChange`
+ *   with the label the user gave a control, for each control on screen and when it changes);
  * - what it takes: sdplugins.rs `incoming` and `late` (setTitle, setImage, setState, showOk and
  *   showAlert are dropped for a control that does not show this plugin's action; setImage ""
  *   gives back the action's own picture; showOk and showAlert are only logged), engine/mod.rs
@@ -274,6 +275,9 @@ export class FakePluginHost {
     this.visible = new Map();
     /** context -> { title, image, state } as the plugin set them */
     this.looks = new Map();
+    /** context -> the label the user gave the control in HubDeck, and as the plugin was last told it */
+    this.labels = new Map();
+    this.toldLabels = new Map();
     /** context -> the settings stored in the profile (`binding.params`) by a setSettings */
     this.saved = new Map();
     /** what the plugin sent, in order */
@@ -282,6 +286,9 @@ export class FakePluginHost {
     this.dropped = [];
     /** showOk and showAlert: HubDeck only writes them to its debug log */
     this.flashes = [];
+    /** words of controls without a screen, as HubDeck's dial showed them: { context, words } (engine/mod.rs `sdFeedback`) */
+    this.onDial = [];
+    this.touched = new Map();
     /** lines the plugin sent to HubDeck's log */
     this.logs = [];
     /** the plugin's output (HubDeck does not keep it) */
@@ -358,9 +365,19 @@ export class FakePluginHost {
 
   #words(event, context, extra = {}) {
     const v = extra.binding ?? this.visible.get(context);
+    if (/^(key|dial)[A-Z]/.test(event)) this.touched.set(context, Date.now());
     const { controller, coordinates } = placeOf(context);
     const payload = { settings: v?.settings ?? {}, coordinates, controller, ...(controller === "Encoder" ? {} : { isInMultiAction: false }), ...(extra.payload ?? {}) };
     return { event, action: (v?.action ?? "").split("/")[1] ?? "", context, device: "hubdeck", payload };
+  }
+
+  #tellLabel(context, again = false) {
+    const title = this.labels.get(context) ?? "";
+    if (!this.visible.has(context) || (!again && this.toldLabels.get(context) === title)) return;
+    this.toldLabels.set(context, title);
+    const m = this.#words("titleParametersDidChange", context, { payload: { title, titleParameters: { showTitle: true } } });
+    delete m.payload.isInMultiAction;
+    this.send(m);
   }
 
   #connection(ws) {
@@ -382,7 +399,10 @@ export class FakePluginHost {
           this.socket?.close();
           this.socket = ws;
           this.#to(ws, { event: "deviceDidConnect", device: "hubdeck", deviceInfo: { name: "HubDeck", size: { columns: 5, rows: 3 }, type: 7 } });
-          for (const context of this.visible.keys()) this.#to(ws, this.#words("willAppear", context));
+          for (const context of this.visible.keys()) {
+            this.#to(ws, this.#words("willAppear", context));
+            this.#tellLabel(context, true);
+          }
         } else {
           ws.send(JSON.stringify({ event: "error", message: "unknown plugin or token" }));
           ws.close();
@@ -428,6 +448,12 @@ export class FakePluginHost {
       case "setState":
         look.state = Number.isInteger(p?.state) ? p.state : 0;
         break;
+      case "setFeedback": {
+        // on the dial for a moment, for a control pressed or turned in the last two seconds; the user's label for it comes first
+        const words = [this.labels.get(context) || p?.title, p?.value].filter(Boolean).join(" ");
+        if (!screenIsDial(context) && Date.now() - (this.touched.get(context) ?? 0) < 2000) this.onDial.push({ context, words });
+        return;
+      }
       case "showOk":
       case "showAlert":
         this.flashes.push(m);
@@ -528,6 +554,18 @@ export class FakePluginHost {
     const same = was && was.action === action && JSON.stringify(was.settings) === JSON.stringify(settings);
     this.visible.set(context, { action, settings });
     if (!same) this.send(this.#words("willAppear", context));
+    this.#tellLabel(context);
+  }
+
+  /** The user gives a control a label of their own in HubDeck's window ("": none). */
+  label(context, text) {
+    this.labels.set(context, text);
+    this.#tellLabel(context);
+  }
+
+  /** What HubDeck writes on a control: the plugin's title, else the user's label, else on a dial the profile's name (engine/mod.rs `plugin_look`, `sd_look`, and "look.label.is_none()"). */
+  written(context) {
+    return this.looks.get(context)?.title ?? (this.labels.get(context) || null) ?? (screenIsDial(context) ? "the profile's name" : "");
   }
 
   /** The control leaves the screen (another page or profile, or another action). */
@@ -537,6 +575,7 @@ export class FakePluginHost {
     this.send(this.#words("willDisappear", context));
     this.visible.delete(context);
     this.looks.delete(context);
+    this.toldLabels.delete(context);
   }
 
   /** `binding`: what is pressed (`{action, settings}`), for a control that is not on screen or shows something else. */
@@ -668,6 +707,8 @@ export class FakePage {
     });
   }
 }
+
+const screenIsDial = (context) => /^(.*\/)?dial(\.\d+)?$/.test(context);
 
 /** images.rs `safe_data_uri`. */
 export function safeDataUri(s) {

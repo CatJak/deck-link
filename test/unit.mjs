@@ -3,7 +3,8 @@
 
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,17 +15,19 @@ import { fieldOf, fieldsOf, nestedActions, paramsForLog, pickLists, shownNow, us
 import { keyPicture } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/key-picture.mjs";
 import { parseArgs } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/opendeck.mjs";
 import { DEVICE, HUBDECK_ACTION, HUBDECK_PLUGIN_FOLDER, HUBDECK_PLUGIN_UUID, OLD_HUBDECK_PLUGIN_ID, OWN_PLUGIN, findHubDeckPlugin, isDeckLinkAction } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/deck.mjs";
-import { proof } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/link.mjs";
+import { LINK_FILE, LinkClient, LinkServer, proof } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/link.mjs";
 import { OpenDeckFiles, checkedVersion, configFolders, isOwnDeck, nextDeckId, profileProblem, slotName, summary } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/opendeck-files.mjs";
+import { Apps } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/apps.mjs";
 import { Controls, targetOf } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/controls.mjs";
 import { startedByHubDeck } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/host.mjs";
-import { NEEDS, OPENDECK_HALF, atLeast, configFolders as openDeckFoldersFromHubDeck } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/opendeck-side.mjs";
+import { NEEDS, OPENDECK_HALF, atLeast, configFolders as openDeckFoldersFromHubDeck, lookAtOpenDeck } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/opendeck-side.mjs";
 import { SC_NEEDS } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/streamcontroller-side.mjs";
 import { alertPicture, fitted, screenOf, shortTitle as keyTitle } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/pictures.mjs";
-import { TITLES, chainOf, pluginLog, pressLine, standingOf, statusOf } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/words.mjs";
+import { APPS, TITLES, chainOf, pluginLog, pressLine, standingOf, statusOf } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/words.mjs";
 import { RUN_SWITCH, RUN_SWITCH_PLACE, RunSwitch, readRunSwitch, runSwitchLine } from "../for-hubdeck/io.github.catjak.decklink.for-hubdeck.sdPlugin/lib/run-switch.mjs";
 import { RUN_SWITCH as OD_RUN_SWITCH, RUN_SWITCH_PLACE as OD_RUN_SWITCH_PLACE } from "../for-opendeck/io.github.catjak.decklink.sdPlugin/lib/hubdeck.mjs";
 import { FakeHubDeck, fixture, placeOf, safeDataUri } from "./fake-hubdeck.mjs";
+import { SettingsPage, listsOf, stateOf } from "./hubdeck-page.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sd = join(root, "for-opendeck", "io.github.catjak.decklink.sdPlugin");
@@ -232,6 +235,82 @@ await test("the link's proofs: each side's own, and only with the token", () => 
   assert.ok(!proof(token, "opendeck", "n1").includes(token));
 });
 
+await test("the link: a program without the token gets a few lines, one bad line ends it, the log says it once, and many of them do not keep the plugin out", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "decklink-link-"));
+  const logs = [];
+  const server = await new LinkServer({ folder, log: (l) => logs.push(l) }).start();
+  const sockets = [];
+  /** Connect, send `text` once the server has greeted, and give what came back when it is closed (null: still open after `ms`). */
+  const stranger = (text, ms = 1500) =>
+    new Promise((resolve) => {
+      const s = connect({ host: "127.0.0.1", port: server.port });
+      sockets.push(s);
+      let got = "";
+      s.once("data", () => s.write(text));
+      s.on("data", (d) => (got += d));
+      s.on("error", () => {});
+      s.on("close", () => resolve(got));
+      setTimeout(() => resolve(null), ms).unref();
+    });
+  const got = [];
+  let client = null;
+  let rogue = null;
+  try {
+    // bad lines: closed at the first one, long before the handshake's time is up
+    for (const text of ["no JSON\n".repeat(5000), "[1]\n", "\n".repeat(5000), "x".repeat(5000)]) assert.notEqual(await stranger(text), null, `closed: ${text.slice(0, 10)}`);
+    assert.equal(logs.length, 1, logs.slice(0, 5).join(" | "));
+    assert.match(logs[0], /^refused a link to OpenDeck: a program connected that is not Deck Link's plugin \(not JSON\)\.$/);
+    // a hello without the token, again and again on one connection: refused once, and said in words of its own
+    const answer = await stranger(`${JSON.stringify({ type: "hello", version: 1, nonce: "x", proof: "0" })}\n`.repeat(20));
+    assert.equal(answer.split('"refused"').length - 1, 1, answer);
+    await stranger(`${JSON.stringify({ type: "hello", nonce: "x" })}\n`);
+    assert.equal(logs.length, 2, logs.join(" | "));
+    assert.match(logs[1], /^refused a link to OpenDeck: it did not prove it read this plugin's link file/);
+    // connections that say nothing: only some are kept, and the plugin still gets in between them
+    const idle = Array.from({ length: 300 }, () => {
+      const s = connect({ host: "127.0.0.1", port: server.port });
+      s.on("error", () => {});
+      s.on("close", () => (s.gone = true));
+      s.resume();
+      sockets.push(s);
+      return s;
+    });
+    await Promise.all(idle.map((s) => new Promise((r) => (s.once("connect", r), s.once("close", r)))));
+    client = new LinkClient({ find: () => join(folder, LINK_FILE), retryMs: 100 });
+    server.on("message", (m) => got.push(m));
+    const up = new Promise((r) => client.once("up", r));
+    client.start();
+    await up;
+    await new Promise((r) => setTimeout(r, 200));
+    const open = idle.filter((s) => !s.gone).length;
+    assert.ok(open <= 64, `${open} of 300 still open`);
+    client.send({ type: "hello", version: "0.4.0" });
+    client.send({ type: "big", text: "y".repeat(20_000) });
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(got.map((m) => m.type), ["hello", "big"], "after the proof, lines of any length");
+    assert.equal(logs.length, 2);
+    client.close();
+    // the other way round: a program on HubDeck's plugin's old port
+    rogue = createServer((s) => {
+      s.on("error", () => {});
+      s.write("no JSON\n".repeat(50));
+    });
+    await new Promise((r) => rogue.listen(0, "127.0.0.1", r));
+    writeFileSync(join(folder, "rogue.json"), JSON.stringify({ port: rogue.address().port, token: "t" }));
+    const said = [];
+    client = new LinkClient({ find: () => join(folder, "rogue.json"), retryMs: 50, log: (l) => said.push(l) });
+    client.start();
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual(said, [`the program on port ${rogue.address().port} did not prove it is HubDeck's Deck Link plugin; not linked.`]);
+  } finally {
+    client?.close();
+    for (const s of sockets) s.destroy();
+    rogue?.close();
+    await server.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 await test("one version in the three manifests and package.json", () => {
   const version = json(join(root, "package.json")).version;
   assert.equal(version, "0.4.1");
@@ -356,6 +435,55 @@ await test("HubDeck's Deck Link plugin is found in HubDeck's plugins folder by i
   }
 });
 
+await test("what HubDeck's plugin sees of OpenDeck: an old status file whose process id another program has now, and two OpenDecks, a package's and Flathub's", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "decklink-side-"));
+  const [first, second] = ["package", "flathub"].map((name) => join(scratch, name));
+  const proc = join(scratch, "proc");
+  const half = (folder) => join(folder, "plugins", OPENDECK_HALF);
+  const install = (folder, Version) => {
+    mkdirSync(half(folder), { recursive: true });
+    writeFileSync(join(half(folder), "manifest.json"), JSON.stringify({ Version }));
+  };
+  const status = (folder, hubdeck) => writeFileSync(join(half(folder), "status.json"), JSON.stringify({ version: "0.4.0", pid: process.pid, hubdeck }));
+  /** what the process with this test's id was started with */
+  const startedWith = (...args) => {
+    mkdirSync(join(proc, String(process.pid)), { recursive: true });
+    writeFileSync(join(proc, String(process.pid), "cmdline"), args.join("\0") + "\0");
+  };
+  const look = async (from = proc) => {
+    const side = await lookAtOpenDeck({ folders: [first, second], proc: from });
+    return [side.config, side.half, side.halfVersion, side.running];
+  };
+  try {
+    install(first, "0.4.0");
+    status(first, { looked: ["/first"], plugin: null });
+    startedWith("node", "/some/other/program.js");
+    assert.deepEqual(await look(), [first, "ok", "0.4.0", "no"], "alive, but not the plugin");
+    startedWith("node", "plugin.mjs", "-port", "57116", "-pluginUUID", OPENDECK_HALF, "-registerEvent", "registerPlugin");
+    assert.deepEqual(await look(), [first, "ok", "0.4.0", "plugin"]);
+    // both have the plugin; only the second one's runs
+    rmSync(join(half(first), "status.json"));
+    install(second, "0.4.1");
+    status(second, { looked: ["/second"], plugin: null });
+    assert.deepEqual(await look(), [second, "ok", "0.4.1", "plugin"]);
+    assert.deepEqual((await lookAtOpenDeck({ folders: [first, second], proc })).waiting.looked, ["/second"]);
+    // none runs: the one that can link counts, not one left from before
+    rmSync(join(half(second), "status.json"));
+    assert.deepEqual(await look(), [first, "ok", "0.4.0", "no"]);
+    install(first, "0.3.1");
+    assert.deepEqual(await look(), [second, "ok", "0.4.1", "no"]);
+    // the one that runs counts, also when it is too old
+    status(first, null);
+    assert.deepEqual(await look(), [first, "old", "0.3.1", "plugin"]);
+    // macOS and Windows do not say what a process was started with: a file from before the computer started is an old one
+    assert.deepEqual(await look(null), [first, "old", "0.3.1", "plugin"]);
+    utimesSync(join(half(first), "status.json"), 1_000_000_000, 1_000_000_000);
+    assert.deepEqual(await look(null), [second, "ok", "0.4.1", "unknown"]);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
 await test("HubDeck's plugin: what a control's settings run, and where it draws", () => {
   assert.deepEqual(targetOf({ control: "key", index: 2 }), { control: "key", index: 2 });
   assert.deepEqual(targetOf({ control: "dial", index: 0, action: "x" }), { control: "dial", index: 0 });
@@ -437,7 +565,12 @@ await test("the message at the top of HubDeck's settings page, for every state",
   assert.equal(code({ side: side({ half: "missing" }) }), "half-missing");
   assert.equal(code({ side: side({ half: "old", halfVersion: "0.2.0" }) }), "half-old");
   assert.equal(code({ side: side({ running: "no" }) }), "not-running");
-  assert.equal(code({ side: side({ running: "unknown" }) }), "not-running");
+  // macOS and Windows: what cannot be known is not said, and the hint about Node is there as on Linux
+  const unknown = statusOf({ version: "0.3.0", linked: false, hello: null, side: side({ running: "unknown" }) });
+  assert.equal(unknown.code, "not-known");
+  assert.doesNotMatch(unknown.text, /OpenDeck is not running/);
+  assert.match(unknown.text, /cannot see whether OpenDeck is\. Start OpenDeck\. .* needs Node 22 or later where OpenDeck finds it/);
+  assert.match(unknown.more[0], /^OpenDeck's log of the plugin: /);
   assert.equal(code({ side: side({ running: "app" }) }), "not-started");
   assert.equal(code({ side: side({ running: "plugin" }) }), "not-linked");
   // OpenDeck seen starting a moment ago: no alarm yet
@@ -447,7 +580,7 @@ await test("the message at the top of HubDeck's settings page, for every state",
   assert.equal(code({ linked: true, hello: { version: "0.3.0", opendeck: "2.14.3", place: true } }), "linked");
   assert.equal(code({ linked: true, hello: { version: "0.3.0", opendeck: "3.0.0", place: false, why: "x" } }), "linked-manual");
   // every message that is not "linked" says what to do
-  for (const s of [side({ config: null, half: "missing" }), side({ half: "missing" }), side({ half: "old" }), side({ running: "no" }), side({ running: "app" })]) {
+  for (const s of [side({ config: null, half: "missing" }), side({ half: "missing" }), side({ half: "old" }), side({ running: "no" }), side({ running: "app" }), side({ running: "unknown" })]) {
     const status = statusOf({ version: "0.3.0", linked: false, hello: null, side: s });
     assert.equal(status.level, "bad");
     assert.match(status.text, /then press Refresh\.$/, status.code);
@@ -473,11 +606,10 @@ await test("what a control stands for, and the list of what Deck Link checks", (
   assert.equal(pressLine(null), "No press since HubDeck started.");
   assert.match(pressLine({ at: Date.now(), ok: true, text: "sent." }), /^\d\d:\d\d:\d\d: sent\.$/);
   // each link of the chain: started, installed, running, linked, this control, the last press
-  const linked = chainOf({ version: "0.3.0", node: "v22.1.0", linked: true, since: Date.now(), hello: { version: "0.3.0", opendeck: "2.14.3" }, side: null, standing: standingOf({ target, settings, linked: true, slotsKnown: true, slot }), last: null, old: null });
+  const linked = chainOf({ version: "0.3.0", node: "v22.1.0", linked: true, since: Date.now(), hello: { version: "0.3.0", opendeck: "2.14.3" }, side: null, standing: standingOf({ target, settings, linked: true, slotsKnown: true, slot }), last: null });
   assert.deepEqual(linked.map((c) => c.ok), [true, true, true, true, true, null]);
-  const away = chainOf({ version: "0.3.0", node: "v22.1.0", linked: false, hello: null, side: { looked: ["/p"], config: "/c", half: "ok", halfVersion: "0.3.0", halfFolder: "/c/plugins/x", running: "no" }, standing: standingOf({ target, settings, linked: false }), last: { at: 0, ok: false, text: "not run" }, old: "/old" });
-  assert.deepEqual(away.map((c) => c.ok), [true, true, false, null, null, false, false]);
-  assert.match(away.at(-1).text, /Deck Link 0\.2's HubDeck plugin is still installed \(\/old\)/);
+  const away = chainOf({ version: "0.3.0", node: "v22.1.0", linked: false, hello: null, side: { looked: ["/p"], config: "/c", half: "ok", halfVersion: "0.3.0", halfFolder: "/c/plugins/x", running: "no" }, standing: standingOf({ target, settings, linked: false }), last: { at: 0, ok: false, text: "not run" } });
+  assert.deepEqual(away.map((c) => c.ok), [true, true, false, null, null, false]);
 });
 
 await test("HubDeck's plugin: OpenDeck's plugin says a press found no action (the key was emptied a moment before): shown and said once", () => {
@@ -512,6 +644,124 @@ await test("HubDeck's plugin: OpenDeck's plugin says a press found no action (th
   link.emit("down");
 });
 
+await test("HubDeck's plugin: what the app's plugin says about a pick or a press goes to the user as it is; from a plugin that says nothing, all stays as it was", async () => {
+  const why = "This key is on the profile Games of Deck Link's deck, and OpenDeck shows Default now.";
+  const note = "OpenDeck's window has the key's settings open: press Update from the original once they are saved.";
+  const { host, links, sent, toApp, logs } = bothApps();
+  const page = () => sent.filter((m) => m.event === "page").map((m) => m.value);
+  const settings = { control: "key", index: 4, action: "a.lamp", name: "Lamp" };
+  const lamp = { control: "key", index: 4, action: "a.lamp", name: "Lamp", from: { device: "sd-TEST", profile: "Default", controller: "Keypad", position: 0 } };
+  host.emit("willAppear", { context: "keys.1", action: "x.opendeck", payload: { settings, controller: "Keypad" } });
+  host.emit("willAppear", { context: "dials.0.press", action: "x.opendeck", payload: { settings, controller: "Keypad" } });
+  host.emit("propertyInspectorDidAppear", { context: "keys.1" });
+  const slots = () => links.opendeck.emit("message", { type: "slots", slots: [lamp] });
+  const press = (answer) => {
+    host.emit("keyDown", { context: "keys.1", payload: { settings, controller: "Keypad" } });
+    host.emit("keyUp", { context: "keys.1", payload: { settings, controller: "Keypad" } });
+    links.opendeck.emit("message", { type: "pressed", control: "key", index: 4, ok: false, ...answer });
+    return page().findLast((p) => p.type === "state" && p.app === "opendeck").control.last.text;
+  };
+  slots();
+  assert.equal(press({ why }), `not run: ${why}`);
+  assert.equal(press({ why }), `not run: ${why}`);
+  assert.deepEqual(logs.filter((l) => l.startsWith("keys.1: ")), [`keys.1: not run: ${why}`], "once, and nothing about picking it again");
+  slots();
+  assert.equal(press({}), "not run: OpenDeck has no action on key 5 of its deck any more.");
+  assert.equal(logs.filter((l) => l.startsWith("keys.1: ")).at(-1), "keys.1: pressed, but OpenDeck has no action on key 5 of its deck any more: pick it again in the control's settings.");
+
+  const answered = async (ask, answer) => {
+    host.emit("sendToPlugin", { context: "keys.1", action: "x.opendeck", payload: { app: "opendeck", ...ask } });
+    await new Promise((resolve) => setImmediate(resolve));
+    links.opendeck.emit("message", { type: "placed", id: toApp.opendeck.findLast((m) => m.type === "place").id, control: "key", index: 4, slot: lamp, ...answer });
+    await new Promise((resolve) => setImmediate(resolve));
+    return page().findLast((p) => p.type === "picked");
+  };
+  const pick = { type: "pick", kind: "set", source: { ...lamp.from, action: "a.lamp" } };
+  assert.deepEqual(await answered(pick, { ok: true, note }), { type: "picked", ok: true, control: "key", index: 4, note, app: "opendeck" });
+  assert.equal((await answered({ type: "update" }, { ok: true, note })).note, note, "and for Update from the original");
+  assert.deepEqual(await answered(pick, { ok: true }), { type: "picked", ok: true, control: "key", index: 4, app: "opendeck" });
+  for (const link of Object.values(links)) link.emit("down");
+});
+
+await test("HubDeck's settings page: what the app's plugin says about a pick that went well stands under it, as text, until the next pick, Refresh or the other app", () => {
+  const note = "OpenDeck's window holds <b>this</b> page: use Update from the original once it is saved.";
+  const slot = { control: "key", index: 0, action: "a.Lamp", name: "Lamp", settings: false };
+  const page = new SettingsPage();
+  const runs = () => page.$("picked").textContent;
+  page.give(stateOf());
+  const pick = (answer) => {
+    page.give(listsOf({ set: ["Lamp", "Fan"] }));
+    page.rows()[0].click();
+    assert.ok(!runs().includes(note), "gone with the next pick");
+    page.give(stateOf({ slot }));
+    page.give({ type: "picked", app: "opendeck", control: "key", index: 0, ...answer });
+    return runs();
+  };
+  assert.ok(pick({ ok: true, note }).endsWith(note));
+  assert.ok(!runs().includes("Not picked"));
+  assert.equal(page.$("picked").querySelectorAll("b").length, 0);
+  page.give(stateOf({ slot }));
+  assert.ok(runs().endsWith(note), "it stays while news comes in");
+  const plain = pick({ ok: true });
+  assert.match(plain, /Put on the deck "HubDeck \(Deck Link\)" in OpenDeck's window\.$/, "without one, nothing is added");
+  pick({ ok: true, note });
+  page.$("refresh").click();
+  assert.equal(runs(), plain);
+  pick({ ok: true, note });
+  page.$("app-streamcontroller").click();
+  assert.equal(runs(), plain);
+  page.$("app-opendeck").click();
+  assert.ok(pick({ ok: false, message: "OpenDeck did not answer." }).endsWith("Not picked: OpenDeck did not answer."));
+});
+
+/** Both apps' Controls behind the one connection to HubDeck, as plugin.mjs has them: `host` sends HubDeck's events, `sent` is what went to HubDeck, `toApp` what went over each link. */
+function bothApps() {
+  const sent = [];
+  const logs = [];
+  const say = (event) => (context, value) => sent.push({ event, context, value });
+  const host = Object.assign(new EventEmitter(), { setImage: say("setImage"), setTitle: say("setTitle"), setSettings: say("setSettings"), sendToPropertyInspector: say("page"), logMessage: (line) => logs.push(line) });
+  const apps = new Apps({ host, ids: ["opendeck", "streamcontroller"], log: (line) => logs.push(line) });
+  const links = {};
+  const toApp = { opendeck: [], streamcontroller: [] };
+  for (const id of ["opendeck", "streamcontroller"]) {
+    const link = (links[id] = Object.assign(new EventEmitter(), { connected: true, send: (m) => toApp[id].push(m) }));
+    const controls = new Controls({ host: apps.hostFor(id), link, app: APPS[id], look: async () => null, version: "0.4.0", log: (line) => logs.push(line) });
+    apps.summarize(id, () => controls.summary());
+    link.emit("up");
+    link.emit("message", { type: "slots", slots: [{ control: "key", index: 4, action: "a.lamp", name: "Lamp" }] });
+  }
+  const last = (event, context) => sent.findLast((m) => m.event === event && m.context === context)?.value;
+  return { host, links, sent, logs, toApp, last };
+}
+
+await test("HubDeck's plugin: a key held while HubDeck changes profiles, OpenDeck's action before and StreamController's after: the release goes to OpenDeck, the key stays StreamController's", () => {
+  const { host, links, toApp, last } = bothApps();
+  const jpeg = (what) => `data:image/jpeg;base64,${Buffer.from(what).toString("base64")}`;
+  links.opendeck.emit("message", { type: "image", control: "key", index: 4, image: jpeg("OpenDeck's") });
+  links.streamcontroller.emit("message", { type: "image", control: "key", index: 4, image: jpeg("StreamController's") });
+  const before = { control: "key", index: 4, action: "a.lamp", name: "Lamp" };
+  const after = { app: "streamcontroller", ...before };
+  const tell = (event, settings, context = "keys.0") => host.emit(event, { event, context, action: "x.opendeck", payload: { settings, controller: "Keypad" } });
+  tell("willAppear", before);
+  assert.equal(last("setImage", "keys.0"), jpeg("OpenDeck's"));
+  tell("keyDown", before);
+  tell("willAppear", after);
+  assert.equal(last("setImage", "keys.0"), jpeg("StreamController's"));
+  // HubDeck sends the release to what was pressed (its engine/mod.rs, `on_input`)
+  tell("keyUp", before);
+  assert.equal(last("setImage", "keys.0"), jpeg("StreamController's"), "the release brings no picture of the other profile back");
+  assert.deepEqual(toApp.opendeck.filter((m) => m.type === "key").map((m) => m.down), [true, false]);
+  assert.deepEqual(toApp.streamcontroller.filter((m) => m.type === "key"), []);
+  links.streamcontroller.emit("message", { type: "image", control: "key", index: 4, image: jpeg("StreamController's, new") });
+  assert.equal(last("setImage", "keys.0"), jpeg("StreamController's, new"), "and the key still follows its app");
+  // pressed under the name it has while its profile is off HubDeck's deck, let go under the other
+  // (run.rs `check`), while a control of the other app has that name
+  tell("keyDown", before, "run.desk/keys.0");
+  tell("keyUp", before);
+  assert.deepEqual(toApp.opendeck.filter((m) => m.type === "key").map((m) => m.down), [true, false, true, false]);
+  assert.equal(last("setImage", "keys.0"), jpeg("StreamController's, new"));
+});
+
 await test("HubDeck's plugin: OpenDeck seen starting is no problem for a moment; still without its plugin after that, said once", async () => {
   const logs = [];
   const sent = [];
@@ -531,6 +781,179 @@ await test("HubDeck's plugin: OpenDeck seen starting is no problem for a moment;
   host.emit("propertyInspectorDidDisappear", { context: "keys.1" });
   link.connected = true;
   link.emit("up");
+});
+
+await test("HubDeck's settings page: the picked action's own settings page opens web pages in the browser, and Refresh pressed twice shows it once", async () => {
+  const slot = { control: "key", index: 4, action: "a.lamp", name: "Lamp", settings: true };
+  const url = "http://127.0.0.1:57118/plugins/lamp/pi/lamp.html";
+  const answer = (n) => ({ type: "inspector", app: "opendeck", ok: true, none: false, name: "Lamp", control: "key", index: 4, url, port: 57116, context: "vd-hubdeck.Default.Keypad.4.0", registerEvent: "registerPropertyInspector", info: {}, actionInfo: {}, ...(n === undefined ? {} : { n }) });
+  const page = new SettingsPage({ settings: { control: "key", index: 4, action: "a.lamp", name: "Lamp" } });
+  page.files.set(url, "<html><head></head><body>the lamp</body></html>");
+  page.give(stateOf({ slot }));
+  page.give(answer(page.asked("inspect").at(-1).n));
+  await page.pass(50);
+  assert.equal(page.connected.length, 1);
+  // a window it opens: HubDeck shows none, and opens a web address in the browser when asked
+  const opened = () => page.sent.filter((m) => m.event === "openUrl").map((m) => m.payload.url);
+  const inner = page.connected[0].frame.contentWindow;
+  for (const address of ["https://example.com/help?a=1", "http://example.com/", "help.html", "file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "http://", "", undefined]) assert.equal(inner.open(address, "_blank"), null);
+  assert.deepEqual(opened(), ["https://example.com/help?a=1", "http://example.com/", "http://127.0.0.1:57118/plugins/lamp/pi/help.html"]);
+  const before = page.asked("inspect").length;
+  page.$("refresh").click();
+  page.$("refresh").click();
+  const asked = page.asked("inspect").slice(before);
+  assert.equal(asked.length, 2);
+  // both are answered, the first while its page still loads
+  page.give(answer(asked[0].n));
+  page.give(answer(asked[1].n));
+  await page.pass(50);
+  const frames = () => page.$("form").querySelectorAll("iframe");
+  assert.equal(frames().length, 1, "one frame, not one per press");
+  assert.equal(page.connected.length, 2, "and OpenDeck hears of one page");
+  assert.equal(page.connected.at(-1).frame, frames()[0]);
+  // the page of the answer still loads when Refresh is pressed again
+  page.$("refresh").click();
+  page.give(answer(page.asked("inspect").at(-1).n));
+  page.$("refresh").click();
+  await page.pass(50);
+  assert.equal(frames().length, 0, "not the earlier one");
+  page.give(answer(page.asked("inspect").at(-1).n));
+  await page.pass(50);
+  assert.equal(frames().length, 1);
+});
+
+await test("HubDeck's settings page: a plugin that comes late, or dies while it is asked something, does not leave the page stuck", async () => {
+  const status = (page) => page.$("status").textContent;
+  // opened before the plugin has connected: HubDeck drops what it asks
+  const page = new SettingsPage();
+  assert.match(status(page), /^Asking Deck Link's plugin/);
+  await page.pass(3000);
+  assert.match(status(page), /HubDeck has not started Deck Link's plugin/);
+  let from = page.sent.length;
+  await page.pass(4000);
+  assert.deepEqual(page.asked("state", from).map((p) => p.app).sort(), ["opendeck", "streamcontroller"], "asked again");
+  const { apps } = stateOf();
+  page.give(stateOf());
+  page.give(stateOf({ app: "streamcontroller", linked: false, apps }));
+  assert.equal(status(page), "Linked to OpenDeck.");
+  page.$("app-streamcontroller").click();
+  assert.match(status(page), /^StreamController is not running/);
+  page.$("app-opendeck").click();
+  from = page.sent.length;
+  await page.pass(30_000);
+  assert.deepEqual(page.asked("state", from), [], "answered: not asked again");
+  assert.equal(page.asked("run", from).at(-1).controller, "Keypad", "what the page sends by itself says which control it is for");
+
+  // the plugin dies during a pick
+  page.give(listsOf({ set: ["Lamp", "Fan"] }));
+  const waits = () => page.$("list").contentDocument.body.classList.contains("waits");
+  page.rows()[0].click();
+  assert.match(page.$("picked").textContent, /^Putting "Lamp" on Deck Link's deck/);
+  await page.pass(15_000);
+  assert.ok(waits(), "the plugin's own question to OpenDeck may take this long");
+  from = page.sent.length;
+  await page.pass(6000);
+  assert.ok(!waits());
+  assert.match(page.$("picked").textContent, /Deck Link's plugin did not answer\. Pick it again\.$/);
+  assert.equal(page.asked("state", from).length > 0, true, "it may have been picked all the same");
+  // picked again, and answered: the first pick's time does not end the second
+  page.rows()[0].click();
+  await page.pass(10_000);
+  page.give({ type: "picked", app: "opendeck", ok: true });
+  page.give(listsOf({ set: ["Lamp", "Fan"] }));
+  page.rows()[1].click();
+  await page.pass(15_000);
+  assert.ok(waits());
+  // Refresh ends the waiting at once, and says so when nothing answers it
+  page.$("refresh").click();
+  assert.ok(!page.$("picked").textContent.includes("Putting"));
+  await page.pass(3000);
+  assert.match(status(page), /HubDeck has not started Deck Link's plugin/);
+  page.give(stateOf());
+  assert.equal(status(page), "Linked to OpenDeck.");
+
+  // the plugin dies while it is asked for the picked action's settings
+  const slot = { control: "key", index: 4, action: "a.lamp", name: "Lamp", settings: true };
+  page.give(stateOf({ slot }));
+  from = page.sent.length;
+  await page.pass(16_000);
+  assert.equal(page.asked("inspect", from).length, 0);
+  await page.pass(9000);
+  assert.equal(page.asked("inspect", from).length, 1, "asked again");
+  page.give({ type: "inspector", app: "opendeck", ok: true, none: true, control: "key", index: 4, n: page.asked("inspect", from)[0].n });
+  assert.match(page.$("form").textContent, /This action has no settings/);
+  from = page.sent.length;
+  await page.pass(60_000);
+  assert.equal(page.asked("inspect", from).length, 0);
+});
+
+await test("HubDeck's settings page: a list is one stop for Tab, with the arrow keys, Home and End in it, and the focus stays on the row that was picked", async () => {
+  const names = ["Lamp", "Fan", "Door", "Radio"];
+  const page = new SettingsPage();
+  page.give(stateOf());
+  page.give(listsOf({ set: names, any: names }));
+  const list = page.$("list").contentDocument;
+  const stops = () => page.rows().flatMap((row, i) => (row.getAttribute("tabindex") === "0" ? [i] : []));
+  const at = () => page.rows().indexOf(list.activeElement);
+  const press = (key, more = {}) => list.activeElement.dispatch("keydown", { key, ...more });
+  assert.deepEqual(stops(), [0], "one stop, not one for each row");
+  assert.equal(page.document.activeElement, page.document.body, "and the list takes no focus by itself");
+  page.rows()[0].focus();
+  for (const [key, row] of [["ArrowDown", 1], ["ArrowDown", 2], ["ArrowUp", 1], ["End", 3], ["ArrowDown", 3], ["Home", 0], ["ArrowUp", 0], ["End", 3], ["ArrowUp", 2]]) {
+    assert.equal(press(key).defaultPrevented, true, "the page does not scroll as well");
+    assert.equal(at(), row, key);
+    assert.deepEqual(stops(), [row]);
+  }
+  assert.equal(press("ArrowUp", { altKey: true }).defaultPrevented, false);
+  assert.equal(press("a").defaultPrevented, false);
+  assert.equal(at(), 2);
+  // picked with the keyboard: the list is drawn again three times until all is answered
+  press("Enter");
+  assert.equal(page.asked("pick").at(-1).source.position, 2);
+  assert.deepEqual([at(), stops()], [2, [2]]);
+  const slot = { control: "key", index: 0, action: "a.Door", name: "Door", settings: false, from: { device: "sd-TEST", profile: "Default", controller: "Keypad", position: 2 } };
+  page.give(stateOf({ slot }));
+  page.give({ type: "picked", app: "opendeck", ok: true });
+  assert.deepEqual([at(), stops()], [2, [2]]);
+  await page.pass(10);
+  page.give(listsOf({ set: names, any: names }));
+  assert.deepEqual([at(), stops()], [2, [2]]);
+  assert.equal(page.rows()[2].getAttribute("aria-selected"), "true");
+  // the focus goes elsewhere: a list drawn anew does not take it back
+  page.$("search").focus();
+  page.$("search").value = "door";
+  page.$("search").dispatch("input");
+  assert.equal(page.document.activeElement, page.$("search"));
+  assert.deepEqual([page.rows().length, stops()], [1, [0]]);
+  // another list: from its first row, or the one that is picked
+  page.$("search").value = "";
+  page.$("search").dispatch("input");
+  page.$("tab-any").click();
+  assert.deepEqual(stops(), [0]);
+  const picked = new SettingsPage();
+  picked.give(stateOf({ slot }));
+  picked.give(listsOf({ set: names }));
+  assert.deepEqual(picked.rows().map((row) => row.getAttribute("tabindex")), ["-1", "-1", "0", "-1"]);
+  assert.equal(picked.rows("deck-list")[0].getAttribute("tabindex"), "0", "Deck Link's deck too");
+});
+
+await test("HubDeck's settings page: the second line of the picked row can be read on its blue", () => {
+  const css = readFileSync(join(hd, "pi", "pi.css"), "utf8");
+  const value = (rule, property) => {
+    const found = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].findLast(([, name]) => name.replace(/\/\*[^]*?\*\//g, "").trim() === rule);
+    const said = new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+);`).exec(found?.[2] ?? "")?.[1] ?? null;
+    const name = /^var\((--[\w-]+)\)$/.exec(said ?? "")?.[1];
+    return name ? value(":root", name) : said;
+  };
+  // WCAG 2: the light of a colour, and the contrast of two
+  const light = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+  const text = value('.item[aria-selected="true"] .more', "color") ?? value(".item .more", "color");
+  const ratio = contrast(text, value('.item[aria-selected="true"]', "background"));
+  assert.ok(ratio >= 4.5, `${ratio.toFixed(2)} to 1`);
 });
 
 await test("OpenDeck's files: which versions Deck Link writes for, and what a profile file must look like", () => {
