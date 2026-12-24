@@ -166,6 +166,8 @@ export class LinkedDeck {
   #devices = new Map();
   /** who waits for OpenDeck to say a deck came or went: "here vd-hubdeck-2" -> resolve */
   #waiting = new Map();
+  /** instances whose settings OpenDeck is being asked for: context -> the answer to come */
+  #asked = new Map();
   /** changes of the deck go one after the other */
   #chain = Promise.resolve();
   #changing = false;
@@ -963,9 +965,19 @@ export class LinkedDeck {
    * window opens the pages of every action of the deck it shows (src-tauri/src/events/mod.rs
    * `register_plugin`; src/components/PropertyInspectorView.svelte). Before its answer OpenDeck
    * sends what it kept for the page while none was open, settings the plugin saved earlier among
-   * it, so the last ones that come count.
+   * it, so the last ones that come count. Asked twice at once (Refresh pressed twice in HubDeck's
+   * settings page), the second would find the first registered: both get the same answer.
    */
   #settingsNow(context) {
+    let asked = this.#asked.get(context);
+    if (!asked) {
+      asked = this.#askSettings(context).finally(() => this.#asked.delete(context));
+      this.#asked.set(context, asked);
+    }
+    return asked;
+  }
+
+  #askSettings(context) {
     return new Promise((resolve) => {
       let done = false;
       const answer = {};
