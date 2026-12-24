@@ -156,9 +156,10 @@ tail -n 40 ~/.local/share/opendeck/logs/plugins/io.github.catjak.decklink.sdPlug
     OpenDeck's picture. Empty it: only the picture is left. If HubDeck's dial runs an OpenDeck
     action and has no label, no profile name stands on it.
 
-12. **Refresh twice.** Scroll the same key's settings to the top and double-click **Refresh**: the
-    two commands are there once, not twice. Change **Key up** to something else and press
-    **Refresh**: the change is still there. Change it back to `notify-send up`.
+12. **Refresh twice.** Scroll the same key's settings down until **Refresh** is just below the top
+    edge, and double-click it: the page doesn't move under the pointer, and the two commands are
+    there once, not twice. Change **Key up** to something else and press **Refresh**: the change is
+    still there. Change it back to `notify-send up`.
 
 13. **The keyboard in HubDeck's settings page.** Set a new key to **OpenDeck or StreamController
     action** as in step 3, choose **OpenDeck**, click into **Find** and press Tab four times: the
