@@ -354,7 +354,7 @@ export class HubDeckKeys {
       return;
     }
     try {
-      const picture = keyPicture(await this.#preview(pick));
+      const picture = keyPicture(await this.#preview(pick), key.controller);
       if (!current()) return;
       this.#od.setImage(context, picture);
       this.#od.setTitle(context, "");

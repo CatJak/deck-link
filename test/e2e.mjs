@@ -289,6 +289,15 @@ try {
     assert.equal(hub.runs.length, m, "a pick that does not turn is not sent turns");
   });
 
+  await check("a dial shows HubDeck's PNG, which OpenDeck's own drawing of dials takes; a key beside it the drawing", async () => {
+    const settings = { profile: hub.desk, control: "keys.13", label: "Tools page", inputs: ["press"] };
+    const dial = od.addKey({ position: 2, controller: "Encoder", settings });
+    const key = od.addKey({ position: 12, settings });
+    await od.until(() => od.images[dial] && od.images[key], "both pictures");
+    assert.equal(od.images[dial], `data:image/png;base64,${fixture.answers.previewBinding.answer.png}`);
+    assert.match(od.images[key], /^data:image\/svg\+xml;base64,/);
+  });
+
   await check("HubDeck not running: the alert, no crash, and one log line for many presses", async () => {
     await hub.stop();
     const logged = od.pluginLog.length;
